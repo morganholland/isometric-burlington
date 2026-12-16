@@ -111,8 +111,18 @@ def decode(model, lat, tile=64, ctx=4):
     return out, "tiled"
 
 
-def draw_patch(model, denoise, frame, size, angle=0, stride=48):
+def window_positions(side, stride=48):
+    """Every (y, x) the sampler calls the model at on a square canvas with nothing pinned, in first-use order."""
+    pos = []
+    for k in range(len(S.TURBO_SIGMAS) - 1):
+        st = S.window_starts(side, S.WIN, stride, stride // 2 if k % 2 else 0)
+        pos += [(y, x) for y in st for x in st if (y, x) not in pos]
+    return pos
+
+
+def draw_patch(model, denoise, frame, size, angle=0, stride=48, before_decode=None):
     """Joint-sample one square patch. `denoise(x_win, sigma, (y, x)) -> velocity` over the patch's canvas.
+    `before_decode()` runs between sampling and decoding (a small GPU swaps model parts there).
     Returns (image of the patch, facts about the run)."""
     assert size % LAT == 0 and size >= S.WIN * LAT, "patch must be a multiple of 16 px and at least 1024 px"
     dev = model.device_torch
@@ -124,6 +134,8 @@ def draw_patch(model, denoise, frame, size, angle=0, stride=48):
     t0 = time.time()
     x, evals = S.sample_canvas(denoise, noise, torch.zeros(C, H, W, device=dev), free, stride=stride, shift=stride // 2)
     t1 = time.time()
+    if before_decode:
+        before_decode()
     ctx = 4
     img, how = decode(model, x[:, MARGIN - ctx:H - MARGIN + ctx, MARGIN - ctx:W - MARGIN + ctx])
     img = img.convert("RGB").crop((ctx * LAT, ctx * LAT, ctx * LAT + size, ctx * LAT + size))
@@ -184,7 +196,8 @@ def gpu_facts():
     if not torch.cuda.is_available():
         return {"gpu": None}
     p = torch.cuda.get_device_properties(0)
-    return {"gpu": p.name, "gpu_gb": round(p.total_memory / 2**30, 1), "torch": torch.__version__}
+    ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+    return {"gpu": p.name, "gpu_gb": round(p.total_memory / 2**30, 1), "ram_gb": round(ram, 1), "torch": torch.__version__}
 
 
 def run(a):
@@ -205,20 +218,32 @@ def run(a):
     if hole > 0.02:
         raise RuntimeError(f"the render has holes ({hole:.1%} clear); not drawing it")
     canvas = patch_canvas(render)
+    before_decode = None
     if a.fake:
         model, denoise = FakeModel(), fake_denoise(canvas)
     else:
         if not torch.cuda.is_available():
-            raise RuntimeError("no GPU: in Colab choose Runtime > Change runtime type > A100 GPU, then Run all again")
+            raise RuntimeError("no GPU: in Colab choose Runtime > Change runtime type > A100 GPU (or L4), then Run all again")
         sys.path.insert(0, os.environ.get("AITK", "/content/ai-toolkit"))
-        from qwen import load_model, WindowModel
+        from qwen import load_model, WindowModel, place
         lora = fetch_to(f"{PUBLIC}/{LORA_KEY}", out / "lora.safetensors")
         t0 = time.time()
         model = load_model(str(lora))
         res["load_seconds"] = round(time.time() - t0, 1)
         denoise = WindowModel(model, canvas, CAPTION)
+        # The three parts together hold about 21 GB before doing any work. On anything short of a 48 GB card,
+        # use them one stage at a time: read every window's picture first, then draw, then decode.
+        res["lowmem"] = lowmem = a.lowmem == "on" or (a.lowmem == "auto" and res["gpu_gb"] < 48)
+        if lowmem:
+            t0 = time.time()
+            place(model, ("text", "vae"))
+            for pos in window_positions(size // LAT + 2 * MARGIN, a.stride):
+                denoise.cond(pos)
+            place(model, ("transformer",))
+            before_decode = lambda: place(model, ("vae",))  # noqa: E731
+            res["prepare_seconds"] = round(time.time() - t0, 1)
         torch.cuda.reset_peak_memory_stats()
-    img, facts = draw_patch(model, denoise, a.frame, size, a.angle, a.stride)
+    img, facts = draw_patch(model, denoise, a.frame, size, a.angle, a.stride, before_decode)
     res.update(facts)
     if not a.fake:
         res["peak_gpu_gb"] = round(torch.cuda.max_memory_allocated() / 2**30, 1)
@@ -247,12 +272,13 @@ def main(argv=None):
     ap.add_argument("--other", default=DEFAULT["other"], help="an earlier drawing of the same patch to show beside it")
     ap.add_argument("--size", type=int, default=0, help="draw only the top-left SIZE px of the render")
     ap.add_argument("--stride", type=int, default=48)
+    ap.add_argument("--lowmem", choices=["auto", "on", "off"], default="auto", help="one model part on the GPU at a time")
     ap.add_argument("--fake", action="store_true")
     a = ap.parse_args(argv)
     try:
         res = run(a)
     except Exception as e:  # noqa: BLE001
-        res = {"state": "failed", "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-2500:], **gpu_facts()}
+        res = {"state": "failed", "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-6000:], **gpu_facts()}
     Path(a.out).mkdir(parents=True, exist_ok=True)
     (Path(a.out) / "result.json").write_text(json.dumps(res, indent=1))
     print("RESULT " + json.dumps({k: v for k, v in res.items() if k != "trace"}))

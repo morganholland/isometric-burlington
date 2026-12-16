@@ -130,3 +130,25 @@ def test_r8_same_caption_everywhere():
     assert CD.CAPTION == caption.CAPTION and "Burlington city-builder style" in caption.CAPTION
     import job
     assert job.CAPTION == caption.CAPTION
+
+
+def test_r9_small_gpu_plan_names_every_window_before_drawing_starts():
+    # R9: on a small GPU each window's picture is read before the drawing model is loaded back, so the list
+    # made up front must be exactly the windows the sampler asks for, and the part swap happens before decoding
+    render = blocky(2048, 3).convert("RGBA")
+    canvas = CD.patch_canvas(render)
+    inner, asked, order = CD.fake_denoise(canvas), [], []
+
+    def denoise(xw, s, pos):
+        asked.append(pos); order.append("draw")
+        return inner(xw, s, pos)
+
+    class Model(CD.FakeModel):
+        def decode_to_images(self, lat):
+            order.append("decode")
+            return super().decode_to_images(lat)
+
+    img, facts = CD.draw_patch(Model(), denoise, [-3072, -1088], 2048, before_decode=lambda: order.append("swap"))
+    planned = CD.window_positions(2048 // 16 + 2 * CD.MARGIN)
+    assert set(planned) == set(asked) and len(planned) == len(set(planned))
+    assert order.index("swap") == facts["evals"] and order[-1] == "decode"

@@ -48,6 +48,21 @@ def load_model(lora_path):
     return model
 
 
+def place(model, on_gpu):
+    """For GPUs too small to hold everything at once (the model's three parts fill about 21 GB before any
+    work): keep only the named parts, of 'transformer', 'text' and 'vae', on the GPU and park the rest in
+    ordinary memory. The LoRA stays on the GPU throughout."""
+    import gc
+    parts = {"transformer": model.model, "text": model.text_encoder[0], "vae": model.vae}
+    for name, mod in parts.items():
+        if name not in on_gpu:
+            mod.to("cpu")
+    gc.collect(); torch.cuda.empty_cache()
+    for name in on_gpu:
+        parts[name].to(model.device_torch)
+    print(f"on the GPU now: {', '.join(on_gpu)} ({torch.cuda.memory_allocated() / 2**30:.1f} GB held)", flush=True)
+
+
 def to_tensor(img):
     a = torch.from_numpy(np.asarray(img.convert("RGB"), dtype=np.float32) / 255.0).permute(2, 0, 1)[None]
     return a
