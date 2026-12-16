@@ -53,6 +53,23 @@ def global_noise(channels, y0, x0, h, w, seed, device, tile=32):
     return out
 
 
+def step_windows(pin_weight, k, win=WIN, stride=48, shift=24, skip_threshold=0.999):
+    """The (y, x) window starts step k runs the model on: the grid, shifted on odd steps, minus windows
+    that are pinned throughout (nothing to draw there)."""
+    H, W = pin_weight.shape
+    off = shift if k % 2 else 0
+    return [(y, xx) for y in window_starts(H, win, stride, off) for xx in window_starts(W, win, stride, off)
+            if float(pin_weight[y:y + win, xx:xx + win].min()) < skip_threshold]
+
+
+def positions(pin_weight, n_steps=len(TURBO_SIGMAS) - 1, win=WIN, stride=48, shift=24, skip_threshold=0.999):
+    """Every window start the sampler will use over all steps, each once, in first-use order."""
+    out = []
+    for k in range(n_steps):
+        out += [p for p in step_windows(pin_weight, k, win, stride, shift, skip_threshold) if p not in out]
+    return out
+
+
 def sample_canvas(denoise, noise, pin_clean, pin_weight, sigmas=TURBO_SIGMAS, win=WIN, stride=48, shift=24,
                   skip_threshold=0.999):
     """
@@ -72,16 +89,12 @@ def sample_canvas(denoise, noise, pin_clean, pin_weight, sigmas=TURBO_SIGMAS, wi
         s, s_next = sigmas[k], sigmas[k + 1]
         pinned_now = (1 - s) * pin_clean + s * noise
         x = pw * pinned_now + (1 - pw) * x
-        off = shift if k % 2 else 0
         V = torch.zeros_like(x); Wt = torch.zeros(1, H, W, device=dev)
-        for y in window_starts(H, win, stride, off):
-            for xx in window_starts(W, win, stride, off):
-                if float(pin_weight[y:y + win, xx:xx + win].min()) >= skip_threshold:
-                    continue  # fully pinned window: nothing to draw
-                v = denoise(x[:, y:y + win, xx:xx + win], s, (y, xx))
-                evals += 1
-                V[:, y:y + win, xx:xx + win] += v * wgt
-                Wt[:, y:y + win, xx:xx + win] += wgt
+        for y, xx in step_windows(pin_weight, k, win, stride, shift, skip_threshold):
+            v = denoise(x[:, y:y + win, xx:xx + win], s, (y, xx))
+            evals += 1
+            V[:, y:y + win, xx:xx + win] += v * wgt
+            Wt[:, y:y + win, xx:xx + win] += wgt
         V = V / Wt.clamp_min(1e-6)
         x = x + (s_next - s) * V
     # final: pinned area exactly the neighbours' clean latents

@@ -111,15 +111,6 @@ def decode(model, lat, tile=64, ctx=4):
     return out, "tiled"
 
 
-def window_positions(side, stride=48):
-    """Every (y, x) the sampler calls the model at on a square canvas with nothing pinned, in first-use order."""
-    pos = []
-    for k in range(len(S.TURBO_SIGMAS) - 1):
-        st = S.window_starts(side, S.WIN, stride, stride // 2 if k % 2 else 0)
-        pos += [(y, x) for y in st for x in st if (y, x) not in pos]
-    return pos
-
-
 def draw_patch(model, denoise, frame, size, angle=0, stride=48, before_decode=None):
     """Joint-sample one square patch. `denoise(x_win, sigma, (y, x)) -> velocity` over the patch's canvas.
     `before_decode()` runs between sampling and decoding (a small GPU swaps model parts there).
@@ -237,7 +228,8 @@ def run(a):
         if lowmem:
             t0 = time.time()
             place(model, ("text", "vae"))
-            for pos in window_positions(size // LAT + 2 * MARGIN, a.stride):
+            side = size // LAT + 2 * MARGIN
+            for pos in S.positions(torch.zeros(side, side), stride=a.stride, shift=a.stride // 2):
                 denoise.cond(pos)
             place(model, ("transformer",))
             before_decode = lambda: place(model, ("vae",))  # noqa: E731
