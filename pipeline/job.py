@@ -319,6 +319,8 @@ def run_tiles(job, out, log):
     import shutil
     from PIL import Image
     import tiles
+    if job.get("area"):
+        return run_tiles_x2(job, out, log)
     a, kind, run = job["angle"], job["kind"], job.get("run", "map")
     pre = job.get("prefix", "")              # e.g. "preview/": a separate site root for trying things out
     grid = json.load(open(geo.DATA / "grid.json"))["angles"][a]
@@ -350,6 +352,47 @@ def run_tiles(job, out, log):
     man["angles"][a] = kind
     r2.put_bytes(f"{pre}manifest.json", json.dumps(man).encode(), "application/json", cache="no-cache")
     return {"angle": a, "kind": kind, "files": n, "native_tiles": len(t0), "missing": len(missing), "manifest": man}
+
+
+def run_tiles_x2(job, out, log):
+    """Double-detail blocks of one area -> zoom level 1 tiles under <kind>/a<angle>/1/, and the area's bounds
+    (in ordinary map pixels) in manifest.json: under "x2_preview" until the job says "live": true, then "x2".
+    The viewer shows "x2" to everyone and "x2_preview" only to links that ask for it. Lower zooms are untouched.
+    {"type":"tiles","name":"tiles-x2-downtown-a0","area":"downtown","run":"x2-downtown-1","angle":0,"kind":"map-v1"}"""
+    import shutil
+    from PIL import Image
+    import tiles, x2
+    a, kind, run, area = job["angle"], job["kind"], job["run"], job["area"]
+    blocks = json.load(open(geo.DATA / "grid_x2.json"))["areas"][area][str(a)]
+    tdir = out / "tiles_x2"
+    t1, missing = set(), []
+    for bx, by in blocks:
+        try:
+            d = Image.open(io.BytesIO(r2.get_bytes(f"{x2.PREFIX}drawn/{run}/a{a}/{bx}_{by}.png")))
+            r = Image.open(io.BytesIO(r2.get_bytes(f"{x2.PREFIX}renders/a{a}/{bx}_{by}.png")))
+        except Exception as e:  # noqa: BLE001
+            if "NoSuchKey" not in str(e) and "404" not in str(e):
+                raise
+            missing.append(f"{bx}_{by}"); continue
+        t1 |= tiles.cut_block(tiles.with_render_alpha(d, r), bx, by, tdir, job.get("quality", 84))
+    if missing and not job.get("allow_missing"):
+        raise RuntimeError(f"{len(missing)} double-detail blocks missing for a{a}, e.g. {missing[:5]}")
+    if not t1:
+        raise RuntimeError("no double-detail tiles to publish")
+    # cut_block writes its tiles as level 0 of the pixel grid it is given; the double-detail grid is the map's level 1
+    n = r2.put_dir(tdir / "0", f"{kind}/a{a}/{x2.ZOOM}", cache="public, max-age=31536000, immutable")
+    shutil.rmtree(tdir)
+    T = tiles.T
+    xs, ys = [t[0] for t in t1], [t[1] for t in t1]
+    s = x2.SCALE
+    bounds = [min(xs) * T // s, min(ys) * T // s, (max(xs) + 1) * T // s, (max(ys) + 1) * T // s]
+    man = json.loads(r2.get_bytes("manifest.json"))
+    key = "x2" if job.get("live") else "x2_preview"
+    man.setdefault(key, {})[str(a)] = {"kind": kind, "zoom": x2.ZOOM, "bounds": bounds, "area": area}
+    if job.get("live"):
+        man.get("x2_preview", {}).pop(str(a), None)
+    r2.put_bytes("manifest.json", json.dumps(man).encode(), "application/json", cache="no-cache")
+    return {"angle": a, "kind": kind, "files": n, "tiles": len(t1), "missing": len(missing), "manifest": man}
 
 
 def run_probe(job, out, log):

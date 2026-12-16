@@ -1026,3 +1026,72 @@ test('Champ surfaces in the lake and says it is a legend when tapped', async () 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+// a site with tiles, without the real bucket: every tile is one small picture, and the manifest is ours
+async function openWithTiles(manifest, search = '') {
+  const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+  const page = await ctx.newPage();
+  const errors = [], asked = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const html = fs.readFileSync('site/index.html', 'utf8').replace(/tileBase: "[^"]*"/, 'tileBase: "http://tiles.test"');
+  await page.route(u => u.href.startsWith(URL0) && (u.pathname === '/' || u.pathname === '/index.html'), r => r.fulfill({ contentType: 'text/html', body: html }));
+  await page.route('**/manifest.json', r => r.fulfill({ json: manifest }));
+  await page.route('**/api/flights', r => r.fulfill({ json: { now: Date.now(), ac: [] } }));
+  await page.route('**/api.open-meteo.com/**', r => r.fulfill({ json: { current: { snow_depth: 0 } } }));
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==', 'base64');
+  await page.route('http://tiles.test/**', r => { asked.push(new URL(r.request().url()).pathname); r.fulfill({ contentType: 'image/png', body: png }); });
+  await page.goto(URL0 + search);
+  await page.waitForFunction(() => window.__iso && window.__iso.map._loaded);
+  return { ctx, page, errors, asked };
+}
+const X2 = { 0: { kind: 'map-v1', zoom: 1, bounds: [-4096, -2048, 2048, 2048], area: 'downtown' } };
+const BASE_MAN = { minZoom: -7, maxZoom: 0, angles: ['map-v1', 'map-v1', 'map-v1', 'map-v1'] };
+const detailTiles = asked => asked.filter(p => /\/a\d\/1\//.test(p));
+
+test('R10 double detail: an extra zoom level over downtown only, once you zoom past the ordinary drawing', async () => {
+  const { ctx, page, errors, asked } = await openWithTiles({ ...BASE_MAN, x2: X2 });
+  const view = async (x, y, z) => {
+    await page.evaluate(([x, y, z]) => window.__iso.map.setView([-y, x], z, { animate: false }), [x, y, z]);
+    await page.waitForTimeout(700);
+  };
+  await view(-500, 0, 0);                                  // inside the area, at the ordinary drawing's own size
+  assert.deepEqual(detailTiles(asked), [], 'no double-detail tiles at zoom 0');
+  await view(-500, 0, 1);                                  // zoomed in over downtown
+  const got = detailTiles(asked);
+  assert.ok(got.length >= 4, `double-detail tiles asked for: ${got.length}`);
+  for (const p of got) {
+    const [, x, y] = p.match(/\/1\/(-?\d+)\/(-?\d+)\.webp$/).map(Number);
+    // level-1 tile (x, y) covers ordinary pixels x*256 .. (x+1)*256: all inside the published bounds
+    assert.ok(x * 256 >= -4096 && (x + 1) * 256 <= 2048 && y * 256 >= -2048 && (y + 1) * 256 <= 2048, p);
+  }
+  assert.ok(got.some(p => p.endsWith('/a0/1/-2/0.webp')), 'the tile under the middle of the screen');
+  // R11: the detail tile sits exactly over the ordinary tile it sharpens (same corner, half the size)
+  const boxes = await page.evaluate(() => {
+    const box = sel => { const i = [...document.querySelectorAll(sel)].find(i => /\/(0\/-1\/0|1\/-2\/0)\.webp$/.test(i.src)); const r = i.getBoundingClientRect(); return [r.left, r.top, r.width]; };
+    return { base: box('.iso-tiles:not(.iso-detail) img'), detail: box('.iso-detail img') };
+  });
+  assert.ok(Math.abs(boxes.base[0] - boxes.detail[0]) < 1 && Math.abs(boxes.base[1] - boxes.detail[1]) < 1, JSON.stringify(boxes));
+  assert.ok(Math.abs(boxes.base[2] - 2 * boxes.detail[2]) < 1, JSON.stringify(boxes));
+  asked.length = 0;
+  await view(20000, 9000, 1);                              // zoomed in somewhere else: the ordinary drawing only
+  assert.deepEqual(detailTiles(asked), []);
+  asked.length = 0;
+  await page.click('#rot-right');                          // another view has no double detail yet
+  await view(-500, 0, 1);
+  assert.deepEqual(detailTiles(asked), []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('R10 double detail still being checked shows only to a link that asks for it', async () => {
+  const man = { ...BASE_MAN, x2_preview: X2 };
+  for (const [search, want] of [['', false], ['?x2', true]]) {
+    const { ctx, page, errors, asked } = await openWithTiles(man, search);
+    await page.evaluate(() => window.__iso.map.setView([0, -500], 1, { animate: false }));
+    await page.waitForTimeout(700);
+    assert.equal(detailTiles(asked).length > 0, want, `link "${search}"`);
+    if (want) assert.match(page.url(), /\?x2/, 'the address keeps asking for the preview');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
