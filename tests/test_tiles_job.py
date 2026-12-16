@@ -58,3 +58,44 @@ def test_tiles_refuse_a_half_drawn_angle(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match="1 drawn blocks missing"):
         job.run_tiles({"angle": 1, "kind": "map-v1", "min_zoom": -1}, tmp_path, open(tmp_path / "log", "w"))
     assert "manifest.json" not in store
+
+
+def test_r9_double_detail_blocks_become_zoom_1_tiles_and_a_preview_entry(monkeypatch, tmp_path):
+    job, store, puts = setup(monkeypatch, tmp_path, [])
+    B = 4096
+    for bx, by in [(-4096, 0), (0, 0)]:
+        store[f"x2/renders/a0/{bx}_{by}.png"] = png(Image.new("RGBA", (B, B), (1, 2, 3, 255)))
+        store[f"x2/drawn/r/a0/{bx}_{by}.png"] = png(Image.new("RGB", (B, B), (200, 100, 50)))
+    monkeypatch.setattr(job.json, "load", lambda f: {"areas": {"t": {"0": [[-4096, 0], [0, 0]]}}})
+    before = {"minZoom": -7, "maxZoom": 0, "angles": ["map-v1"] * 4}
+    store["manifest.json"] = json.dumps(before).encode()
+    j = {"angle": 0, "kind": "map-v1", "area": "t", "run": "r"}
+    r = job.run_tiles(j, tmp_path, open(tmp_path / "log", "w"))
+    assert r["tiles"] == 2 * 64 and set(puts) == {f"map-v1/a0/1/{x}/{y}.webp" for x in range(-8, 8) for y in range(8)}
+    man = json.loads(store["manifest.json"])
+    # bounds are in ordinary map pixels: half the double-detail ones; nothing the live map reads has changed
+    assert man["x2_preview"] == {"0": {"kind": "map-v1", "zoom": 1, "bounds": [-2048, 0, 2048, 2048], "area": "t"}}
+    assert {k: man[k] for k in before} == before and "x2" not in man
+    job.run_tiles({**j, "live": True}, tmp_path, open(tmp_path / "log", "w"))
+    man = json.loads(store["manifest.json"])
+    assert man["x2"]["0"]["bounds"] == [-2048, 0, 2048, 2048] and man["x2_preview"] == {}
+
+
+def test_r9_redrawing_a_view_drops_the_double_detail_cut_from_the_old_drawing(monkeypatch, tmp_path):
+    job, store, puts = setup(monkeypatch, tmp_path, [(0, 0)])
+    x2 = {"1": {"kind": "x2-a", "zoom": 1, "bounds": [0, 0, 1, 1]}, "0": {"kind": "x2-b", "zoom": 1, "bounds": [0, 0, 1, 1]}}
+    store["manifest.json"] = json.dumps({"minZoom": -1, "maxZoom": 0, "angles": ["map-v1", "map-v1", None, None], "x2": x2}).encode()
+    job.run_tiles({"angle": 1, "kind": "map-v1", "min_zoom": -1}, tmp_path, open(tmp_path / "log", "w"))
+    assert json.loads(store["manifest.json"])["x2"] == x2               # same drawing published again: kept
+    job.run_tiles({"angle": 1, "kind": "map-v2", "min_zoom": -1}, tmp_path, open(tmp_path / "log", "w"))
+    assert json.loads(store["manifest.json"])["x2"] == {"0": x2["0"]}
+
+
+def test_r9_a_half_drawn_area_is_not_published(monkeypatch, tmp_path):
+    job, store, puts = setup(monkeypatch, tmp_path, [])
+    store["x2/renders/a0/0_0.png"] = png(Image.new("RGBA", (4096, 4096), (1, 2, 3, 255)))
+    monkeypatch.setattr(job.json, "load", lambda f: {"areas": {"t": {"0": [[0, 0]]}}})
+    store["manifest.json"] = b'{"angles": []}'
+    with pytest.raises(RuntimeError, match="1 double-detail blocks missing"):
+        job.run_tiles({"angle": 0, "kind": "map-v1", "area": "t", "run": "r"}, tmp_path, open(tmp_path / "log", "w"))
+    assert not puts and store["manifest.json"] == b'{"angles": []}'

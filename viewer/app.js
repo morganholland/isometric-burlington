@@ -22,7 +22,7 @@ const TILE_BASE = (window.ISO_CONFIG && window.ISO_CONFIG.tileBase) || '';
 const $ = s => document.querySelector(s);
 
 const state = {
-  angle: 0, manifest: null, layer: null, outline: null,
+  angle: 0, manifest: null, layer: null, detail: null, outline: null,
   timeMode: 'live', weatherMode: 'live', weather: null, marker: null, snowDepth: null, moment: null,
 };
 
@@ -69,13 +69,35 @@ function tileLayerFor(a, kind) {
   });
 }
 
+// Areas drawn at double detail are one more zoom level that exists only inside their bounds: a second layer
+// over the ordinary one, shown once you are past the ordinary drawing's own size. The manifest lists the
+// published ones under x2; ones still being checked are under x2_preview and show only to a link with ?x2.
+function detailFor(a) {
+  const m = state.manifest || {};
+  const preview = new URLSearchParams(location.search).has('x2');
+  return (preview && m.x2_preview && m.x2_preview[a]) || (m.x2 && m.x2[a]) || null;   // a link that asks sees the newer one
+}
+function detailLayerFor(a, d) {
+  const Layer = L.TileLayer.extend({
+    getTileUrl(c) { return `${TILE_BASE}/${d.kind}/a${a}/${c.z}/${c.x}/${c.y}.webp`; },
+  });
+  const [x0, y0, x1, y1] = d.bounds;
+  return new Layer('', {
+    tileSize: 512, minZoom: 0.5, maxZoom: 3, minNativeZoom: d.zoom, maxNativeZoom: d.zoom, zIndex: 2,
+    bounds: L.latLngBounds(toLL(x0, y1), toLL(x1, y0)), noWrap: true, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', keepBuffer: 2, updateWhenZooming: false, className: 'iso-tiles iso-detail',
+  });
+}
+
 function showAngle(a, centerPx, zoom) {
   state.angle = a;
   if (state.layer) { map.removeLayer(state.layer); state.layer = null; }
+  if (state.detail) { map.removeLayer(state.detail); state.detail = null; }
   if (state.outline) { map.removeLayer(state.outline); state.outline = null; }
   const ready = state.manifest && state.manifest.angles && state.manifest.angles[a];
   if (ready) {
     state.layer = tileLayerFor(a, state.manifest.angles[a]).addTo(map);
+    const d = detailFor(a);
+    if (d) state.detail = detailLayerFor(a, d).addTo(map);
   } else {
     state.outline = L.polygon(grid.angles[a].region.map(([x, y]) => toLL(x, y)), {
       color: '#e7c48b', weight: 1.5, fillColor: '#e7c48b', fillOpacity: 0.08, interactive: false,

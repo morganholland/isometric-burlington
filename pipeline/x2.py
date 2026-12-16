@@ -7,7 +7,8 @@ import geo
 
 SCALE = 2
 PIXEL_M = geo.PIXEL_M / SCALE
-PREFIX = "x2/"                      # every 2x object in R2 lives under this
+PREFIX = "x2/"               # every 2x object in R2 lives under this
+ZOOM = 1                     # the map zoom level whose pixels are this size
 # lat/lon rectangles drawn at 2x, by name: south, west, north, east
 AREAS = {"downtown": dict(s=44.4720, w=-73.2225, n=44.4805, e=-73.2085, h=(25.0, 75.0))}
 
