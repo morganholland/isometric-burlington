@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import sampler as S  # noqa: E402
 import water as Wt  # noqa: E402
 import canvas as Cv  # noqa: E402
+from qwen import load_model, WindowModel  # noqa: E402
 
 BUCKET = "iso-burlington"
 CAPTION = open("/root/caption.txt").read().strip() if os.path.exists("/root/caption.txt") else ""
@@ -55,86 +56,6 @@ def r2_get(key):
                 raise
             print(f"r2 read of {key} failed ({e}); retrying", flush=True)
             time.sleep(2 + 4 * attempt)
-
-
-def load_model(lora_path):
-    from toolkit.config_modules import ModelConfig, NetworkConfig
-    from toolkit.lora_special import LoRASpecialNetwork
-    from safetensors.torch import load_file
-    from extensions_built_in.diffusion_models.qwen_image_2 import QwenImage2Model
-    # ModelConfig's dtype defaults to float16, which would leave the VAE in fp16 while reference images are
-    # encoded in bf16 (encode_condition_images uses the model dtype). Training ran everything in bf16.
-    cfg = ModelConfig(arch="qwen_image_2", quantize=True, qtype="convrot8", quantize_te=True, qtype_te="convrot8", model_kwargs={"turbo": True},
-                      dtype="bf16", vae_dtype="bf16", te_dtype="bf16",
-                      name_or_path="Comfy-Org/Qwen-Image-2.1/diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors")
-    model = QwenImage2Model(device="cuda:0", model_config=cfg, dtype="bf16")
-    model.load_model()
-    model.vae.to(model.device_torch, dtype=model.torch_dtype)
-    model.vae_torch_dtype = model.torch_dtype
-    vd = next(model.vae.parameters()).dtype
-    assert vd == model.torch_dtype, f"VAE is {vd}, model is {model.torch_dtype}"
-    sd = load_file(lora_path)
-    dim = int(sd[next(k for k in sd if k.endswith("lora_A.weight") or k.endswith("lora_down.weight"))].shape[0])
-    sd = {k.replace("diffusion_model.", "transformer."): v for k, v in sd.items()}
-    nc = NetworkConfig(type="lora", linear=dim, linear_alpha=dim, transformer_only=True)
-    LoRASpecialNetwork.LORA_PREFIX_UNET = "lora_transformer"
-    net = LoRASpecialNetwork(text_encoder=None, unet=model.model, lora_dim=dim, multiplier=1.0, alpha=dim,
-                             train_unet=True, train_text_encoder=False, network_config=nc, network_type="lora",
-                             transformer_only=True, is_transformer=True, target_lin_modules=model.target_lora_modules,
-                             base_model=model)
-    net.apply_to(None, model.model, apply_text_encoder=False, apply_unet=True)
-    net.force_to(model.device_torch, dtype=model.torch_dtype)
-    net.eval(); net.requires_grad_(False)
-    net._update_torch_multiplier()
-    missing = net.load_weights(sd)
-    if missing:   # keys that matched nothing: we would be drawing with the plain model
-        raise RuntimeError(f"LoRA did not load cleanly: {str(missing)[:500]}")
-    net.multiplier = 1.0; net.is_active = True
-    # LoRA modules hold only a weakref to their network: keep it alive for as long as the model is
-    model.network = net
-    print("LoRA loaded, rank", dim)
-    return model
-
-
-def to_tensor(img):
-    a = torch.from_numpy(np.asarray(img.convert("RGB"), dtype=np.float32) / 255.0).permute(2, 0, 1)[None]
-    return a
-
-
-class WindowModel:
-    """Per-window conditioning is cached for the whole block (8 steps reuse it)."""
-
-    def __init__(self, model, render_canvas):
-        self.m = model
-        self.render = render_canvas          # PIL RGB, canvas size in pixels
-        self.cache = {}
-        self.dev = model.device_torch
-        self.dtype = model.torch_dtype
-
-    def cond(self, pos):
-        if pos not in self.cache:
-            y, x = pos
-            crop = self.render.crop((x * LAT, y * LAT, (x + S.WIN) * LAT, (y + S.WIN) * LAT))
-            t = to_tensor(crop).to(self.dev)
-            size = (S.WIN * LAT, S.WIN * LAT)
-            with torch.no_grad():
-                pe = self.m.get_prompt_embeds(CAPTION, control_images=[[t]], target_size=size)
-                cond = self.m.pad_prompt_embeds(pe)
-                # the same resize the prompt encoder applied, so slot and token counts agree
-                prepared = self.m._prepare_control_images(self.m._normalize_control_images([[t]], 1),
-                                                          target_pixels=self.m._target_pixels(size))
-                cl, cs = self.m.encode_condition_images(prepared)
-            self.cache[pos] = (cond, cl, cs)
-        return self.cache[pos]
-
-    @torch.no_grad()
-    def __call__(self, xw, sigma, pos):
-        from extensions_built_in.diffusion_models.qwen_image_2.src.pipeline import run_transformer
-        cond, cl, cs = self.cond(pos)
-        t = torch.full((1,), float(sigma), device=self.dev, dtype=self.dtype)
-        v = run_transformer(self.m.model, xw[None].to(self.dev, self.dtype), t, *cond,
-                            condition_latents=cl, condition_shapes=cs)
-        return v[0].float()
 
 
 def render_canvas(angle, bx, by, have, suffix=".png", mode="RGB"):
@@ -235,7 +156,7 @@ def draw_block(model, run, angle, bx, by, have, skip=frozenset()):
         water_share = round(float((ww[MARGIN:H - MARGIN, MARGIN:W - MARGIN] >= 0.999).float().mean()), 3)
     y0, x0 = by // LAT - MARGIN, bx // LAT - MARGIN
     noise = S.global_noise(C, y0, x0, H, W, SEED + angle, dev)
-    wm = WindowModel(model, canvas)
+    wm = WindowModel(model, canvas, CAPTION)
     x, evals = S.sample_canvas(wm, noise, clean, pw, stride=STRIDE, shift=STRIDE // 2)
     block_lat = x[:, MARGIN:H - MARGIN, MARGIN:W - MARGIN].contiguous()
     # decode the block with a little latent context on each side, then crop, so the VAE sees its edges

@@ -636,8 +636,7 @@ def run_render_blocks(job, out, log):
     return {"blocks": len(blocks), "done": done}
 
 
-CAPTION = ("Redraw this exact image as a finished isometric city illustration in the Burlington city-builder style: "
-           "flat colour, crisp dark outlines, tidy textures, bright clear daylight. Keep everything exactly in place.")
+from caption import CAPTION  # noqa: E402
 AITK_COMMIT = "beb9482"
 
 

@@ -12,6 +12,8 @@ Tiny London; imagery Google Photorealistic 3D Tiles via Cesium ion; drawn with Q
 3. Teacher set (GPT Image) with automatic checks → ~400 pairs.
 4. LoRA on Qwen-Image-2.1-Turbo (edit mode) with ostris' turbo training adapter, one H100.
 5. Joint sampling per angle with pinned blocks on rented H100s (Vast.ai, prepaid cap).
+   Since 2026-12 no GPUs are rented. A keyless Colab test of the same drawing is in
+   `notebooks/colab_draw_test.ipynb`; plan and status: `docs/PLAN-colab-draw.md`.
 6. `pipeline/tiles.py` – WebP pyramid (absolute tile indices) → R2 bucket `iso-burlington`.
 7. `viewer/` – Leaflet CRS.Simple viewer, 4-angle rotate, search, night + NWS weather.
 8. `pipeline/labels.py` – street and place names (OpenStreetMap) -> `viewer/labels.json`.
