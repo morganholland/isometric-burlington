@@ -75,7 +75,7 @@ function tileLayerFor(a, kind) {
 function detailFor(a) {
   const m = state.manifest || {};
   const preview = new URLSearchParams(location.search).has('x2');
-  return (m.x2 && m.x2[a]) || (preview && m.x2_preview && m.x2_preview[a]) || null;
+  return (preview && m.x2_preview && m.x2_preview[a]) || (m.x2 && m.x2[a]) || null;   // a link that asks sees the newer one
 }
 function detailLayerFor(a, d) {
   const Layer = L.TileLayer.extend({
@@ -83,7 +83,7 @@ function detailLayerFor(a, d) {
   });
   const [x0, y0, x1, y1] = d.bounds;
   return new Layer('', {
-    tileSize: 512, minZoom: 0.25, maxZoom: 3, minNativeZoom: d.zoom, maxNativeZoom: d.zoom, zIndex: 2,
+    tileSize: 512, minZoom: 0.5, maxZoom: 3, minNativeZoom: d.zoom, maxNativeZoom: d.zoom, zIndex: 2,
     bounds: L.latLngBounds(toLL(x0, y1), toLL(x1, y0)), noWrap: true, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', keepBuffer: 2, updateWhenZooming: false, className: 'iso-tiles iso-detail',
   });
 }

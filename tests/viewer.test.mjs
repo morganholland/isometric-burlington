@@ -1084,12 +1084,13 @@ test('R10 double detail: an extra zoom level over downtown only, once you zoom p
 });
 
 test('R10 double detail still being checked shows only to a link that asks for it', async () => {
-  const man = { ...BASE_MAN, x2_preview: X2 };
+  // a live one from an older run is there too: the link that asks sees the newer preview
+  const man = { ...BASE_MAN, x2: { 0: { ...X2[0], kind: 'x2-old' } }, x2_preview: { 0: { ...X2[0], kind: 'x2-new' } } };
   for (const [search, want] of [['', false], ['?x2', true]]) {
     const { ctx, page, errors, asked } = await openWithTiles(man, search);
     await page.evaluate(() => window.__iso.map.setView([0, -500], 1, { animate: false }));
     await page.waitForTimeout(700);
-    assert.equal(detailTiles(asked).length > 0, want, `link "${search}"`);
+    assert.ok(detailTiles(asked).length > 0 && detailTiles(asked).every(p => p.startsWith(want ? '/x2-new/' : '/x2-old/')), `link "${search}": ${detailTiles(asked)[0]}`);
     if (want) assert.match(page.url(), /\?x2/, 'the address keeps asking for the preview');
     assert.deepEqual(errors, []);
     await ctx.close();

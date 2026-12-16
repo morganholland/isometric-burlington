@@ -81,6 +81,16 @@ def test_r9_double_detail_blocks_become_zoom_1_tiles_and_a_preview_entry(monkeyp
     assert man["x2"]["0"]["bounds"] == [-2048, 0, 2048, 2048] and man["x2_preview"] == {}
 
 
+def test_r9_redrawing_a_view_drops_the_double_detail_cut_from_the_old_drawing(monkeypatch, tmp_path):
+    job, store, puts = setup(monkeypatch, tmp_path, [(0, 0)])
+    x2 = {"1": {"kind": "x2-a", "zoom": 1, "bounds": [0, 0, 1, 1]}, "0": {"kind": "x2-b", "zoom": 1, "bounds": [0, 0, 1, 1]}}
+    store["manifest.json"] = json.dumps({"minZoom": -1, "maxZoom": 0, "angles": ["map-v1", "map-v1", None, None], "x2": x2}).encode()
+    job.run_tiles({"angle": 1, "kind": "map-v1", "min_zoom": -1}, tmp_path, open(tmp_path / "log", "w"))
+    assert json.loads(store["manifest.json"])["x2"] == x2               # same drawing published again: kept
+    job.run_tiles({"angle": 1, "kind": "map-v2", "min_zoom": -1}, tmp_path, open(tmp_path / "log", "w"))
+    assert json.loads(store["manifest.json"])["x2"] == {"0": x2["0"]}
+
+
 def test_r9_a_half_drawn_area_is_not_published(monkeypatch, tmp_path):
     job, store, puts = setup(monkeypatch, tmp_path, [])
     store["x2/renders/a0/0_0.png"] = png(Image.new("RGBA", (4096, 4096), (1, 2, 3, 255)))

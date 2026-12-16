@@ -349,6 +349,9 @@ def run_tiles(job, out, log):
         man = json.loads(r2.get_bytes(f"{pre}manifest.json"))
     except Exception:  # noqa: BLE001
         man = {"minZoom": job.get("min_zoom", -7), "maxZoom": 0, "angles": [None] * 4}
+    if man["angles"][a] != kind:                 # a new drawing of this view: double detail cut from the old one no longer fits
+        for k in ("x2", "x2_preview"):
+            man.get(k, {}).pop(str(a), None)
     man["angles"][a] = kind
     r2.put_bytes(f"{pre}manifest.json", json.dumps(man).encode(), "application/json", cache="no-cache")
     return {"angle": a, "kind": kind, "files": n, "native_tiles": len(t0), "missing": len(missing), "manifest": man}
@@ -358,13 +361,18 @@ def run_tiles_x2(job, out, log):
     """Double-detail blocks of one area -> zoom level 1 tiles under <kind>/a<angle>/1/, and the area's bounds
     (in ordinary map pixels) in manifest.json: under "x2_preview" until the job says "live": true, then "x2".
     The viewer shows "x2" to everyone and "x2_preview" only to links that ask for it. Lower zooms are untouched.
-    {"type":"tiles","name":"tiles-x2-downtown-a0","area":"downtown","run":"x2-downtown-1","angle":0,"kind":"map-v1"}"""
+    Tiles are cached for a year, so give every redraw its own kind (the run's name): a preview then never shows
+    stale tiles, and making it live ("live": true, same kind) re-uploads identical files.
+    {"type":"tiles","name":"tiles-x2-downtown-a0","area":"downtown","run":"x2-downtown-1","angle":0,"kind":"x2-downtown-1"}"""
     import shutil
     from PIL import Image
     import tiles, x2
     a, kind, run, area = job["angle"], job["kind"], job["run"], job["area"]
+    if job.get("prefix"):
+        raise RuntimeError("double-detail tiles have no separate preview root: they are a preview until the job says live")
     blocks = json.load(open(geo.DATA / "grid_x2.json"))["areas"][area][str(a)]
     tdir = out / "tiles_x2"
+    shutil.rmtree(tdir, ignore_errors=True)      # nothing left over from a run that stopped half way
     t1, missing = set(), []
     for bx, by in blocks:
         try:

@@ -6,7 +6,7 @@
 - **Waiting on Morgan:** a Cloudflare R2 key in Colab Secrets (OWED.md).
 - **Slice 1 built:** `pipeline/x2.py`, `render_blocks` with `"area"`, job `jobs/render-x2-downtown-a0.json` (runs when merged).
 - **Slices 1 and 2 merged (PR 13):** render job (started on merge), `blockdraw.py`, `colab_run.py`, `notebooks/colab_run.ipynb`. The Colab run has not yet run on a GPU; `draw.py` delegating to `blockdraw.py` is covered by tests with a fake model only.
-- **Slice 3 built:** tiles job with `"area"` cuts zoom-1 tiles to `map-v1/a0/1/` and records the area in `manifest.json` under `x2_preview` (`x2` once the job says `"live": true`). The viewer shows `x2` to everyone and `x2_preview` only at an address with `?x2`. The preview is therefore the site itself with `?x2`, not a separate `preview/` copy of the tiles. The site copies the manifest at build time, so a deploy must follow the tiles job.
+- **Slice 3 built:** tiles job with `"area"` cuts zoom-1 tiles to `<kind>/a0/1/` (kind = the run's name, so a redraw never meets cached tiles) and records the area in `manifest.json` under `x2_preview` (`x2` once the job says `"live": true`). The viewer shows `x2` to everyone and `x2_preview` only at an address with `?x2`. The preview is therefore the site itself with `?x2`, not a separate `preview/` copy of the tiles. The site copies the manifest at build time, so a deploy must follow the tiles job.
 - **Next:** Morgan's key, then the Colab run, then job `tiles-x2-downtown-a0` and a preview deploy.
 - **Stubbed:** nothing yet.
 
