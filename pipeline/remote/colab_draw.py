@@ -111,15 +111,6 @@ def decode(model, lat, tile=64, ctx=4):
     return out, "tiled"
 
 
-def window_positions(side, stride=48):
-    """Every (y, x) the sampler calls the model at on a square canvas with nothing pinned, in first-use order."""
-    pos = []
-    for k in range(len(S.TURBO_SIGMAS) - 1):
-        st = S.window_starts(side, S.WIN, stride, stride // 2 if k % 2 else 0)
-        pos += [(y, x) for y in st for x in st if (y, x) not in pos]
-    return pos
-
-
 def draw_patch(model, denoise, frame, size, angle=0, stride=48, before_decode=None):
     """Joint-sample one square patch. `denoise(x_win, sigma, (y, x)) -> velocity` over the patch's canvas.
     `before_decode()` runs between sampling and decoding (a small GPU swaps model parts there).
@@ -231,17 +222,11 @@ def run(a):
         model = load_model(str(lora))
         res["load_seconds"] = round(time.time() - t0, 1)
         denoise = WindowModel(model, canvas, CAPTION)
-        # The three parts together hold about 21 GB before doing any work. On anything short of a 48 GB card,
-        # use them one stage at a time: read every window's picture first, then draw, then decode.
-        res["lowmem"] = lowmem = a.lowmem == "on" or (a.lowmem == "auto" and res["gpu_gb"] < 48)
-        if lowmem:
-            t0 = time.time()
-            place(model, ("text", "vae"))
-            for pos in window_positions(size // LAT + 2 * MARGIN, a.stride):
-                denoise.cond(pos)
-            place(model, ("transformer",))
+        # The three parts together hold about 21 GB. A 22 GB card can still draw (measured on a Colab L4) but
+        # has no room left to decode, so below 48 GB the drawing parts leave the GPU before the VAE decodes.
+        res["lowmem"] = a.lowmem == "on" or (a.lowmem == "auto" and res["gpu_gb"] < 48)
+        if res["lowmem"]:
             before_decode = lambda: place(model, ("vae",))  # noqa: E731
-            res["prepare_seconds"] = round(time.time() - t0, 1)
         torch.cuda.reset_peak_memory_stats()
     img, facts = draw_patch(model, denoise, a.frame, size, a.angle, a.stride, before_decode)
     res.update(facts)
@@ -272,7 +257,7 @@ def main(argv=None):
     ap.add_argument("--other", default=DEFAULT["other"], help="an earlier drawing of the same patch to show beside it")
     ap.add_argument("--size", type=int, default=0, help="draw only the top-left SIZE px of the render")
     ap.add_argument("--stride", type=int, default=48)
-    ap.add_argument("--lowmem", choices=["auto", "on", "off"], default="auto", help="one model part on the GPU at a time")
+    ap.add_argument("--lowmem", choices=["auto", "on", "off"], default="auto", help="clear the drawing parts off the GPU before decoding")
     ap.add_argument("--fake", action="store_true")
     a = ap.parse_args(argv)
     try:

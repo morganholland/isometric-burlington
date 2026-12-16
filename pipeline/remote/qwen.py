@@ -49,9 +49,8 @@ def load_model(lora_path):
 
 
 def place(model, on_gpu):
-    """For GPUs too small to hold everything at once (the model's three parts fill about 21 GB before any
-    work): keep only the named parts, of 'transformer', 'text' and 'vae', on the GPU and park the rest in
-    ordinary memory. The LoRA stays on the GPU throughout."""
+    """For GPUs too small to hold everything at once (the model's three parts fill about 21 GB): keep only
+    the named parts, of 'transformer', 'text' and 'vae', on the GPU and park the rest in ordinary memory."""
     import gc
     parts = {"transformer": model.model, "text": model.text_encoder[0], "vae": model.vae}
     for name, mod in parts.items():

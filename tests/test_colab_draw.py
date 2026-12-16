@@ -132,15 +132,14 @@ def test_r8_same_caption_everywhere():
     assert job.CAPTION == caption.CAPTION
 
 
-def test_r9_small_gpu_plan_names_every_window_before_drawing_starts():
-    # R9: on a small GPU each window's picture is read before the drawing model is loaded back, so the list
-    # made up front must be exactly the windows the sampler asks for, and the part swap happens before decoding
-    render = blocky(2048, 3).convert("RGBA")
-    canvas = CD.patch_canvas(render)
-    inner, asked, order = CD.fake_denoise(canvas), [], []
+def test_r9_small_gpu_swaps_model_parts_after_drawing_and_before_decoding():
+    # R9: a small GPU has no room to decode while the drawing parts are loaded, so the swap must come
+    # after the last model call and before the first decode
+    render = blocky(1024, 3).convert("RGBA")
+    inner, order = CD.fake_denoise(CD.patch_canvas(render)), []
 
     def denoise(xw, s, pos):
-        asked.append(pos); order.append("draw")
+        order.append("draw")
         return inner(xw, s, pos)
 
     class Model(CD.FakeModel):
@@ -148,7 +147,5 @@ def test_r9_small_gpu_plan_names_every_window_before_drawing_starts():
             order.append("decode")
             return super().decode_to_images(lat)
 
-    img, facts = CD.draw_patch(Model(), denoise, [-3072, -1088], 2048, before_decode=lambda: order.append("swap"))
-    planned = CD.window_positions(2048 // 16 + 2 * CD.MARGIN)
-    assert set(planned) == set(asked) and len(planned) == len(set(planned))
-    assert order.index("swap") == facts["evals"] and order[-1] == "decode"
+    img, facts = CD.draw_patch(Model(), denoise, [-3072, -1088], 1024, before_decode=lambda: order.append("swap"))
+    assert order.index("swap") == facts["evals"] and order[-1] == "decode" and order.count("swap") == 1
