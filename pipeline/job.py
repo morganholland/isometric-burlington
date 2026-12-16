@@ -593,15 +593,21 @@ def run_render_blocks(job, out, log):
     blocks and upload them to R2 renders/a<angle>/. Blocks already in R2 are skipped."""
     import numpy as np
     from PIL import Image
-    a, shard, nsh = job["angle"], job["shard"], job["shards"]
-    g = json.loads((ROOT / "data/grid.json").read_text())["angles"][a]
+    a, shard, nsh = job["angle"], job.get("shard", 0), job.get("shards", 1)
+    # {"area": "downtown"} renders that area's double-detail blocks instead (x2.py): same job, half the
+    # pixel size, everything under x2/ in R2
+    pre, extra, grid = "", [], None
+    if job.get("area"):
+        import x2
+        pre, extra, grid = x2.PREFIX, ["--pixelM", str(x2.PIXEL_M)], x2.blocks(job["area"], a)
+    grid = grid if grid is not None else json.loads((ROOT / "data/grid.json").read_text())["angles"][a]["blocks"]
     force = {tuple(b) for b in job.get("force", [])}
-    blocks = [b for b in g["blocks"] if tuple(b) in force] if force else g["blocks"][shard::nsh]
+    blocks = [b for b in grid if tuple(b) in force] if force else grid[shard::nsh]
     blocks = blocks[shard::nsh] if force else blocks
     B, F = geo.BLOCK, geo.FRAME
     done, failed = 0, []
     for bx, by in blocks:
-        key = f"renders/a{a}/{bx}_{by}.png"
+        key = f"{pre}renders/a{a}/{bx}_{by}.png"
         if (bx, by) not in force:
             try:
                 r2.client().head_object(Bucket=r2.BUCKET, Key=key); done += 1; continue
@@ -616,7 +622,7 @@ def run_render_blocks(job, out, log):
             if attempt:
                 time.sleep(60 * attempt + random.uniform(0, 30))
             p = subprocess.run(["node", "pipeline/render/render.mjs", "--angle", str(a), "--frames", str(d / "frames.json"),
-                                "--out", str(d), "--size", str(F)], cwd=ROOT, capture_output=True, text=True, timeout=3600)
+                                "--out", str(d), "--size", str(F)] + extra, cwd=ROOT, capture_output=True, text=True, timeout=3600)
             log.write(f"block {bx},{by} try {attempt + 1}:\n" + p.stdout[-2000:] + p.stderr[-2000:]); log.flush()
             if all((d / f"{x}_{y}.png").exists() for x, y in fr):
                 break
@@ -628,7 +634,7 @@ def run_render_blocks(job, out, log):
             hgt.paste(Image.open(d / f"{x}_{y}.h.png"), (x - bx, y - by))
         rgb.save(d / "block.png", optimize=False); hgt.save(d / "block.h.png")
         r2.client().upload_file(str(d / "block.png"), r2.BUCKET, key, ExtraArgs={"ContentType": "image/png"})
-        r2.client().upload_file(str(d / "block.h.png"), r2.BUCKET, f"renders/a{a}/{bx}_{by}.h.png", ExtraArgs={"ContentType": "image/png"})
+        r2.client().upload_file(str(d / "block.h.png"), r2.BUCKET, f"{pre}renders/a{a}/{bx}_{by}.h.png", ExtraArgs={"ContentType": "image/png"})
         subprocess.run(["rm", "-rf", str(d)])
         done += 1
     if failed:
