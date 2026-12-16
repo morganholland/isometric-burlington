@@ -152,11 +152,10 @@ def draw_block(model, store, run, angle, bx, by, have, caption, skip=frozenset()
     # decode the block with a little latent context on each side, then crop, so the VAE sees its edges
     ctx = 4
     dec = x[:, MARGIN - ctx:H - MARGIN + ctx, MARGIN - ctx:W - MARGIN + ctx]
-    with torch.no_grad():
-        img = model.decode_to_images(dec[None].to(dev, model.torch_dtype))[0]
+    img, how = S.decode(model, dec)   # in tiles if the GPU cannot hold the whole block
     img = img.crop((ctx * LAT, ctx * LAT, ctx * LAT + BLOCK, ctx * LAT + BLOCK))
     buf = io.BytesIO(); img.save(buf, "PNG")
     store.put(f"{prefix}drawn/{run}/a{angle}/{bx}_{by}.png", buf.getvalue(), "image/png")
     lb = io.BytesIO(); torch.save(block_lat.to(torch.float16).cpu(), lb)
     store.put(f"{prefix}latents/{run}/a{angle}/{bx}_{by}.pt", lb.getvalue(), "application/octet-stream")
-    return {"block": [bx, by], "evals": evals, "seconds": round(time.time() - t0, 1), "pinned": [d for d, v in done.items() if v], "water": water_share}
+    return {"block": [bx, by], "evals": evals, "seconds": round(time.time() - t0, 1), "pinned": [d for d, v in done.items() if v], "water": water_share, "decode": how}

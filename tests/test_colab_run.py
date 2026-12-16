@@ -144,3 +144,17 @@ def test_grid_file_matches_the_area_definition():
     g = json.loads((ROOT / "data" / "grid_x2.json").read_text())
     assert g["prefix"] == x2.PREFIX and g["pixel_m"] == x2.PIXEL_M
     assert g["areas"]["downtown"]["0"] == x2.blocks("downtown", 0)
+
+
+def test_error_text_never_carries_the_storage_keys():
+    env = {"R2_ENDPOINT": "https://abc123.r2.cloudflarestorage.com", "R2_ACCESS_KEY_ID": "AKIDVALUE", "R2_SECRET_ACCESS_KEY": "s3cr3tvalue"}
+    msg = 'Could not connect to the endpoint URL: "https://abc123.r2.cloudflarestorage.com/iso/x" AKIDVALUE s3cr3tvalue abc123.r2.cloudflarestorage.com'
+    out = CR.scrub(msg, env)
+    assert not any(v in out for v in ("abc123", "AKIDVALUE", "s3cr3tvalue"))
+
+
+def test_a_run_past_its_hours_pauses_without_loading_the_model(world):
+    store, loads, go = world
+    store["runs/r1/draw-a0.json"] = json.dumps([{"seconds": 7200}]).encode()
+    res = go(max_hours=1.0)
+    assert res["state"] == "paused" and not loads

@@ -127,3 +127,28 @@ def pin_map(H, W, margin, done, strip=8, device="cpu"):
             ys, xs, val = regions[d]
             pw[ys, xs] = val
     return pw
+
+
+def decode(model, lat, tile=64, ctx=4):
+    """Latents (C, H, W) -> PIL image. Whole at once when the GPU has room; if it runs out of memory,
+    in tiles that each see `ctx` cells of their surroundings and keep only their own middle."""
+    try:
+        with torch.no_grad():
+            return model.decode_to_images(lat[None].to(model.device_torch, model.torch_dtype))[0], "whole"
+    except RuntimeError as e:      # torch.OutOfMemoryError is one; cuDNN reports a plain RuntimeError
+        if not isinstance(e, torch.OutOfMemoryError) and "out of memory" not in str(e).lower():
+            raise
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    C, H, W = lat.shape
+    from PIL import Image
+    out = Image.new("RGB", (W * LAT, H * LAT))
+    for y in range(0, H, tile):
+        for x in range(0, W, tile):
+            y0, x0, y1, x1 = max(y - ctx, 0), max(x - ctx, 0), min(y + tile + ctx, H), min(x + tile + ctx, W)
+            with torch.no_grad():
+                im = model.decode_to_images(lat[None, :, y0:y1, x0:x1].to(model.device_torch, model.torch_dtype))[0]
+            h, w = min(tile, H - y), min(tile, W - x)
+            cy, cx = (y - y0) * LAT, (x - x0) * LAT
+            out.paste(im.convert("RGB").crop((cx, cy, cx + w * LAT, cy + h * LAT)), (x * LAT, y * LAT))
+    return out, "tiled"

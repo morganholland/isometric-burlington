@@ -7,7 +7,11 @@ ROOT=${ISO_ROOT:-/content}
 VENV=$ROOT/isovenv
 AITK=$ROOT/ai-toolkit
 AITK_COMMIT=883d676          # ai-toolkit 0.13.41, the code inside the ostris/aitoolkit image draw.sh uses
-if [ -f "$VENV/.ready" ]; then echo "environment already built"; exit 0; fi
+if [ -f "$VENV/.ready" ]; then
+  # an environment built by an older notebook in this session may lack the storage client
+  "$VENV/bin/python" -c "import boto3" 2>/dev/null || uv pip install -q -p "$VENV/bin/python" boto3 -c "$ROOT/torch-pins.txt"
+  echo "environment already built"; exit 0
+fi
 echo "1/4 tools"
 python3 -m pip install -q uv
 read -r TV CU <<<"$(python3 -c "import torch; print(torch.__version__.split('+')[0], (torch.version.cuda or '12.6').replace('.', ''))" 2>/dev/null || echo "2.13.0 126")"

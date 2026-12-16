@@ -53,6 +53,19 @@ class R2Store:
                 time.sleep(2 + 4 * attempt)
 
 
+SECRETS = ("R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
+
+
+def scrub(text, env=os.environ):
+    """Error text with the storage keys' values (and the endpoint's host) blanked: library errors can quote them."""
+    for k in SECRETS:
+        v = env.get(k, "").strip()
+        for part in {v, v.split("//")[-1].strip("/")}:
+            if len(part) >= 4:
+                text = text.replace(part, f"<{k}>")
+    return text
+
+
 def gpu_facts():
     if not torch.cuda.is_available():
         return {"gpu": None}
@@ -84,14 +97,19 @@ def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, str
     if not todo:
         progress("done", "nothing left to draw")
         return res
-    progress("loading model")
-    model = load_model()
-    for b in todo:
+    def over():
         spent = sum(r["seconds"] for r in log)
         typical = max([r["seconds"] for r in log], default=0)
-        if (spent + typical) / 3600 > max_hours:
+        return (spent + typical) / 3600 > max_hours
+
+    model = None
+    for b in todo:
+        if over():
             progress("paused", f"the next block would pass {max_hours:g} hours of drawing")
             return res
+        if model is None:
+            progress("loading model")
+            model = load_model()
         progress("drawing", f"block {blocks.index(b) + 1} of {len(blocks)} ({b[0]},{b[1]})")
         r = BD.draw_block(model, store, run_name, angle, b[0], b[1], have, CAPTION, prefix=prefix, pixel_m=pixel_m,
                           stride=stride, stage=stage(model) if stage else None, **draw_kw)
@@ -116,6 +134,7 @@ def main(argv=None):
     ap.add_argument("--stride", type=int, default=48)
     ap.add_argument("--lora", default="/content/lora.safetensors")
     a = ap.parse_args(argv)
+    store = None
     try:
         if not torch.cuda.is_available():
             raise RuntimeError("no GPU: in Colab choose Runtime > Change runtime type > L4 or A100 GPU, then Run all again")
@@ -127,13 +146,21 @@ def main(argv=None):
         from qwen import load_model, place
 
         def load():
-            Path(a.lora).write_bytes(store.get(LORA_KEY))
+            lora = store.get(LORA_KEY)
+            if lora is None:
+                raise RuntimeError(f"the trained style file is not in storage: {LORA_KEY}")
+            Path(a.lora).write_bytes(lora)
             return load_model(a.lora)
         small = gpu_facts()["gpu_gb"] < 48
         stage = (lambda model: (lambda names: place(model, names))) if small else None
         res = run(store, load, a.area, a.run, a.angle, a.limit, a.max_hours, a.stride, stage)
     except Exception as e:  # noqa: BLE001
-        res = {"state": "failed", "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-6000:], **gpu_facts()}
+        res = {"state": "failed", "error": scrub(f"{type(e).__name__}: {e}"), "trace": scrub(traceback.format_exc())[-6000:], **gpu_facts()}
+        try:    # so a watcher of progress.json can tell a crash from a run still going
+            store.put(f"runs/{a.run}/progress.json", json.dumps({"run": a.run, "state": "failed", "detail": type(e).__name__,
+                                                                  "t": time.time()}).encode(), "application/json")
+        except Exception:  # noqa: BLE001
+            pass
     print("RESULT " + json.dumps({k: v for k, v in res.items() if k != "trace"}))
     if res["state"] == "failed":
         print(res.get("trace", ""))
