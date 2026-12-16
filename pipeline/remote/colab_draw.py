@@ -94,7 +94,7 @@ def decode(model, lat, tile=64, ctx=4):
         with torch.no_grad():
             return model.decode_to_images(lat[None].to(model.device_torch, model.torch_dtype))[0], "whole"
     except RuntimeError as e:      # torch.OutOfMemoryError is one; cuDNN reports a plain RuntimeError
-        if "out of memory" not in str(e).lower():
+        if not isinstance(e, torch.OutOfMemoryError) and "out of memory" not in str(e).lower():
             raise
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
