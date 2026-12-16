@@ -10,7 +10,6 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline" / "remote"))
 import colab_draw as CD  # noqa: E402
-import sampler as S  # noqa: E402
 
 
 def png(im):
@@ -89,11 +88,25 @@ def test_r5_failure_is_reported_not_hidden(tmp_path, monkeypatch, capsys):
     assert '"state": "failed"' in capsys.readouterr().out
 
 
+def test_r2b_other_errors_are_not_swallowed_and_cudnn_out_of_memory_is_handled():
+    class Broken(CD.FakeModel):
+        def decode_to_images(self, x):
+            raise RuntimeError("shape mismatch")
+    with pytest.raises(RuntimeError, match="shape mismatch"):
+        CD.decode(Broken(), torch.rand(3, 72, 72))
+
+    class Cudnn(CD.FakeModel):
+        def decode_to_images(self, x):
+            if x.shape[-1] > 40:
+                raise RuntimeError("cuDNN error: CUDNN_STATUS_ALLOC_FAILED: CUDA out of memory")
+            return super().decode_to_images(x)
+    assert CD.decode(Cudnn(), torch.rand(3, 72, 72), tile=32)[1] == "tiled"
+
+
 def test_r6_block_estimate_counts_the_windows_a_real_block_takes():
     # R6: the per-block time estimate uses the 340 model calls a real 4096 px block took in production logs
-    side = 4096 // 16 + 2 * 16
-    n = sum(len(S.window_starts(side, S.WIN, 48, 24 if k % 2 else 0)) ** 2 for k in range(8))
-    assert n == 340
+    assert CD.block_calls(48) == 340
+    assert CD.block_calls(32) > CD.block_calls(48)      # a tighter stride means more windows
 
 
 def test_r7_notebook_runs_files_that_exist_and_holds_no_secrets():
@@ -103,6 +116,10 @@ def test_r7_notebook_runs_files_that_exist_and_holds_no_secrets():
     assert nb["nbformat"] == 4 and nb["metadata"]["accelerator"] == "GPU"
     for path in ("pipeline/remote/colab_setup.sh", "pipeline/remote/colab_draw.py"):
         assert f"/content/iso/{path}" in src and (ROOT / path).exists()
+    setup = (ROOT / "pipeline" / "remote" / "colab_setup.sh").read_text()
+    assert "/content/isovenv/bin/python" in src and "VENV=$ROOT/isovenv" in setup
+    assert "AITK=/content/ai-toolkit" in src and "AITK=$ROOT/ai-toolkit" in setup
+    assert "rm -rf /content/out" in src                 # a rerun can never show an earlier run's result
     assert not any(w in src for w in ("userdata", "getpass", "API_KEY", "SECRET", "HF_TOKEN"))
 
 
@@ -111,4 +128,5 @@ def test_r8_same_caption_everywhere():
     sys.path.insert(0, str(ROOT / "pipeline"))
     import caption
     assert CD.CAPTION == caption.CAPTION and "Burlington city-builder style" in caption.CAPTION
-    assert "from caption import CAPTION" in (ROOT / "pipeline" / "job.py").read_text()
+    import job
+    assert job.CAPTION == caption.CAPTION

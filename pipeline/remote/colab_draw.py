@@ -93,7 +93,10 @@ def decode(model, lat, tile=64, ctx=4):
     try:
         with torch.no_grad():
             return model.decode_to_images(lat[None].to(model.device_torch, model.torch_dtype))[0], "whole"
-    except torch.OutOfMemoryError:
+    except RuntimeError as e:      # torch.OutOfMemoryError is one; cuDNN reports a plain RuntimeError
+        if "out of memory" not in str(e).lower():
+            raise
+    if torch.cuda.is_available():
         torch.cuda.empty_cache()
     C, H, W = lat.shape
     out = Image.new("RGB", (W * LAT, H * LAT))
@@ -153,8 +156,15 @@ def fake_denoise(canvas):
     return f
 
 
+def block_calls(stride=48, block=4096):
+    """Model calls one full map block takes in draw.py: every window of its canvas, on each of the 8 steps."""
+    side = block // LAT + 2 * MARGIN
+    return sum(len(S.window_starts(side, S.WIN, stride, stride // 2 if k % 2 else 0)) ** 2 for k in range(len(S.TURBO_SIGMAS) - 1))
+
+
 def compare_sheet(panels, crop_frac=0.25):
-    """Side-by-side picture: each panel whole on top, and the same middle quarter of each, enlarged, below."""
+    """Side-by-side picture: each panel whole on top, and the same middle part of each (a quarter of its
+    width), enlarged, below."""
     side = 900
     panels = [(t, im) for t, im in panels if im is not None]
     sheet = Image.new("RGB", (side * len(panels), side * 2 + 60), "white")
@@ -181,7 +191,12 @@ def run(a):
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     res = {"state": "running", "render": a.render, "scale": a.scale, "stride": a.stride, **gpu_facts()}
     t_start = time.time()
-    render = Image.open(io.BytesIO(fetch(f"{PUBLIC}/{a.render}"))).convert("RGBA")
+    if not 16 <= a.stride <= 56 or a.stride % 8:
+        raise ValueError("stride must be 16..56 and a multiple of 8 so windows overlap")
+    raw = fetch(f"{PUBLIC}/{a.render}")
+    if raw is None:
+        raise RuntimeError(f"the render {a.render} does not exist in the public bucket")
+    render = Image.open(io.BytesIO(raw)).convert("RGBA")
     if a.size:
         render = render.crop((0, 0, a.size, a.size))
     size = render.size[0]
@@ -209,16 +224,14 @@ def run(a):
         res["peak_gpu_gb"] = round(torch.cuda.max_memory_allocated() / 2**30, 1)
     img.save(out / "drawn.png")
     # what a full 4096 px map block would take on this GPU, by window count (the sampler's own cost unit)
-    side = 4096 // LAT + 2 * MARGIN
-    n_block = sum(len(S.window_starts(side, S.WIN, a.stride, a.stride // 2 if k % 2 else 0)) ** 2 for k in range(len(S.TURBO_SIGMAS) - 1))
-    res["block_minutes_estimate"] = round(facts["sample_seconds"] / max(facts["evals"], 1) * n_block / 60, 1)
+    res["block_minutes_estimate"] = round(facts["sample_seconds"] / max(facts["evals"], 1) * block_calls(a.stride) / 60, 1)
     flat = Image.new("RGB", render.size, (0, 0, 0)); flat.paste(render, mask=render.getchannel("A"))
     other = fetch(f"{PUBLIC}/{a.other}") if a.other else None
     sheet = compare_sheet([
         ("3D imagery (what the model is shown)", flat),
         ("Live map today, enlarged", live_crop(a.angle, a.frame, size, a.scale)),
-        ("New: drawn on Colab at 2x detail", img),
-        ("OpenAI trial (Nov)", Image.open(io.BytesIO(other)).convert("RGB") if other else None)])
+        (f"New: drawn on Colab at {a.scale:g}x detail", img),
+        ("Earlier trial of the same spot", Image.open(io.BytesIO(other)).convert("RGB") if other else None)])
     sheet.save(out / "compare.jpg", quality=90)
     res.update(state="done", total_seconds=round(time.time() - t_start, 1))
     return res

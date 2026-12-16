@@ -13,10 +13,11 @@ python3 -m pip install -q uv
 read -r TV CU <<<"$(python3 -c "import torch; print(torch.__version__.split('+')[0], (torch.version.cuda or '12.6').replace('.', ''))" 2>/dev/null || echo "2.13.0 126")"
 IDX="https://download.pytorch.org/whl/cu$CU"
 echo "2/4 torch $TV for CUDA $CU"
+rm -rf "$VENV"                 # a half-built one from a failed earlier try
 uv venv -q --python 3.12 "$VENV"
 PY="$VENV/bin/python"
 uv pip install -q -p "$PY" "torch==$TV" torchvision torchaudio --index-url "$IDX" \
-  || uv pip install -q -p "$PY" torch==2.13.0 torchvision torchaudio --index-url "$IDX"
+  || uv pip install -q -p "$PY" torch torchvision torchaudio --index-url "$IDX"     # newest this CUDA index has
 "$PY" -c "import torch, torchvision, torchaudio as a; print(f'torch=={torch.__version__}\ntorchvision=={torchvision.__version__}\ntorchaudio=={a.__version__}')" > "$ROOT/torch-pins.txt"
 echo "3/4 ai-toolkit $AITK_COMMIT"
 if [ ! -d "$AITK/.git" ]; then git clone -q https://github.com/ostris/ai-toolkit "$AITK"; fi
