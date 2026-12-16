@@ -2,7 +2,8 @@
 
 ## Status (2026-12-16)
 - **Started.** Morgan chose "Downtown, one view first" after the Colab test worked (docs/PLAN-colab-draw.md).
-- **Waiting on Morgan:** a Cloudflare R2 key in Colab Secrets (OWED.md), and his yes to the four decisions below.
+- **Morgan said yes to all four decisions (2026-12-16).**
+- **Waiting on Morgan:** a Cloudflare R2 key in Colab Secrets (OWED.md).
 - **Slice 1 built:** `pipeline/x2.py`, `render_blocks` with `"area"`, job `jobs/render-x2-downtown-a0.json` (runs when merged).
 - **Slice 2 built, not yet run on a GPU:** `pipeline/remote/blockdraw.py` (one block's drawing, shared by the rented-GPU `draw.py` and Colab), `pipeline/remote/colab_run.py`, `notebooks/colab_run.ipynb`, `data/grid_x2.json`. `draw.py` now delegates to `blockdraw.py`; that refactor is covered by tests with a fake model only.
 - **Next:** merge so the render job runs, then slice 3 (tiles and viewer).
@@ -12,7 +13,7 @@
 The downtown core redrawn at 11.5 cm per pixel (today: 23 cm) in the default view (angle 0), shown as one more
 zoom level that exists only over downtown. Outside it the map stays as it is.
 
-## Decisions (asked 2026-12-16, recommended answers shown; update when Morgan answers)
+## Decisions (Morgan accepted all four on 2026-12-16)
 1. Area: Battery St to South Union St, Pearl St to Maple St, including the waterfront edge. Measured: 6 double-detail blocks (3 by 2), about 2 hours on an L4, not the 16 to 20 first guessed.
 2. A preview link first; live only when Morgan says so.
 3. Stop and ask if the run will pass 10 L4 hours.
