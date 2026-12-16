@@ -1,7 +1,7 @@
 # Plan: draw map tiles on Google Colab
 
 ## Status (2026-12-16)
-- **Built, not yet run on a real GPU.** The notebook, setup script and drawing script are merged; every part that
+- **Built, not yet run on a real GPU.** The notebook, setup script and drawing script are in PR 12 (the notebook runs from its branch until merged); every part that
   can run without a GPU has been run (see "Checked without a GPU"). The first real run is Morgan's: OWED.md.
 - **Next:** read his RESULT line and picture. If it works and looks good, slice 2 (a real resumable run that
   writes to R2). If it fails, fix from the error he pastes.
