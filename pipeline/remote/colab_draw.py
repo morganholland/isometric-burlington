@@ -87,37 +87,7 @@ def patch_canvas(render_rgba):
     return Image.fromarray(Cv.pushpull_fill(arr[..., :3], arr[..., 3]), "RGB")
 
 
-def decode(model, lat, tile=64, ctx=4):
-    """Latents (C, H, W) -> PIL image. Whole at once when the GPU has room; if it runs out of memory,
-    in tiles that each see `ctx` cells of their surroundings and keep only their own middle."""
-    try:
-        with torch.no_grad():
-            return model.decode_to_images(lat[None].to(model.device_torch, model.torch_dtype))[0], "whole"
-    except RuntimeError as e:      # torch.OutOfMemoryError is one; cuDNN reports a plain RuntimeError
-        if not isinstance(e, torch.OutOfMemoryError) and "out of memory" not in str(e).lower():
-            raise
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
-    C, H, W = lat.shape
-    out = Image.new("RGB", (W * LAT, H * LAT))
-    for y in range(0, H, tile):
-        for x in range(0, W, tile):
-            y0, x0, y1, x1 = max(y - ctx, 0), max(x - ctx, 0), min(y + tile + ctx, H), min(x + tile + ctx, W)
-            with torch.no_grad():
-                im = model.decode_to_images(lat[None, :, y0:y1, x0:x1].to(model.device_torch, model.torch_dtype))[0]
-            h, w = min(tile, H - y), min(tile, W - x)
-            cy, cx = (y - y0) * LAT, (x - x0) * LAT
-            out.paste(im.convert("RGB").crop((cx, cy, cx + w * LAT, cy + h * LAT)), (x * LAT, y * LAT))
-    return out, "tiled"
-
-
-def window_positions(side, stride=48):
-    """Every (y, x) the sampler calls the model at on a square canvas with nothing pinned, in first-use order."""
-    pos = []
-    for k in range(len(S.TURBO_SIGMAS) - 1):
-        st = S.window_starts(side, S.WIN, stride, stride // 2 if k % 2 else 0)
-        pos += [(y, x) for y in st for x in st if (y, x) not in pos]
-    return pos
+decode = S.decode
 
 
 def draw_patch(model, denoise, frame, size, angle=0, stride=48, before_decode=None):
@@ -237,7 +207,8 @@ def run(a):
         if lowmem:
             t0 = time.time()
             place(model, ("text", "vae"))
-            for pos in window_positions(size // LAT + 2 * MARGIN, a.stride):
+            side = size // LAT + 2 * MARGIN
+            for pos in S.positions(torch.zeros(side, side), stride=a.stride, shift=a.stride // 2):
                 denoise.cond(pos)
             place(model, ("transformer",))
             before_decode = lambda: place(model, ("vae",))  # noqa: E731

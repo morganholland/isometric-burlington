@@ -53,6 +53,23 @@ def global_noise(channels, y0, x0, h, w, seed, device, tile=32):
     return out
 
 
+def step_windows(pin_weight, k, win=WIN, stride=48, shift=24, skip_threshold=0.999):
+    """The (y, x) window starts step k runs the model on: the grid, shifted on odd steps, minus windows
+    that are pinned throughout (nothing to draw there)."""
+    H, W = pin_weight.shape
+    off = shift if k % 2 else 0
+    return [(y, xx) for y in window_starts(H, win, stride, off) for xx in window_starts(W, win, stride, off)
+            if float(pin_weight[y:y + win, xx:xx + win].min()) < skip_threshold]
+
+
+def positions(pin_weight, n_steps=len(TURBO_SIGMAS) - 1, win=WIN, stride=48, shift=24, skip_threshold=0.999):
+    """Every window start the sampler will use over all steps, each once, in first-use order."""
+    out = []
+    for k in range(n_steps):
+        out += [p for p in step_windows(pin_weight, k, win, stride, shift, skip_threshold) if p not in out]
+    return out
+
+
 def sample_canvas(denoise, noise, pin_clean, pin_weight, sigmas=TURBO_SIGMAS, win=WIN, stride=48, shift=24,
                   skip_threshold=0.999):
     """
@@ -72,16 +89,12 @@ def sample_canvas(denoise, noise, pin_clean, pin_weight, sigmas=TURBO_SIGMAS, wi
         s, s_next = sigmas[k], sigmas[k + 1]
         pinned_now = (1 - s) * pin_clean + s * noise
         x = pw * pinned_now + (1 - pw) * x
-        off = shift if k % 2 else 0
         V = torch.zeros_like(x); Wt = torch.zeros(1, H, W, device=dev)
-        for y in window_starts(H, win, stride, off):
-            for xx in window_starts(W, win, stride, off):
-                if float(pin_weight[y:y + win, xx:xx + win].min()) >= skip_threshold:
-                    continue  # fully pinned window: nothing to draw
-                v = denoise(x[:, y:y + win, xx:xx + win], s, (y, xx))
-                evals += 1
-                V[:, y:y + win, xx:xx + win] += v * wgt
-                Wt[:, y:y + win, xx:xx + win] += wgt
+        for y, xx in step_windows(pin_weight, k, win, stride, shift, skip_threshold):
+            v = denoise(x[:, y:y + win, xx:xx + win], s, (y, xx))
+            evals += 1
+            V[:, y:y + win, xx:xx + win] += v * wgt
+            Wt[:, y:y + win, xx:xx + win] += wgt
         V = V / Wt.clamp_min(1e-6)
         x = x + (s_next - s) * V
     # final: pinned area exactly the neighbours' clean latents
@@ -114,3 +127,28 @@ def pin_map(H, W, margin, done, strip=8, device="cpu"):
             ys, xs, val = regions[d]
             pw[ys, xs] = val
     return pw
+
+
+def decode(model, lat, tile=64, ctx=4):
+    """Latents (C, H, W) -> PIL image. Whole at once when the GPU has room; if it runs out of memory,
+    in tiles that each see `ctx` cells of their surroundings and keep only their own middle."""
+    try:
+        with torch.no_grad():
+            return model.decode_to_images(lat[None].to(model.device_torch, model.torch_dtype))[0], "whole"
+    except RuntimeError as e:      # torch.OutOfMemoryError is one; cuDNN reports a plain RuntimeError
+        if not isinstance(e, torch.OutOfMemoryError) and "out of memory" not in str(e).lower():
+            raise
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    C, H, W = lat.shape
+    from PIL import Image
+    out = Image.new("RGB", (W * LAT, H * LAT))
+    for y in range(0, H, tile):
+        for x in range(0, W, tile):
+            y0, x0, y1, x1 = max(y - ctx, 0), max(x - ctx, 0), min(y + tile + ctx, H), min(x + tile + ctx, W)
+            with torch.no_grad():
+                im = model.decode_to_images(lat[None, :, y0:y1, x0:x1].to(model.device_torch, model.torch_dtype))[0]
+            h, w = min(tile, H - y), min(tile, W - x)
+            cy, cx = (y - y0) * LAT, (x - x0) * LAT
+            out.paste(im.convert("RGB").crop((cx, cy, cx + w * LAT, cy + h * LAT)), (x * LAT, y * LAT))
+    return out, "tiled"

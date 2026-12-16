@@ -38,20 +38,21 @@ def heights_from_png(rgba):
     return h
 
 
-def ground_en(angle, px, py):
+def ground_en(angle, px, py, pixel_m=PIXEL_M):
     """Map pixel -> (east, north) metres of the point at about lake level (good enough for curvature)."""
     el, hd = math.radians(ELEV_DEG), math.radians(HEADINGS[angle])
-    r = px * PIXEL_M
-    f = -py * PIXEL_M / math.sin(el)
+    r = px * pixel_m
+    f = -py * pixel_m / math.sin(el)
     return r * math.cos(hd) + f * math.sin(hd), -r * math.sin(hd) + f * math.cos(hd)
 
 
-def lake_level_cells(angle, x0, y0, H, W):
-    """Lake level per latent cell of a canvas whose top-left map pixel is (x0, y0)."""
+def lake_level_cells(angle, x0, y0, H, W, pixel_m=PIXEL_M):
+    """Lake level per latent cell of a canvas whose top-left map pixel is (x0, y0). pixel_m is the size
+    of a map pixel in metres (half the default for double-detail blocks)."""
     px = x0 + (np.arange(W) + 0.5) * LAT
     py = y0 + (np.arange(H) + 0.5) * LAT
     PX, PY = np.meshgrid(px, py)
-    e, n = ground_en(angle, PX, PY)
+    e, n = ground_en(angle, PX, PY, pixel_m)
     return LAKE_ENU_M - (e * e + n * n) / (2 * 6371000.0)
 
 

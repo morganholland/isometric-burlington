@@ -149,6 +149,7 @@ def test_r9_small_gpu_plan_names_every_window_before_drawing_starts():
             return super().decode_to_images(lat)
 
     img, facts = CD.draw_patch(Model(), denoise, [-3072, -1088], 2048, before_decode=lambda: order.append("swap"))
-    planned = CD.window_positions(2048 // 16 + 2 * CD.MARGIN)
+    side = 2048 // 16 + 2 * CD.MARGIN
+    planned = CD.S.positions(torch.zeros(side, side))
     assert set(planned) == set(asked) and len(planned) == len(set(planned))
     assert order.index("swap") == facts["evals"] and order[-1] == "decode"
