@@ -20,3 +20,15 @@
 - A function default like `def f(get=fetch)` captures the function at definition time, so a test that patches
   `fetch` silently hits the real network. Default to `None` and look the helper up inside.
 - The November OpenAI high-res trial drew 12 pictures and only 1 passed the automatic "nothing moved" check.
+- Colab silently gives a smaller GPU when the one you picked is not free (a small notice says "connected to a L4").
+  Print the GPU name first and design for the small one. Changing the runtime type does not replace a session
+  that is already running: use Runtime > Disconnect and delete runtime first.
+- The Qwen-Image 2.1 stack holds 20.8 GB with transformer, text encoder and VAE all loaded, so a 22 GB card fails
+  on the first VAE call. One part at a time fits easily: text encoder + VAE 9.6 GB, transformer 7.1 GB, peak 9.2 GB
+  while drawing. `.to("cpu")` and back works on the int8 modules. The conditioning for every window can be
+  computed before sampling because the window positions are known up front. 53 GB of ordinary memory was enough.
+- Speed on an L4: 3.7 s per 1024 px window call, so about 21 minutes per 4096 px block (an RTX PRO 6000 took 5).
+- When a failure trace is truncated, keep its start: the last 2,500 characters of an out-of-memory trace were all
+  torch internals and did not say whether encode or decode failed.
+- Browser automation of a long Colab run: do not sit in wait loops (calls time out at 60 s); schedule a check and
+  read the page text when it fires.

@@ -1,11 +1,15 @@
 # Plan: draw map tiles on Google Colab
 
 ## Status (2026-12-16)
-- **Built, not yet run on a real GPU.** The notebook, setup script and drawing script are in PR 12 (the notebook runs from its branch until merged); every part that
-  can run without a GPU has been run (see "Checked without a GPU"). The first real run is Morgan's: OWED.md.
-- **Next:** read his RESULT line and picture. If it works and looks good, slice 2 (a real resumable run that
-  writes to R2). If it fails, fix from the error he pastes.
+- **Slice 1 works.** Run on Colab from Morgan's Chrome on an L4 (22 GB; no A100 was free and Colab fell back
+  silently). RESULT: 2048 px patch, 100 model calls in 373 s (3.7 s each), peak 9.2 GB on the GPU, 8 minutes
+  end to end with the model already downloaded. A full 4096 px block would take about 21 minutes on an L4.
+  The picture is clearly sharper than today's map at the same spot (windows, cars, crossings).
+- The first run failed: with all three model parts loaded the card is full (20.8 GB) and the VAE ran out of
+  memory. Fixed by using one part at a time below 48 GB (R9, `qwen.place`).
+- **Next:** Morgan decides whether to do slice 2 (a real resumable run that writes to R2) and over what area.
 - **Stubbed:** nothing is written to R2; no lake pinning; no pinning to finished neighbours; one patch only.
+- **Not measured:** A100 speed and Colab units per hour (not available that day).
 
 ## Why
 Drawing is the only step that needs a big GPU. It ran on rented Vast.ai machines, which Morgan's no-new-spend rule
@@ -27,6 +31,8 @@ Requirements, each with its test in `tests/test_colab_draw.py`:
 - R4 One command leaves `drawn.png`, `compare.jpg`, `result.json` and prints one RESULT line. `test_r4_*`
 - R5 A failure (for example a render with holes) is reported in result.json and the RESULT line. `test_r5_*`
 - R6 The per-block time estimate uses the 340 model calls a real block takes. `test_r6_*`
+- R9 On a small GPU the model parts swap after drawing and before decoding, and every window is known up
+  front. `test_r9_*`
 - R7 The notebook is valid, runs scripts that exist, and asks for no key. `test_r7_*`
 - R8 Colab draws with the caption the model was trained with. `test_r8_*`
 
@@ -40,11 +46,10 @@ unchanged, so both paths share it), `pipeline/caption.py` (the caption, moved ou
   0.13.41 source, all its requirements; 7.4 GB, about 2 minutes. Also resolved against torch 2.12.1.
 - In that environment, every import `qwen.py` makes from ai-toolkit succeeds and the model class constructs.
 
-### Not checked (needs the GPU run)
-- Whether the int8 model loads and runs on Colab's torch build and driver.
-- GPU memory: the code has only run on 80 GB cards; the windows are 1024 px so 40 GB should be plenty.
-- `pip install` of the pinned diffusers commit from GitHub (GitHub is not reachable from the build container;
-  the same commit's files were taken from the ostris/aitoolkit image for the import check).
+### Checked on the GPU run (Colab L4, torch 2.14.1+cu130)
+- The int8 model loads and draws on Colab's torch build and driver; the pinned requirements install from GitHub.
+- GPU memory: 20.8 GB with everything loaded (too much for 22 GB once work starts), 9.6 GB for text encoder plus
+  VAE, 7.1 GB for the transformer, 9.2 GB peak while drawing.
 
 ## Slice 2 (only after a good test): a real run
 A notebook that draws real map blocks, resumable (skip blocks whose latents are in R2), writing to R2 with two
