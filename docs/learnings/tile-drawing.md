@@ -32,3 +32,20 @@
   torch internals and did not say whether encode or decode failed.
 - Browser automation of a long Colab run: do not sit in wait loops (calls time out at 60 s); schedule a check and
   read the page text when it fires.
+
+## Double detail on Colab (downtown, 2026-12-17)
+- A full 4096 px block takes 23.5 minutes on an L4 with model parts staged one at a time, and the whole-block
+  decode fits in 22 GB (peak was fine without the tiled fallback). Six blocks: 2 hours 20 minutes of drawing.
+- An area's bounding box in the drawing's pixel grid is much bigger than the area looks on a street map (the view
+  is sheared), yet it still came to far fewer blocks than a guess from "it is downtown": measure with
+  `x2.blocks()` before quoting hours.
+- Double detail is "the same camera at half the metres per pixel": 2x pixel coordinates are twice the ordinary
+  ones, and tiles cut from them are simply the map's zoom level 1. No resampling, and they line up by construction.
+- Tiles are cached for a year, so a redraw must never reuse a tile path: the tile kind is the run's name.
+- The site ships its own copy of the bucket's manifest, taken at build time. Anything a job writes to the
+  manifest is invisible until the next deploy.
+- Colab Secrets switches are per notebook but did carry over to a second tab of the same GitHub notebook.
+  Colab cannot tell us when it is done: `runs/<run>/progress.json` in the public bucket is what to watch.
+- A reviewer subagent found real problems both times (a crash that would leave the progress file saying
+  "drawing", storage key values able to appear in error text, a preview hidden behind a live entry). Worth its cost.
+- Seen in the result: a few small blue, water-like patches among trees away from the lake. Not yet understood.
