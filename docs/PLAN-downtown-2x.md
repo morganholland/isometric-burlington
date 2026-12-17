@@ -1,14 +1,14 @@
 # Plan: downtown at double detail, drawn on Colab
 
-## Status (2026-12-16)
-- **Started.** Morgan chose "Downtown, one view first" after the Colab test worked (docs/PLAN-colab-draw.md).
-- **Morgan said yes to all four decisions (2026-12-16).**
-- **Waiting on Morgan:** a Cloudflare R2 key in Colab Secrets (OWED.md).
-- **Slice 1 built:** `pipeline/x2.py`, `render_blocks` with `"area"`, job `jobs/render-x2-downtown-a0.json` (runs when merged).
-- **Slices 1 and 2 merged (PR 13):** render job (started on merge), `blockdraw.py`, `colab_run.py`, `notebooks/colab_run.ipynb`. The Colab run has not yet run on a GPU; `draw.py` delegating to `blockdraw.py` is covered by tests with a fake model only.
-- **Slice 3 built:** tiles job with `"area"` cuts zoom-1 tiles to `<kind>/a0/1/` (kind = the run's name, so a redraw never meets cached tiles) and records the area in `manifest.json` under `x2_preview` (`x2` once the job says `"live": true`). The viewer shows `x2` to everyone and `x2_preview` only at an address with `?x2`. The preview is therefore the site itself with `?x2`, not a separate `preview/` copy of the tiles. The site copies the manifest at build time, so a deploy must follow the tiles job.
-- **Next:** Morgan's key, then the Colab run, then job `tiles-x2-downtown-a0` and a preview deploy.
-- **Stubbed:** nothing yet.
+## Status (2026-12-17)
+- **Drawn.** Morgan said yes to all four decisions (2026-12-16) and put the R2 key in Colab Secrets (2026-12-17).
+- **Colab run `x2-downtown-1` finished 2026-12-17:** 6 blocks on an L4, about 23.5 minutes each, 2.33 hours of drawing, whole-block decode fit in 22 GB. Checked by eye: sharp, no visible seams where four blocks meet, lake and marina drawn as water. A few small blue patches sit among trees in the north-east block.
+- **All code merged** (PRs 13 and 14): `pipeline/x2.py`, `render_blocks` and `tiles` jobs with `"area"`, `pipeline/remote/blockdraw.py` (shared by `draw.py` and Colab), `pipeline/remote/colab_run.py`, `notebooks/colab_run.ipynb`, viewer layer in `viewer/app.js`.
+- **How it is shown:** the tiles job cuts zoom-1 tiles to `<kind>/a0/1/` (kind = the run's name, so a redraw never meets cached tiles) and records the area in `manifest.json` under `x2_preview` (`x2` once the job says `"live": true`). The viewer shows `x2` to everyone and `x2_preview` only at an address with `?x2`. The site copies the manifest at build time, so a deploy must follow the tiles job.
+- **Now:** job `tiles-x2-downtown-a0` (preview), then Morgan looks at isoburlington.com/?x2.
+- **To go live (only when Morgan says so):** push the same tiles job with `"live": true` under a new job name, then redeploy.
+- **Not verified:** `draw.py` (rented GPUs) since it began delegating to `blockdraw.py`: tests with a fake model only. The other three views are not drawn at double detail.
+- **Stubbed:** nothing.
 
 ## What it is
 The downtown core redrawn at 11.5 cm per pixel (today: 23 cm) in the default view (angle 0), shown as one more
