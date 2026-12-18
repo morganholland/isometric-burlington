@@ -1,12 +1,12 @@
 # Plan: downtown at double detail, drawn on Colab
 
-## Status (2026-12-17)
+## Status (2026-12-18)
 - **Drawn.** Morgan said yes to all four decisions (2026-12-16) and put the R2 key in Colab Secrets (2026-12-17).
 - **Colab run `x2-downtown-1` finished 2026-12-17:** 6 blocks on an L4, about 23.5 minutes each, 2.33 hours of drawing, whole-block decode fit in 22 GB. Checked by eye: sharp, no visible seams where four blocks meet, lake and marina drawn as water. A few small blue patches sit among trees in the north-east block.
 - **All code merged** (PRs 13 and 14): `pipeline/x2.py`, `render_blocks` and `tiles` jobs with `"area"`, `pipeline/remote/blockdraw.py` (shared by `draw.py` and Colab), `pipeline/remote/colab_run.py`, `notebooks/colab_run.ipynb`, viewer layer in `viewer/app.js`.
 - **How it is shown:** the tiles job cuts zoom-1 tiles to `<kind>/a0/1/` (kind = the run's name, so a redraw never meets cached tiles) and records the area in `manifest.json` under `x2_preview` (`x2` once the job says `"live": true`). The viewer shows `x2` to everyone and `x2_preview` only at an address with `?x2`. The site copies the manifest at build time, so a deploy must follow the tiles job.
-- **Now:** job `tiles-x2-downtown-a0` (preview), then Morgan looks at isoburlington.com/?x2.
-- **To go live (only when Morgan says so):** push the same tiles job with `"live": true` under a new job name, then redeploy.
+- **Live since 2026-12-18.** Morgan chose "Make it live"; job `tiles-x2-downtown-a0-live` moved the manifest entry from `x2_preview` to `x2`, so every visitor who zooms past the old limit over downtown sees it.
+- **Known flaw:** the small blue patches among trees in the north-east block are still there.
 - **Not verified:** `draw.py` (rented GPUs) since it began delegating to `blockdraw.py`: tests with a fake model only. The other three views are not drawn at double detail.
 - **Stubbed:** nothing.
 
