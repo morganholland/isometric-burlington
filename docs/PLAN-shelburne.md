@@ -13,10 +13,17 @@
 - **Slice 2 merged:** `colab_run.py --grid ext` and `notebooks/colab_extend.ipynb`. An independent review found no
   way to overwrite a live block and six silent-failure risks; all fixed with tests except the lake check (R8),
   which is a free dry run over the renders before any GPU hour: still to do.
-- **Waiting on Morgan:** his answers to the five questions (area, default view first, preview first, places, how
-  many Colab units). Work continues on the recommended answers. Ask him before any Colab run starts: the default
-  view alone is about 12 hours, past his 10 hour mark.
-- **Not started:** slices 2 to 5.
+- **Morgan answered 2026-12-18:** yes to area, default view first, preview first and the six places; no unit count.
+  He was told the real size (116 blocks, default view about 12 hours) and said "That's fine". The notebook still
+  pauses at 10 hours.
+- **Coverage tests passed for the other pieces (2026-12-19):** `render-test-essex`, `render-test-charlotte`,
+  `render-test-shelburne2`: full 3D at Essex Junction centre, the Essex shopping centre, Charlotte fields, woods and
+  lake shore, Shelburne Point side and south Shelburne. No empty frames.
+- **Render jobs started for every piece:** `render-shelburne-point-a<0,2>`, `render-essex-core-a<0-3>-s<0-1>`,
+  `render-charlotte-west-a<0-3>-s<0-3>` (about 17 blocks a shard, well inside the 355 minute job limit).
+- **Waiting on Morgan:** Essex and Charlotte scope (the cores in the table below, or the whole towns), and his
+  Chrome for the Colab runs.
+- **Not started:** lake dry run (R8), slices 3 to 5.
 - **Stubbed:** nothing.
 
 ## More pieces (asked 2026-12-18, late)
