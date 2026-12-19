@@ -158,3 +158,77 @@ def test_a_run_past_its_hours_pauses_without_loading_the_model(world):
     store["runs/r1/draw-a0.json"] = json.dumps([{"seconds": 7200}]).encode()
     res = go(max_hours=1.0)
     assert res["state"] == "paused" and not loads
+
+
+# --- extensions: new ground at normal detail, drawn into the live map's run (docs/PLAN-shelburne.md) ---
+EXT = {"prefix": "", "pixel_m": 0.23, "base": True, "areas": {"s": {"0": [[B, 0], [2 * B, 0]]}}, "runs": {"s": "map2"}}
+
+
+@pytest.fixture
+def edge(monkeypatch):
+    """The live map is one finished block at (0,0); the extension adds two blocks to its east."""
+    monkeypatch.setattr(BD, "BLOCK", B)
+    store = Store()
+    for i, (bx, by) in enumerate([(0, 0), (B, 0), (2 * B, 0)]):
+        store[f"renders/a0/{bx}_{by}.png"] = png(blocky(i).convert("RGBA"))
+    lat = io.BytesIO(); torch.save(torch.zeros(3, B // 16, B // 16, dtype=torch.float16), lat)   # the stand-in model has 3 channels
+    store["latents/map2/a0/0_0.pt"] = lat.getvalue()
+    store["drawn/map2/a0/0_0.png"] = b"the live block"
+    store["runs/map2/draw-a0.json"] = json.dumps([{"seconds": 3600 * 40}]).encode()   # the live map's own old log
+    loads = []
+
+    def go(**kw):
+        kw = {"draw_run": "map2", "base": {(0, 0)}, **kw}
+        return CR.run(store, lambda: loads.append(1) or CD.FakeModel(), "s", "shel-a0", grid=EXT,
+                      window_model=Windows, pin_water=lambda *a, **k: None, **kw)
+    return store, loads, go
+
+
+def test_r6_new_ground_is_drawn_into_the_live_run_and_pinned_to_the_old_edge(edge):
+    store, _, go = edge
+    res = go()
+    assert res["state"] == "done" and res["drawn_now"] == 2
+    assert "drawn/map2/a0/1024_0.png" in store and "latents/map2/a0/2048_0.pt" in store
+    log = {tuple(r["block"]): r for r in json.loads(store["runs/shel-a0/draw-a0.json"])}
+    assert log[(B, 0)]["pinned"] == ["w"]                       # the live block next door, though this run never drew it
+    assert store["drawn/map2/a0/0_0.png"] == b"the live block"  # and it is left exactly as it was
+    assert not any(k.endswith("/0_0.png") or k.endswith("/0_0.pt") for k in store["_order"])
+
+
+def test_r6_a_live_block_listed_as_new_ground_stops_the_run(edge):
+    store, loads, go = edge
+    del store["latents/map2/a0/0_0.pt"]                         # even if its latents were lost, never redraw the live map
+    with pytest.raises(RuntimeError, match="already part of the map"):
+        CR.run(store, lambda: loads.append(1), "s", "shel-a0", grid={**EXT, "areas": {"s": {"0": [[0, 0], [B, 0]]}}},
+               draw_run="map2", base={(0, 0)})
+    assert not loads
+
+
+def test_r7_hours_are_counted_in_the_extension_runs_own_log(edge):
+    store, loads, go = edge
+    res = go(max_hours=10)                                      # the live map's 40 hour log does not count
+    assert res["state"] == "done" and loads
+    assert json.loads(store["runs/map2/draw-a0.json"]) == [{"seconds": 3600 * 40}]
+    store["runs/shel-a0/draw-a0.json"] = json.dumps([{"seconds": 3600 * 11}]).encode()
+    del store["latents/map2/a0/2048_0.pt"]
+    assert go(max_hours=10)["state"] == "paused"
+
+
+def test_r6_settings_for_an_extension_come_from_its_grid_file():
+    g, draw_run, base = CR.settings("ext", "shelburne", 0)
+    import ext
+    assert g["areas"]["shelburne"]["0"] == ext.blocks("shelburne", 0) and g["prefix"] == "" and draw_run == "map2"
+    live = {tuple(b) for b in json.loads((ROOT / "data" / "grid.json").read_text())["angles"][0]["blocks"]}
+    assert base == live
+    g2, draw_run2, base2 = CR.settings("x2", "downtown", 0)
+    assert g2["prefix"] == "x2/" and draw_run2 is None and base2 == set()
+
+
+def test_r6_extension_notebook_takes_keys_only_from_colab_secrets_and_draws_shelburne_from_main():
+    nb = json.loads((ROOT / "notebooks" / "colab_extend.ipynb").read_text())
+    src = "\n".join("".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code")
+    assert "userdata.get" in src and "colab_run.py" in src and "colab_setup.sh" in src
+    assert "'--grid', 'ext'" in src and "'--area', AREA" in src and "AREA = 'shelburne'" in src
+    assert "-b claude/" not in src                              # main only: no thread branch to go stale
+    assert "print(os.environ" not in src and "echo $R2" not in src and "r2.cloudflarestorage.com" not in src
+    assert all(not c.get("outputs") for c in nb["cells"] if c["cell_type"] == "code")

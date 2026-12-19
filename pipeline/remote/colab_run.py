@@ -1,4 +1,5 @@
-"""Draw an area's double-detail blocks on a Google Colab GPU and save them to the tile bucket.
+"""Draw an area's blocks on a Google Colab GPU and save them to the tile bucket: a double-detail area
+(--grid x2, the default) or new ground added to the map at normal detail (--grid ext, see ext.py).
 
 Resumable: a block whose latents are already saved is skipped, so a dropped session picks up at the
 next block. Blocks are drawn in raster order and pinned to finished neighbours, as in draw.py.
@@ -6,6 +7,7 @@ Needs R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY in the environment (th
 from Colab Secrets; nothing here prints them). Plan: docs/PLAN-downtown-2x.md.
 
     python3 colab_run.py --area downtown --run x2-downtown-1 [--limit 1] [--max-hours 10]
+    python3 colab_run.py --grid ext --area shelburne --run shelburne-a0 --angle 0 --max-hours 13
 """
 import argparse, json, os, sys, time, traceback
 from pathlib import Path
@@ -20,7 +22,21 @@ from caption import CAPTION  # noqa: E402
 
 BUCKET = "iso-burlington"
 LORA_KEY = "runs/train-lora3/out/train-lora3/train-lora3.safetensors"
-GRID = HERE.parent.parent / "data" / "grid_x2.json"
+DATA = HERE.parent.parent / "data"
+GRID = DATA / "grid_x2.json"
+GRIDS = {"x2": GRID, "ext": DATA / "grid_ext.json"}
+
+
+def settings(kind, area, angle):
+    """(grid, draw_run, base) for one kind of run. A double-detail area is its own run and has no blocks
+    around it. An extension is drawn into the run named in its grid file (the live map's), and the live
+    map's blocks are its neighbours: their renders fill its margins and their latents pin its edge."""
+    g = json.loads(GRIDS[kind].read_text())
+    if area not in g["areas"]:
+        raise RuntimeError(f"no area called {area!r} in {GRIDS[kind].name}: {sorted(g['areas'])}")
+    draw_run = g.get("runs", {}).get(area)
+    base = {tuple(b) for b in json.loads((DATA / "grid.json").read_text())["angles"][angle]["blocks"]} if g.get("base") else set()
+    return g, draw_run, base
 
 
 class R2Store:
@@ -73,21 +89,29 @@ def gpu_facts():
     return {"gpu": p.name, "gpu_gb": round(p.total_memory / 2**30, 1)}
 
 
-def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, stride=48, stage=None, grid=None, **draw_kw):
+def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, stride=48, stage=None, grid=None,
+        draw_run=None, base=frozenset(), **draw_kw):
     """Draw every block of the area not yet drawn. `load_model()` is only called when there is work.
     Stops before a block that would take the run's total drawing time (all sessions) past max_hours.
-    Returns a summary; progress goes to runs/<run>/progress.json and draw-a<angle>.json after every block."""
+    Returns a summary; progress goes to runs/<run>/progress.json and draw-a<angle>.json after every block.
+    `draw_run` is the run the pictures and latents are saved under (default: run_name); `base` is blocks that
+    already exist around the area. Hours and progress are always this run's own (run_name)."""
     g = grid or json.loads(GRID.read_text())
     blocks = [tuple(b) for b in g["areas"][area][str(angle)]]
     prefix, pixel_m = g["prefix"], g["pixel_m"]
-    have = set(blocks)
+    draw_run = draw_run or run_name
+    base = {tuple(b) for b in base}
+    clash = [b for b in blocks if b in base]
+    if clash:
+        raise RuntimeError(f"{len(clash)} blocks are already part of the map, e.g. {clash[:3]}: they are never redrawn here")
+    have = set(blocks) | base
     logkey = f"runs/{run_name}/draw-a{angle}.json"
     log = json.loads(store.get(logkey) or b"[]")
-    todo = [b for b in blocks if store.get(f"{prefix}latents/{run_name}/a{angle}/{b[0]}_{b[1]}.pt") is None]
+    todo = [b for b in blocks if store.get(f"{prefix}latents/{draw_run}/a{angle}/{b[0]}_{b[1]}.pt") is None]
     missing = [b for b in todo if store.get(f"{prefix}renders/a{angle}/{b[0]}_{b[1]}.png") is None]
     if missing:
         raise RuntimeError(f"{len(missing)} blocks have no render yet, e.g. {missing[:3]}: run the render job first")
-    res = {"run": run_name, "area": area, "angle": angle, "blocks": len(blocks), "drawn_before": len(blocks) - len(todo),
+    res = {"run": run_name, "draw_run": draw_run, "area": area, "angle": angle, "blocks": len(blocks), "drawn_before": len(blocks) - len(todo),
            "drawn_now": 0, "state": "running", **gpu_facts()}
 
     def progress(state, detail=""):
@@ -111,7 +135,7 @@ def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, str
             progress("loading model")
             model = load_model()
         progress("drawing", f"block {blocks.index(b) + 1} of {len(blocks)} ({b[0]},{b[1]})")
-        r = BD.draw_block(model, store, run_name, angle, b[0], b[1], have, CAPTION, prefix=prefix, pixel_m=pixel_m,
+        r = BD.draw_block(model, store, draw_run, angle, b[0], b[1], have, CAPTION, prefix=prefix, pixel_m=pixel_m,
                           stride=stride, stage=stage(model) if stage else None, **draw_kw)
         log.append(r); res["drawn_now"] += 1
         print(json.dumps(r), flush=True)
@@ -128,6 +152,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--area", required=True)
     ap.add_argument("--run", required=True)
+    ap.add_argument("--grid", choices=sorted(GRIDS), default="x2", help="x2: a double-detail area; ext: new ground at normal detail")
     ap.add_argument("--angle", type=int, default=0)
     ap.add_argument("--limit", type=int, default=0, help="stop after this many blocks")
     ap.add_argument("--max-hours", type=float, default=10.0, help="stop before the run's total drawing time passes this")
@@ -153,7 +178,8 @@ def main(argv=None):
             return load_model(a.lora)
         small = gpu_facts()["gpu_gb"] < 48
         stage = (lambda model: (lambda names: place(model, names))) if small else None
-        res = run(store, load, a.area, a.run, a.angle, a.limit, a.max_hours, a.stride, stage)
+        grid, draw_run, base = settings(a.grid, a.area, a.angle)
+        res = run(store, load, a.area, a.run, a.angle, a.limit, a.max_hours, a.stride, stage, grid=grid, draw_run=draw_run, base=base)
     except Exception as e:  # noqa: BLE001
         res = {"state": "failed", "error": scrub(f"{type(e).__name__}: {e}"), "trace": scrub(traceback.format_exc())[-6000:], **gpu_facts()}
         try:    # so a watcher of progress.json can tell a crash from a run still going
