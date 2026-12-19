@@ -232,3 +232,122 @@ def test_r6_extension_notebook_takes_keys_only_from_colab_secrets_and_draws_shel
     assert "-b claude/" not in src                              # main only: no thread branch to go stale
     assert "print(os.environ" not in src and "echo $R2" not in src and "r2.cloudflarestorage.com" not in src
     assert all(not c.get("outputs") for c in nb["cells"] if c["cell_type"] == "code")
+
+
+def test_r6_a_live_neighbour_whose_latents_or_render_cannot_be_read_stops_the_run_before_any_drawing(edge):
+    store, loads, go = edge
+    lat = store.pop("latents/map2/a0/0_0.pt")
+    with pytest.raises(RuntimeError, match="neighbour"):
+        go()
+    store["latents/map2/a0/0_0.pt"] = lat
+    del store["renders/a0/0_0.png"]
+    with pytest.raises(RuntimeError, match="neighbour"):
+        go()
+    assert not loads and not any(k.startswith("drawn/") for k in dict.get(store, "_order", []))
+
+
+def test_r6_live_blocks_count_as_neighbours_for_the_render_margins(edge, monkeypatch):
+    store, _, go = edge
+    seen = []
+    real = BD.draw_block
+    monkeypatch.setattr(BD, "draw_block", lambda model, st, run, angle, bx, by, have, *a, **k: seen.append((run, set(have))) or real(model, st, run, angle, bx, by, have, *a, **k))
+    go(limit=1)
+    assert seen == [("map2", {(0, 0), (B, 0), (2 * B, 0)})]
+
+
+def test_r6_blocks_are_drawn_outward_from_the_old_edge_and_pin_to_it_from_the_south_and_east(monkeypatch):
+    """The live block lies to the south-east: the block touching it is drawn first, whatever raster order says."""
+    monkeypatch.setattr(BD, "BLOCK", B)
+    store = Store()
+    for i, (bx, by) in enumerate([(0, 0), (B, 0), (B, B), (2 * B, 0)]):
+        store[f"renders/a0/{bx}_{by}.png"] = png(blocky(i).convert("RGBA"))
+    for bx, by in ((B, B), (2 * B, 0)):                         # two live blocks: south of (B,0), east of (B,0)
+        lat = io.BytesIO(); torch.save(torch.zeros(3, B // 16, B // 16, dtype=torch.float16), lat)
+        store[f"latents/map2/a0/{bx}_{by}.pt"] = lat.getvalue()
+    g = {**EXT, "areas": {"s": {"0": [[0, 0], [B, 0]]}}}
+    CR.run(store, CD.FakeModel, "s", "shel-a0", grid=g, draw_run="map2", base={(B, B), (2 * B, 0)},
+           window_model=Windows, pin_water=lambda *a, **k: None)
+    log = json.loads(store["runs/shel-a0/draw-a0.json"])
+    assert [tuple(r["block"]) for r in log] == [(B, 0), (0, 0)]
+    assert sorted(log[0]["pinned"]) == ["e", "s"] and sorted(log[1]["pinned"]) == ["e", "se"]
+
+
+def test_outward_order_keeps_raster_order_when_nothing_is_around():
+    blocks = [(0, 0), (B, 0), (0, B), (B, B)]
+    assert CR.outward(blocks, set(), B) == blocks
+    # live map to the south: bottom row first, then the row above it
+    assert CR.outward(blocks, {(0, 2 * B), (B, 2 * B)}, B) == [(0, B), (B, B), (0, 0), (B, 0)]
+
+
+def test_a_second_session_does_not_draw_the_same_view_at_the_same_time(edge, monkeypatch):
+    store, loads, go = edge
+    monkeypatch.setattr(CR.time, "time", lambda: 1_000_000.0)
+    store["runs/shel-a0/progress.json"] = json.dumps({"state": "drawing", "t": 1_000_000.0 - 600}).encode()
+    with pytest.raises(RuntimeError, match="already drawing"):
+        go()
+    assert not loads
+    store["runs/shel-a0/progress.json"] = json.dumps({"state": "drawing", "t": 1_000_000.0 - 3 * 3600}).encode()
+    assert go()["state"] == "done"                              # a session that died hours ago does not block a restart
+
+
+def test_a_block_another_session_finished_meanwhile_is_not_drawn_again(edge, monkeypatch):
+    store, _, go = edge
+    real = BD.draw_block
+
+    def draw(model, st, run, angle, bx, by, *a, **k):
+        r = real(model, st, run, angle, bx, by, *a, **k)
+        if (bx, by) == (B, 0):                                  # while we drew the first block, someone finished the second
+            st["latents/map2/a0/2048_0.pt"] = st["latents/map2/a0/1024_0.pt"]
+        return r
+    monkeypatch.setattr(BD, "draw_block", draw)
+    res = go()
+    assert res["drawn_now"] == 1 and "drawn/map2/a0/2048_0.png" not in store
+
+
+def test_the_command_line_draws_an_extension_into_the_run_its_grid_names(edge, monkeypatch):
+    store, _, _ = edge
+    monkeypatch.setattr(CR, "settings", lambda kind, area, angle: (EXT, "map2", {(0, 0)}) if (kind, area, angle) == ("ext", "s", 0) else None)
+    a = CR.parse(["--grid", "ext", "--area", "s", "--run", "shel-a0", "--max-hours", "10"])
+    res = CR.draw(a, store, CD.FakeModel, None, window_model=Windows, pin_water=lambda *x, **k: None)
+    assert res["state"] == "done" and "latents/map2/a0/1024_0.pt" in store and "latents/shel-a0/a0/1024_0.pt" not in store
+    log = json.loads(store["runs/shel-a0/draw-a0.json"])
+    assert log[0]["pinned"] == ["w"]
+
+
+def test_an_extension_without_a_named_run_or_logging_into_the_live_run_is_refused(edge, monkeypatch, tmp_path):
+    store, loads, go = edge
+    with pytest.raises(RuntimeError, match="its own name"):
+        CR.run(store, lambda: loads.append(1), "s", "map2", grid=EXT, draw_run="map2", base={(0, 0)})
+    bad = tmp_path / "g.json"; bad.write_text(json.dumps({**EXT, "runs": {}}))
+    monkeypatch.setitem(CR.GRIDS, "ext", bad)
+    with pytest.raises(RuntimeError, match="no run named"):
+        CR.settings("ext", "s", 0)
+
+
+def test_a_dropped_read_is_retried_and_only_a_real_404_means_missing(monkeypatch):
+    monkeypatch.setattr(CR.time, "sleep", lambda s: None)
+
+    class Missing(Exception):
+        response = {"Error": {"Code": "NoSuchKey"}, "ResponseMetadata": {"HTTPStatusCode": 404}}
+
+    class S3:
+        def __init__(self, errors):
+            self.errors, self.calls = list(errors), 0
+
+        def get_object(self, Bucket, Key):
+            self.calls += 1
+            if self.errors:
+                raise self.errors.pop(0)
+            return {"Body": io.BytesIO(b"data")}
+    st = object.__new__(CR.R2Store)
+    st.s3 = S3([Exception("IncompleteRead(1404 bytes read, 404 more expected)")])
+    assert st.get("k") == b"data" and st.s3.calls == 2          # "404" in the text of a dropped read is not "missing"
+    st.s3 = S3([Missing("An error occurred (NoSuchKey)")])
+    assert st.get("k") is None and st.s3.calls == 1
+
+
+def test_the_extension_notebook_stops_at_the_owners_ten_hour_mark_and_names_its_run_by_view():
+    nb = json.loads((ROOT / "notebooks" / "colab_extend.ipynb").read_text())
+    src = "\n".join("".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code")
+    assert "MAX_HOURS = 10 " in src and "'--max-hours', str(MAX_HOURS)" in src
+    assert "'--run', f'{AREA}-a{ANGLE}'" in src and "'--angle', str(ANGLE)" in src
