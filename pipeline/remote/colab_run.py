@@ -1,4 +1,5 @@
-"""Draw an area's double-detail blocks on a Google Colab GPU and save them to the tile bucket.
+"""Draw an area's blocks on a Google Colab GPU and save them to the tile bucket: a double-detail area
+(--grid x2, the default) or new ground added to the map at normal detail (--grid ext, see ext.py).
 
 Resumable: a block whose latents are already saved is skipped, so a dropped session picks up at the
 next block. Blocks are drawn in raster order and pinned to finished neighbours, as in draw.py.
@@ -6,6 +7,7 @@ Needs R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY in the environment (th
 from Colab Secrets; nothing here prints them). Plan: docs/PLAN-downtown-2x.md.
 
     python3 colab_run.py --area downtown --run x2-downtown-1 [--limit 1] [--max-hours 10]
+    python3 colab_run.py --grid ext --area shelburne --run shelburne-a0 --angle 0 --max-hours 10
 """
 import argparse, json, os, sys, time, traceback
 from pathlib import Path
@@ -20,7 +22,48 @@ from caption import CAPTION  # noqa: E402
 
 BUCKET = "iso-burlington"
 LORA_KEY = "runs/train-lora3/out/train-lora3/train-lora3.safetensors"
-GRID = HERE.parent.parent / "data" / "grid_x2.json"
+DATA = HERE.parent.parent / "data"
+GRID = DATA / "grid_x2.json"
+GRIDS = {"x2": GRID, "ext": DATA / "grid_ext.json"}
+
+
+def settings(kind, area, angle):
+    """(grid, draw_run, base) for one kind of run. A double-detail area is its own run and has no blocks
+    around it. An extension is drawn into the run named in its grid file (the live map's), and the live
+    map's blocks are its neighbours: their renders fill its margins and their latents pin its edge."""
+    g = json.loads(GRIDS[kind].read_text())
+    if area not in g["areas"]:
+        raise RuntimeError(f"no area called {area!r} in {GRIDS[kind].name}: {sorted(g['areas'])}")
+    draw_run = g.get("runs", {}).get(area)
+    if g.get("base") and not draw_run:
+        raise RuntimeError(f"{GRIDS[kind].name} has no run named for {area!r}: new ground must be drawn into the live map's run")
+    base = {tuple(b) for b in json.loads((DATA / "grid.json").read_text())["angles"][angle]["blocks"]} if g.get("base") else set()
+    return g, draw_run, base
+
+
+def _missing(e):
+    """True only when storage answered "no such object". The words of a dropped read can hold "404" too
+    (a byte count, an address), and treating that as missing would draw a block unpinned or twice."""
+    r = getattr(e, "response", None) or {}
+    return r.get("Error", {}).get("Code") in ("NoSuchKey", "404") or r.get("ResponseMetadata", {}).get("HTTPStatusCode") == 404
+
+
+def outward(blocks, base, size):
+    """The order to draw in. With nothing around the area: as listed (raster order). Next to finished blocks:
+    the blocks touching them first, then the blocks touching those, so every block is drawn against a
+    finished side-neighbour wherever the old map lies. Raster order inside each ring."""
+    if not base:
+        return list(blocks)
+    left, done, out = list(blocks), set(base), []
+    while left:
+        ring = [b for b in left if any((b[0] + dx, b[1] + dy) in done for dx, dy in ((size, 0), (-size, 0), (0, size), (0, -size)))]
+        ring = ring or left                    # an island (never the case for a tested grid): raster order
+        out += ring; done |= set(ring)
+        left = [b for b in left if b not in done]
+    return out
+
+
+STALE_S = 45 * 60      # a block takes about 25 minutes; progress older than this is a session that died
 
 
 class R2Store:
@@ -35,7 +78,7 @@ class R2Store:
             try:
                 return self.s3.get_object(Bucket=BUCKET, Key=key)["Body"].read()
             except Exception as e:  # noqa: BLE001
-                if "NoSuchKey" in str(e) or "404" in str(e):
+                if _missing(e):
                     return None
                 if attempt == 5:
                     raise
@@ -73,21 +116,44 @@ def gpu_facts():
     return {"gpu": p.name, "gpu_gb": round(p.total_memory / 2**30, 1)}
 
 
-def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, stride=48, stage=None, grid=None, **draw_kw):
+def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, stride=48, stage=None, grid=None,
+        draw_run=None, base=frozenset(), **draw_kw):
     """Draw every block of the area not yet drawn. `load_model()` is only called when there is work.
     Stops before a block that would take the run's total drawing time (all sessions) past max_hours.
-    Returns a summary; progress goes to runs/<run>/progress.json and draw-a<angle>.json after every block."""
+    Returns a summary; progress goes to runs/<run>/progress.json and draw-a<angle>.json after every block.
+    `draw_run` is the run the pictures and latents are saved under (default: run_name); `base` is blocks that
+    already exist around the area. Hours and progress are always this run's own (run_name)."""
     g = grid or json.loads(GRID.read_text())
     blocks = [tuple(b) for b in g["areas"][area][str(angle)]]
     prefix, pixel_m = g["prefix"], g["pixel_m"]
-    have = set(blocks)
+    draw_run = draw_run or run_name
+    base = {tuple(b) for b in base}
+    clash = [b for b in blocks if b in base]
+    if clash:
+        raise RuntimeError(f"{len(clash)} blocks are already part of the map, e.g. {clash[:3]}: they are never redrawn here")
+    if base and draw_run == run_name:
+        raise RuntimeError("give this run its own name: its hours and progress must not mix with the live map's")
+    have = set(blocks) | base
+    blocks = outward(blocks, base, BD.BLOCK)
+    last = json.loads(store.get(f"runs/{run_name}/progress.json") or b"{}")
+    if last.get("state") in ("drawing", "loading model") and time.time() - last.get("t", 0) < STALE_S:
+        raise RuntimeError(f"another session is already drawing {run_name} (it reported {int((time.time() - last['t']) / 60)} minutes ago). "
+                           f"Let it finish, or if it has died wait {STALE_S // 60} minutes and run again")
     logkey = f"runs/{run_name}/draw-a{angle}.json"
     log = json.loads(store.get(logkey) or b"[]")
-    todo = [b for b in blocks if store.get(f"{prefix}latents/{run_name}/a{angle}/{b[0]}_{b[1]}.pt") is None]
+    todo = [b for b in blocks if store.get(f"{prefix}latents/{draw_run}/a{angle}/{b[0]}_{b[1]}.pt") is None]
     missing = [b for b in todo if store.get(f"{prefix}renders/a{angle}/{b[0]}_{b[1]}.png") is None]
     if missing:
         raise RuntimeError(f"{len(missing)} blocks have no render yet, e.g. {missing[:3]}: run the render job first")
-    res = {"run": run_name, "area": area, "angle": angle, "blocks": len(blocks), "drawn_before": len(blocks) - len(todo),
+    # a finished neighbour that cannot be read would be drawn against as if the map ended there, silently
+    B = BD.BLOCK
+    near = sorted({(b[0] + dx * B, b[1] + dy * B) for b in todo for dx in (-1, 0, 1) for dy in (-1, 0, 1)} & base)
+    lost = [n for n in near if store.get(f"{prefix}latents/{draw_run}/a{angle}/{n[0]}_{n[1]}.pt") is None
+            or store.get(f"{prefix}renders/a{angle}/{n[0]}_{n[1]}.png") is None]
+    if lost:
+        raise RuntimeError(f"{len(lost)} finished neighbour blocks have no saved drawing data or render, e.g. {lost[:3]}: "
+                           f"the new blocks could not be joined to them")
+    res = {"run": run_name, "draw_run": draw_run, "area": area, "angle": angle, "blocks": len(blocks), "drawn_before": len(blocks) - len(todo),
            "drawn_now": 0, "state": "running", **gpu_facts()}
 
     def progress(state, detail=""):
@@ -107,33 +173,46 @@ def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, str
         if over():
             progress("paused", f"the next block would pass {max_hours:g} hours of drawing")
             return res
+        if store.get(f"{prefix}latents/{draw_run}/a{angle}/{b[0]}_{b[1]}.pt") is not None:
+            continue                           # finished since this session listed its work
         if model is None:
             progress("loading model")
             model = load_model()
         progress("drawing", f"block {blocks.index(b) + 1} of {len(blocks)} ({b[0]},{b[1]})")
-        r = BD.draw_block(model, store, run_name, angle, b[0], b[1], have, CAPTION, prefix=prefix, pixel_m=pixel_m,
+        r = BD.draw_block(model, store, draw_run, angle, b[0], b[1], have, CAPTION, prefix=prefix, pixel_m=pixel_m,
                           stride=stride, stage=stage(model) if stage else None, **draw_kw)
         log.append(r); res["drawn_now"] += 1
         print(json.dumps(r), flush=True)
         store.put(logkey, json.dumps(log).encode(), "application/json")
         if limit and res["drawn_now"] >= limit:
             break
-    left = len(todo) - res["drawn_now"]
+    left = len([b for b in blocks if store.get(f"{prefix}latents/{draw_run}/a{angle}/{b[0]}_{b[1]}.pt") is None])
     res["hours_total"] = round(sum(r["seconds"] for r in log) / 3600, 2)
     progress("done" if left == 0 else "paused", f"{left} blocks left")
     return res
 
 
-def main(argv=None):
+def parse(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--area", required=True)
     ap.add_argument("--run", required=True)
+    ap.add_argument("--grid", choices=sorted(GRIDS), default="x2", help="x2: a double-detail area; ext: new ground at normal detail")
     ap.add_argument("--angle", type=int, default=0)
     ap.add_argument("--limit", type=int, default=0, help="stop after this many blocks")
     ap.add_argument("--max-hours", type=float, default=10.0, help="stop before the run's total drawing time passes this")
     ap.add_argument("--stride", type=int, default=48)
     ap.add_argument("--lora", default="/content/lora.safetensors")
-    a = ap.parse_args(argv)
+    return ap.parse_args(argv)
+
+
+def draw(a, store, load, stage, **draw_kw):
+    """The run the command line asks for: its grid, the run its drawings belong to and the blocks around it."""
+    grid, draw_run, base = settings(a.grid, a.area, a.angle)
+    return run(store, load, a.area, a.run, a.angle, a.limit, a.max_hours, a.stride, stage, grid=grid, draw_run=draw_run, base=base, **draw_kw)
+
+
+def main(argv=None):
+    a = parse(argv)
     store = None
     try:
         if not torch.cuda.is_available():
@@ -153,7 +232,7 @@ def main(argv=None):
             return load_model(a.lora)
         small = gpu_facts()["gpu_gb"] < 48
         stage = (lambda model: (lambda names: place(model, names))) if small else None
-        res = run(store, load, a.area, a.run, a.angle, a.limit, a.max_hours, a.stride, stage)
+        res = draw(a, store, load, stage)
     except Exception as e:  # noqa: BLE001
         res = {"state": "failed", "error": scrub(f"{type(e).__name__}: {e}"), "trace": scrub(traceback.format_exc())[-6000:], **gpu_facts()}
         try:    # so a watcher of progress.json can tell a crash from a run still going

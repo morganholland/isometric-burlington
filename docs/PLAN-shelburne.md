@@ -10,6 +10,9 @@
 - **Measured size: 116 new blocks** (30, 28, 30, 28 per view), about 45 hours on a Colab L4 at 23.5 minutes a
   block, about 85 Colab units. The first estimate (97 blocks, 38 hours) used circles around the landmarks; the
   real outline of Shelburne Farms and the strip joining it to South Burlington is bigger.
+- **Slice 2 merged:** `colab_run.py --grid ext` and `notebooks/colab_extend.ipynb`. An independent review found no
+  way to overwrite a live block and six silent-failure risks; all fixed with tests except the lake check (R8),
+  which is a free dry run over the renders before any GPU hour: still to do.
 - **Waiting on Morgan:** his answers to the five questions (area, default view first, preview first, places, how
   many Colab units). Work continues on the recommended answers. Ask him before any Colab run starts: the default
   view alone is about 12 hours, past his 10 hour mark.
@@ -39,10 +42,14 @@ no existing block changes. New blocks are rendered to the same `renders/a<angle>
 
 ### Slice 2: drawing on Colab at normal detail
 - R6 `colab_run.py --grid ext --area shelburne` draws the new blocks into run `map2`, with the live map's
-  blocks counted as neighbours for render margins and pinning, and never redraws a live block.
-- R7 Hours are counted per extension run (its own log), not against `map2`'s old log, and the run stops at
-  `--max-hours`.
-- R8 Lake pinning along the new shore works at normal detail on Colab (same `water.py`).
+  blocks counted as neighbours for render margins and pinning, and never redraws a live block. Blocks are drawn
+  outward from the old edge. A finished neighbour that cannot be read stops the run. `tests/test_colab_run.py`
+- R7 Hours are counted per extension run (its own log, `runs/<area>-a<angle>/`), not against `map2`'s old log;
+  the run stops at `--max-hours` (notebook default 10); a second session on the same view is refused.
+  `tests/test_colab_run.py`
+- R8 Lake pinning along the new shore is right: the new blocks reach 14.7 km from the origin, further than the
+  live map (12.1 km), and `water.fit_level` only corrects a limited sag. Check by running `blockdraw.water_plan`
+  on CPU over the rendered blocks and looking at the masks (no model, no GPU) before drawing.
 
 ### Slice 3: tiles as a preview
 - R9 A tiles job cuts the view (old and new blocks) under a new tile kind to the preview root, so no cached
