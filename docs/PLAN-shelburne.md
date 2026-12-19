@@ -24,7 +24,11 @@
 - **All Shelburne and Shelburne Point renders finished** (116 and 7 blocks, no failures).
 - **Lake dry run (R8) passed for the default view:** the lake is masked along the whole Shelburne Farms shore and
   the bay; fields, lawns and farm ponds are not. Pale sandy shallows are left unmasked, so the model draws them.
-  Views 1 to 3: dry run still running.
+  Views 1 to 3: passed too (2026-12-19), looked at ten or more shore blocks in each.
+- **Essex core fully rendered (137 blocks). Charlotte lake side: views 0, 2 and 3 done; view 1 has 16 of 67.**
+  Three of view 1's four runners sat an hour on their first block (the three blocks of the southern edge row,
+  `12288`, `16384`, `20480` at `-57344`) and died before any other block. Fixed: a stuck block is now stopped at
+  30 minutes, tried once more, then skipped so the rest render; the three jobs were started again.
 - **Waiting on Morgan:** starting the default view in Colab (steps page in OWED.md), Essex and Charlotte scope (the cores in the table below, or the whole towns), and his
   Chrome for the Colab runs.
 - **Not started:** slices 3 to 5.

@@ -62,3 +62,9 @@
   count blocks with the grid rule (`ext.blocks`) before giving a number.
 - The live run's latents are all in the bucket (`latents/map2/`), so new ground can be drawn into the same run
   and pinned to the old edge: no second run, no seam handling.
+
+- **A render runner can sit on one block for an hour and lose the whole shard (2026-12-19).** Charlotte, view 1:
+  three runners each hung on their first block and the job's one-hour limit on the renderer raised, so none of
+  their other blocks rendered and the log was empty. `run_render_blocks` now stops a block at 30 minutes, tries it
+  once more, then skips it and reports it at the end. To start a failed job again, change its file (for example
+  `"try": 2`): only changed job files run, and finished blocks are skipped.
