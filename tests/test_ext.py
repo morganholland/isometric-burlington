@@ -2,6 +2,7 @@
 import hashlib, io, json, sys, types
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -131,3 +132,35 @@ def test_r5b_shards_split_the_new_blocks_between_runners(monkeypatch, tmp_path):
     for s in range(3):
         job.run_render_blocks({"type": "render_blocks", "name": "t", "angle": 0, "ext": "shelburne", "shard": s, "shards": 3}, tmp_path, io.StringIO())
     assert sorted(seen) == sorted(f"renders/a0/{x}_{y}.png" for x, y in blocks)
+
+
+def test_r5c_a_block_whose_renderer_hangs_does_not_stop_the_blocks_after_it(monkeypatch, tmp_path):
+    """Charlotte, view 1: the first block of three runners sat for an hour and took every later block down with it."""
+    import job, subprocess
+    blocks = [tuple(b) for b in ext.blocks("shelburne", 0)]
+    uploads = []
+
+    class Client:
+        def head_object(self, Bucket, Key):
+            raise RuntimeError("404")
+
+        def upload_file(self, path, bucket, key, ExtraArgs=None):
+            uploads.append(key)
+    monkeypatch.setattr(job, "r2", types.SimpleNamespace(client=lambda: Client(), BUCKET="b"))
+
+    def fake_run(cmd, **kw):
+        if cmd[0] == "node":
+            out = Path(cmd[cmd.index("--out") + 1])
+            if out.name == f"b{blocks[0][0]}_{blocks[0][1]}":
+                raise subprocess.TimeoutExpired(cmd, kw.get("timeout", 0))
+            for x, y in json.loads(Path(cmd[cmd.index("--frames") + 1]).read_text()):
+                Image.new("RGBA", (8, 8)).save(out / f"{x}_{y}.png"); Image.new("RGBA", (8, 8)).save(out / f"{x}_{y}.h.png")
+        return types.SimpleNamespace(stdout="", stderr="", returncode=0)
+    monkeypatch.setattr(job.subprocess, "run", fake_run)
+    monkeypatch.setattr(job.geo, "BLOCK", 32); monkeypatch.setattr(job.geo, "FRAME", 8)
+    monkeypatch.setattr(job.time, "sleep", lambda s: None)
+    log = io.StringIO()
+    with pytest.raises(RuntimeError, match="1 blocks had frames that never fully loaded"):
+        job.run_render_blocks({"type": "render_blocks", "name": "t", "angle": 0, "ext": "shelburne"}, tmp_path, log)
+    assert len(uploads) == 2 * (len(blocks) - 1)
+    assert f"renders/a0/{blocks[0][0]}_{blocks[0][1]}.png" not in uploads and "took too long" in log.getvalue()
