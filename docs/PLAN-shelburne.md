@@ -1,28 +1,63 @@
 # Plan: add Shelburne village, Shelburne Farms and the Museum
 
 ## Status (2026-12-18)
-- **Chosen by Morgan 2026-12-18** ("Shelburne village and Farms first"). Estimate: about 97 new normal-detail
-  blocks over four views, about 38 hours on a Colab L4, about 70 Colab units. Ask Morgan before the run starts
-  (it passes his 10 hour mark).
-- **In progress:** free coverage test, job `render-test-shelburne`: 2 by 2 frames at the village green, the
-  Museum, the Inn at Shelburne Farms, the Farm Barn and open farmland between. Results in the public bucket under
-  `runs/render-test-shelburne/`. It answers whether Google's 3D model is good enough here.
-- **Not started:** everything below.
+- **Chosen by Morgan 2026-12-18** ("Shelburne village and Farms first").
+- **Coverage test passed.** Job `render-test-shelburne`: Google's 3D model is full photogrammetry at the village
+  green, the Museum (the Ticonderoga and the Round Barn are there), the Inn, the Farm Barn and open farmland.
+  17 of 20 frames rendered; the 3 that did not were renderer quirks, not coverage (see learnings).
+- **Slice 1 merged and running:** `pipeline/ext.py`, `data/grid_ext.json`, render jobs `render-shelburne-a<0-3>-s<0-1>`
+  (GitHub Actions, free) for all four views.
+- **Measured size: 116 new blocks** (30, 28, 30, 28 per view), about 45 hours on a Colab L4 at 23.5 minutes a
+  block, about 85 Colab units. The first estimate (97 blocks, 38 hours) used circles around the landmarks; the
+  real outline of Shelburne Farms and the strip joining it to South Burlington is bigger.
+- **Waiting on Morgan:** his answers to the five questions (area, default view first, preview first, places, how
+  many Colab units). Work continues on the recommended answers. Ask him before any Colab run starts: the default
+  view alone is about 12 hours, past his 10 hour mark.
+- **Not started:** slices 2 to 5.
 - **Stubbed:** nothing.
 
 ## What it is
-The map's region grows south along the lake to take in Shelburne village, Shelburne Farms and Shelburne Museum,
-at today's normal detail (23 cm per pixel), in all four views. The rest of Shelburne is a later piece.
+The map grows south along the lake to take in Shelburne village, Shelburne Farms and Shelburne Museum, at
+today's normal detail (23 cm per pixel), in all four views. The rest of Shelburne is a later piece.
 
-## Known gaps to close (requirements get numbered once the test is back)
-- `pipeline/geo.py` builds the region from whole towns; it needs a way to add a named part of a town without
-  moving the origin, so existing blocks keep their coordinates.
-- `pipeline/remote/colab_run.py` draws only double-detail areas (`data/grid_x2.json`); it needs normal blocks.
-- Renders of the new blocks (GitHub Actions, free), lake pinning along the new shore, tiles, manifest.
-- `pipeline/labels.py`, `pipeline/streetlife.py`, `pipeline/buildings.py` rerun for the bigger area.
-- New hand-picked places, site wording, bus and train overlays checked at the new edge.
-- Check the tile bucket stays inside Cloudflare's free storage.
+## How it fits the existing pipeline
+An extension (`pipeline/ext.py`) is part of a town cut to a few lat/lon boxes, plus a 500 m band of lake. Its
+blocks are the blocks that ground needs and `data/grid.json` does not have. The origin and camera do not move, so
+no existing block changes. New blocks are rendered to the same `renders/a<angle>/` and drawn into the live run
+`map2`, so they pin to the finished blocks at the old edge exactly as neighbours always have.
+`data/grid.json` (the live map: outline, bounds, tiles job) is only changed at go-live (slice 5).
 
-## Shared files this will touch
-`pipeline/geo.py`, `data/grid.json`, `pipeline/job.py`, `pipeline/remote/colab_run.py`, `notebooks/colab_run.ipynb`,
-`data/places.json`, `viewer/labels.json`, `viewer/streets.json`, `viewer/lights.json`, `README.md`.
+## Slices and requirements
+### Slice 1: the new blocks and their renders (free)
+- R1 New blocks are on the 4096 px grid, in raster order, and none repeats a live block. `tests/test_ext.py`
+- R2 The village green, the Museum, the Inn, the Farm Barn, the Coach Barn and Route 7 north of the village fall
+  in a drawn block in every view, at ground and roof height. `tests/test_ext.py`
+- R3 Every new block is reachable from the live map through side-by-side neighbours (no island). `tests/test_ext.py`
+- R4 `data/grid_ext.json` matches the code and is in the shape `colab_run.py` reads. `tests/test_ext.py`
+- R5 A `render_blocks` job with `"ext"` renders only missing new blocks, at normal pixel size, to `renders/`,
+  and shards split them. `tests/test_ext.py`
+
+### Slice 2: drawing on Colab at normal detail
+- R6 `colab_run.py --grid ext --area shelburne` draws the new blocks into run `map2`, with the live map's
+  blocks counted as neighbours for render margins and pinning, and never redraws a live block.
+- R7 Hours are counted per extension run (its own log), not against `map2`'s old log, and the run stops at
+  `--max-hours`.
+- R8 Lake pinning along the new shore works at normal detail on Colab (same `water.py`).
+
+### Slice 3: tiles as a preview
+- R9 A tiles job cuts the view (old and new blocks) under a new tile kind to the preview root, so no cached
+  live tile is reused and the live site is unchanged.
+- R10 The preview site shows the larger outline and bounds; the live site does not.
+- R11 The bucket stays inside Cloudflare's free storage after the new kind is added (measure with an `ls` job).
+
+### Slice 4: names, cars, lights, buildings, places
+- R12 `labels.py`, `streetlife.py`, `buildings.py` rerun for the larger area; overlays line up in a browser check.
+- R13 About six hand-picked places with notes; site wording names Shelburne.
+
+### Slice 5: go live (on Morgan's word)
+- R14 `data/grid.json` gains the new blocks and outline; tiles job with the new kind; deploy; real-browser check.
+
+## Shared files this touches
+Slice 1: `pipeline/job.py` (one option on `render_blocks`), new `pipeline/ext.py`, `data/grid_ext.json`,
+`data/nom_Shelburne.json`. Later: `pipeline/remote/colab_run.py`, `notebooks/colab_run.ipynb`, `data/grid.json`,
+`pipeline/tiles.py`, `viewer/app.js`, `data/places.json`, viewer label, street, light and building data, `README.md`.
