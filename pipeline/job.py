@@ -651,6 +651,10 @@ def run_render_blocks(job, out, log):
     if job.get("area"):
         import x2
         pre, extra, grid = x2.PREFIX, ["--pixelM", str(x2.PIXEL_M)], x2.blocks(job["area"], a)
+    if job.get("ext"):
+        # {"ext": "shelburne"}: the blocks an extension adds to the map (ext.py), normal detail, same place in R2
+        import ext
+        grid = ext.blocks(job["ext"], a)
     grid = grid if grid is not None else json.loads((ROOT / "data/grid.json").read_text())["angles"][a]["blocks"]
     force = {tuple(b) for b in job.get("force", [])}
     blocks = [b for b in grid if tuple(b) in force] if force else grid[shard::nsh]

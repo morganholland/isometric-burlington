@@ -49,3 +49,16 @@
 - A reviewer subagent found real problems both times (a crash that would leave the progress file saying
   "drawing", storage key values able to appear in error text, a preview hidden behind a live entry). Worth its cost.
 - Seen in the result: a few small blue, water-like patches among trees away from the lake. Not yet understood.
+
+## Adding ground to the map (Shelburne, 2026-12-18)
+- Google's 3D model is full photogrammetry well outside the city: Shelburne village, the Museum and Shelburne
+  Farms (fields and woods included) all rendered in 3D. A `render` job with a few `centers` answers "is this town
+  covered" for free in minutes; no public coverage list names towns this small.
+- A `render` job's results only reach the bucket when the whole job ends, and one frame that never settles costs
+  4 minutes twice. Three of 20 frames did that: the very first frame of the session (nothing loaded yet) and two
+  late frames where the tile cache was full ("refused" never reached zero) after jumping between far-apart spots.
+  `render_blocks` starts a fresh browser per block and retries, so block renders do not suffer from either.
+- Quoting hours from circles around landmarks undershot by a fifth. Cut the town's real boundary to boxes and
+  count blocks with the grid rule (`ext.blocks`) before giving a number.
+- The live run's latents are all in the bucket (`latents/map2/`), so new ground can be drawn into the same run
+  and pinned to the old edge: no second run, no seam handling.
