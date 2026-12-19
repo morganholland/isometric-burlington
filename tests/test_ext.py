@@ -1,5 +1,5 @@
 """Extensions: new ground added to the map at normal detail (docs/PLAN-shelburne.md)."""
-import io, json, sys, types
+import hashlib, io, json, sys, types
 from pathlib import Path
 
 from PIL import Image
@@ -48,6 +48,8 @@ def test_r1_new_blocks_are_on_the_block_grid_in_raster_order_and_never_repeat_th
 def test_r1_adding_pieces_did_not_change_the_first_one():
     """Shelburne's renders were started from this list: it must stay exactly as measured."""
     assert [len(ext.blocks("shelburne", a)) for a in range(4)] == [30, 28, 30, 28]
+    listed = json.dumps([[list(b) for b in ext.blocks("shelburne", a)] for a in range(4)]).encode()
+    assert hashlib.sha256(listed).hexdigest()[:16] == "b6ec6f0bc0c8c8e2"      # the very blocks, not only how many
 
 
 def test_r2_every_named_spot_is_drawn_in_every_view_at_ground_and_roof_height():

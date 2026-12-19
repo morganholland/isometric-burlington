@@ -154,7 +154,8 @@ def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, str
             or store.get(f"{prefix}renders/a{angle}/{n[0]}_{n[1]}.png") is None]
     if lost:
         raise RuntimeError(f"{len(lost)} finished neighbour blocks have no saved drawing data or render, e.g. {lost[:3]}: "
-                           f"the new blocks could not be joined to them")
+                           f"the new blocks could not be joined to them. If they belong to a piece of new ground listed ahead of {area!r}, "
+                           f"draw that piece in view {angle} first")
     res = {"run": run_name, "draw_run": draw_run, "area": area, "angle": angle, "blocks": len(blocks), "drawn_before": len(blocks) - len(todo),
            "drawn_now": 0, "state": "running", **gpu_facts()}
 

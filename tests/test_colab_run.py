@@ -241,7 +241,7 @@ def test_r6_extension_notebook_takes_keys_only_from_colab_secrets_and_draws_shel
 def test_r6_a_live_neighbour_whose_latents_or_render_cannot_be_read_stops_the_run_before_any_drawing(edge):
     store, loads, go = edge
     lat = store.pop("latents/map2/a0/0_0.pt")
-    with pytest.raises(RuntimeError, match="neighbour"):
+    with pytest.raises(RuntimeError, match="neighbour.*draw that piece in view 0 first"):   # also the case of an earlier piece not drawn yet
         go()
     store["latents/map2/a0/0_0.pt"] = lat
     del store["renders/a0/0_0.png"]
