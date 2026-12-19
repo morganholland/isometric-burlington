@@ -18,13 +18,21 @@ from shapely.ops import transform, unary_union
 
 import geo
 
-# boxes are south, west, north, east
+# In drawing order: a piece's blocks are the ones neither the live map nor an earlier piece has, and the earlier
+# pieces are its neighbours. Never reorder or reshape a piece once its renders or drawing have begun; add a new
+# one below instead. parts: (town boundary file, box or None for the whole town); boxes are south, west, north, east.
 EXTENSIONS = {
-    "shelburne": dict(
-        town="Shelburne", run="map2", lake_buffer_m=500,
-        boxes=[(44.370, -73.290, 44.408, -73.243),     # Shelburne Farms, out to the lake
-               (44.370, -73.243, 44.394, -73.215),     # the village and the Museum
-               (44.394, -73.232, 44.430, -73.205)]),   # Route 7 north to South Burlington
+    "shelburne": dict(run="map2", lake_buffer_m=500, parts=[
+        ("Shelburne", (44.370, -73.290, 44.408, -73.243)),      # Shelburne Farms, out to the lake
+        ("Shelburne", (44.370, -73.243, 44.394, -73.215)),      # the village and the Museum
+        ("Shelburne", (44.394, -73.232, 44.430, -73.205))]),    # Route 7 north to South Burlington
+    "shelburne-point": dict(run="map2", lake_buffer_m=500, parts=[
+        ("Shelburne", (44.404, -73.300, 44.450, -73.232))]),    # the point west of Shelburne Bay
+    "essex-core": dict(run="map2", lake_buffer_m=500, parts=[
+        ("Essex_Junction", None),                                # the city: Five Corners, the fairgrounds
+        ("Essex", (44.485, -73.115, 44.530, -73.040))]),        # Route 15 to the town centre and Essex Center
+    "charlotte-west": dict(run="map2", lake_buffer_m=500, parts=[
+        ("Charlotte", (44.250, -73.340, 44.370, -73.200))]),    # the lake side: villages, ferry, Mount Philo
 }
 
 
@@ -36,9 +44,15 @@ def _enu(poly):
 def region_m(name):
     """The extension's ground in metres east/north of the origin: its land plus a band of lake."""
     x = EXTENSIONS[name]
-    area = geo.load_poly(x["town"]).intersection(unary_union([box(w, s, e, n) for s, w, n, e in x["boxes"]]))
+    area = unary_union([geo.load_poly(town) if bx is None else geo.load_poly(town).intersection(box(bx[1], bx[0], bx[3], bx[2]))
+                        for town, bx in x["parts"]])
     land = _enu(area.difference(geo.load_poly("lake")))
     return land.buffer(x["lake_buffer_m"]).intersection(_enu(area).buffer(x["lake_buffer_m"]))
+
+
+def earlier(name):
+    names = list(EXTENSIONS)
+    return names[:names.index(name)]
 
 
 def region_px(name, angle):
@@ -55,6 +69,8 @@ def _blocks(name, angle):
     minx, miny, maxx, maxy = pp.bounds
     reg = pp.buffer(300)
     have = {tuple(b) for b in json.load(open(geo.DATA / "grid.json"))["angles"][angle]["blocks"]}
+    for n in earlier(name):
+        have |= set(_blocks(n, angle))
     out = []
     for by in range(math.floor((miny - 600) / B) * B, math.ceil(maxy / B) * B, B):
         for bx in range(math.floor(minx / B) * B, math.ceil(maxx / B) * B, B):
@@ -64,15 +80,16 @@ def _blocks(name, angle):
 
 
 def blocks(name, angle=0):
-    """New blocks [bx, by] for one view, in raster order; none of them is in the live map."""
+    """New blocks [bx, by] for one view, in raster order; none is in the live map or an earlier piece."""
     return [list(b) for b in _blocks(name, angle)]
 
 
 def build():
-    g = {"prefix": "", "pixel_m": geo.PIXEL_M, "base": True, "areas": {}, "regions": {}, "runs": {}}
+    g = {"prefix": "", "pixel_m": geo.PIXEL_M, "base": True, "areas": {}, "regions": {}, "runs": {}, "after": {}}
     for name, x in EXTENSIONS.items():
         g["areas"][name] = {str(a): blocks(name, a) for a in range(4)}
         g["runs"][name] = x["run"]
+        g["after"][name] = earlier(name)
         g["regions"][name] = {}
         for a in range(4):
             pp = region_px(name, a)

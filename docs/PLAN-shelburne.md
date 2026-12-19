@@ -19,6 +19,23 @@
 - **Not started:** slices 2 to 5.
 - **Stubbed:** nothing.
 
+## More pieces (asked 2026-12-18, late)
+Morgan said yes to the four questions (area, default view first, preview first, six places) and then: "Let's go
+ahead and do Essex and Charlotte as well. You can include Shelburne Point too." Pieces are listed in drawing
+order in `pipeline/ext.py`; each one's blocks exclude the live map and every earlier piece, and those are its
+neighbours when it is drawn (`"after"` in `data/grid_ext.json`).
+
+| Piece | New blocks per view | All views | L4 hours |
+|---|---|---|---|
+| `shelburne` | 30, 28, 30, 28 | 116 | 45 |
+| `shelburne-point` | 3, 0, 4, 0 | 7 | 3 (most of the point already lies in blocks the map has) |
+| `essex-core` (Essex Junction, Route 15 to the town centre and Essex Center) | 32, 36, 32, 37 | 137 | 54 |
+| `charlotte-west` (lake side: villages, ferry, Mount Philo) | 68, 67, 67, 64 | 266 | 104 |
+
+Whole Essex would be 337 blocks and whole Charlotte 390. Whether to draw the cores or the whole towns is Morgan's
+call (asked on a decision card); the cores are subsets, so their renders and drawing are not wasted either way.
+Coverage tests for these: jobs `render-test-essex`, `render-test-charlotte`, `render-test-shelburne2`.
+
 ## What it is
 The map grows south along the lake to take in Shelburne village, Shelburne Farms and Shelburne Museum, at
 today's normal detail (23 cm per pixel), in all four views. The rest of Shelburne is a later piece.
