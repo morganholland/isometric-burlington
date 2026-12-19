@@ -21,9 +21,13 @@
   lake shore, Shelburne Point side and south Shelburne. No empty frames.
 - **Render jobs started for every piece:** `render-shelburne-point-a<0,2>`, `render-essex-core-a<0-3>-s<0-1>`,
   `render-charlotte-west-a<0-3>-s<0-3>` (about 17 blocks a shard, well inside the 355 minute job limit).
-- **Waiting on Morgan:** Essex and Charlotte scope (the cores in the table below, or the whole towns), and his
+- **All Shelburne and Shelburne Point renders finished** (116 and 7 blocks, no failures).
+- **Lake dry run (R8) passed for the default view:** the lake is masked along the whole Shelburne Farms shore and
+  the bay; fields, lawns and farm ponds are not. Pale sandy shallows are left unmasked, so the model draws them.
+  Views 1 to 3: dry run still running.
+- **Waiting on Morgan:** starting the default view in Colab (steps page in OWED.md), Essex and Charlotte scope (the cores in the table below, or the whole towns), and his
   Chrome for the Colab runs.
-- **Not started:** lake dry run (R8), slices 3 to 5.
+- **Not started:** slices 3 to 5.
 - **Stubbed:** nothing.
 
 ## More pieces (asked 2026-12-18, late)
