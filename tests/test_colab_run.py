@@ -220,6 +220,10 @@ def test_r6_settings_for_an_extension_come_from_its_grid_file():
     assert g["areas"]["shelburne"]["0"] == ext.blocks("shelburne", 0) and g["prefix"] == "" and draw_run == "map2"
     live = {tuple(b) for b in json.loads((ROOT / "data" / "grid.json").read_text())["angles"][0]["blocks"]}
     assert base == live
+    # a later piece also has every earlier piece around it
+    g3, _, base3 = CR.settings("ext", "charlotte-west", 0)
+    assert base3 == live | {tuple(b) for n in ("shelburne", "shelburne-point", "essex-core") for b in ext.blocks(n, 0)}
+    assert not base3 & {tuple(b) for b in g3["areas"]["charlotte-west"]["0"]}
     g2, draw_run2, base2 = CR.settings("x2", "downtown", 0)
     assert g2["prefix"] == "x2/" and draw_run2 is None and base2 == set()
 

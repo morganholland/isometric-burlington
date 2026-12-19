@@ -10,47 +10,79 @@ import geo, ext  # noqa: E402
 
 B = geo.BLOCK
 BASE = [{tuple(b) for b in a["blocks"]} for a in json.load(open(ROOT / "data" / "grid.json"))["angles"]]
-# places the Shelburne piece exists for: lat, lon
-SPOTS = {"village green": (44.3806, -73.2276), "Shelburne Museum": (44.3745, -73.2305), "the Inn": (44.3936, -73.2716),
-         "Farm Barn": (44.3952, -73.2585), "Coach Barn": (44.3860, -73.2680), "Route 7 north of the village": (44.4050, -73.2180)}
+# places each piece exists for: lat, lon
+SPOTS = {
+    "shelburne": {"village green": (44.3806, -73.2276), "Shelburne Museum": (44.3745, -73.2305), "the Inn": (44.3936, -73.2716),
+                  "Farm Barn": (44.3952, -73.2585), "Coach Barn": (44.3860, -73.2680), "Route 7 north of the village": (44.4050, -73.2180)},
+    "shelburne-point": {"Shelburne Point": (44.4280, -73.2430), "Shelburne Shipyard": (44.4380, -73.2440)},
+    "essex-core": {"Five Corners": (44.4906, -73.1110), "the fairgrounds": (44.4936, -73.1260), "Essex town centre": (44.5075, -73.0790),
+                   "Essex Center": (44.5120, -73.0590)},
+    "charlotte-west": {"the ferry landing": (44.2807, -73.2920), "Charlotte village": (44.3098, -73.2610), "Mount Philo": (44.2783, -73.2160)},
+}
+NAMES = list(ext.EXTENSIONS)
 
 
-def test_r1_new_blocks_are_on_the_block_grid_in_raster_order_and_never_repeat_the_map():
-    for a in range(4):
-        blocks = ext.blocks("shelburne", a)
-        assert blocks and all(bx % B == 0 and by % B == 0 for bx, by in blocks)
-        assert blocks == sorted(blocks, key=lambda b: (b[1], b[0])) and len({tuple(b) for b in blocks}) == len(blocks)
-        assert not ({tuple(b) for b in blocks} & BASE[a])
+def before(name, a):
+    """Blocks that exist before this piece is drawn: the live map and every piece listed ahead of it."""
+    have = set(BASE[a])
+    for n in NAMES[:NAMES.index(name)]:
+        have |= {tuple(b) for b in ext.blocks(n, a)}
+    return have
+
+
+def test_the_pieces_are_the_ones_morgan_asked_for_in_drawing_order():
+    assert NAMES == ["shelburne", "shelburne-point", "essex-core", "charlotte-west"]
+    assert set(SPOTS) == set(NAMES)
+
+
+def test_r1_new_blocks_are_on_the_block_grid_in_raster_order_and_never_repeat_the_map_or_an_earlier_piece():
+    for name in NAMES:
+        for a in range(4):
+            blocks = ext.blocks(name, a)
+            assert all(bx % B == 0 and by % B == 0 for bx, by in blocks)
+            assert blocks == sorted(blocks, key=lambda b: (b[1], b[0])) and len({tuple(b) for b in blocks}) == len(blocks)
+            assert not ({tuple(b) for b in blocks} & before(name, a)), (name, a)
+        assert any(ext.blocks(name, a) for a in range(4)), name
+
+
+def test_r1_adding_pieces_did_not_change_the_first_one():
+    """Shelburne's renders were started from this list: it must stay exactly as measured."""
+    assert [len(ext.blocks("shelburne", a)) for a in range(4)] == [30, 28, 30, 28]
 
 
 def test_r2_every_named_spot_is_drawn_in_every_view_at_ground_and_roof_height():
-    for a in range(4):
-        have = {tuple(b) for b in ext.blocks("shelburne", a)} | BASE[a]
-        for name, (lat, lon) in SPOTS.items():
-            for h in (0.0, 70.0):
-                e, n, u = geo.lla_to_enu(lat, lon, h)
-                x, y = geo.enu_to_px(a, float(e), float(n), float(u))
-                assert (x // B * B, y // B * B) in have, (a, name, h)
+    for name in NAMES:
+        for a in range(4):
+            have = {tuple(b) for b in ext.blocks(name, a)} | before(name, a)
+            for spot, (lat, lon) in SPOTS[name].items():
+                for h in (0.0, 70.0):
+                    e, n, u = geo.lla_to_enu(lat, lon, h)
+                    x, y = geo.enu_to_px(a, float(e), float(n), float(u))
+                    assert (x // B * B, y // B * B) in have, (name, a, spot, h)
 
 
-def test_r3_the_new_ground_joins_the_map_with_no_gap():
-    """Starting from the old map, every new block can be reached through side-by-side neighbours."""
-    for a in range(4):
-        new = {tuple(b) for b in ext.blocks("shelburne", a)}
-        reached, frontier = set(), set(BASE[a])
-        while frontier:
-            nxt = {(x + dx, y + dy) for x, y in frontier for dx, dy in ((B, 0), (-B, 0), (0, B), (0, -B))} & (new - reached)
-            reached |= nxt; frontier = nxt
-        assert reached == new, (a, sorted(new - reached))
+def test_r3_each_piece_joins_what_is_already_there_with_no_gap():
+    """Starting from the map as it is before the piece, every new block is reached through side-by-side neighbours."""
+    for name in NAMES:
+        for a in range(4):
+            new = {tuple(b) for b in ext.blocks(name, a)}
+            reached, frontier = set(), before(name, a)
+            while frontier:
+                nxt = {(x + dx, y + dy) for x, y in frontier for dx, dy in ((B, 0), (-B, 0), (0, B), (0, -B))} & (new - reached)
+                reached |= nxt; frontier = nxt
+            assert reached == new, (name, a, sorted(new - reached))
 
 
 def test_r4_the_saved_grid_matches_the_code_and_leaves_the_live_grid_alone():
     g = json.load(open(ROOT / "data" / "grid_ext.json"))
     assert g["prefix"] == "" and g["pixel_m"] == geo.PIXEL_M and g["base"] is True
-    for a in range(4):
-        assert g["areas"]["shelburne"][str(a)] == ext.blocks("shelburne", a)
-        assert len(g["regions"]["shelburne"][str(a)]) >= 4
-    assert g["runs"]["shelburne"] == "map2"       # drawn into the live map's run, so new blocks pin to the old edge
+    assert list(g["areas"]) == NAMES
+    for i, name in enumerate(NAMES):
+        for a in range(4):
+            assert g["areas"][name][str(a)] == ext.blocks(name, a)
+            assert len(g["regions"][name][str(a)]) >= 4
+        assert g["runs"][name] == "map2"       # drawn into the live map's run, so new blocks pin to the old edge
+        assert g["after"][name] == NAMES[:i]   # the pieces that must be finished first: they are its neighbours too
 
 
 def test_r5_render_job_renders_only_missing_new_blocks_at_normal_pixel_size(monkeypatch, tmp_path):

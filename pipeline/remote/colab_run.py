@@ -38,6 +38,8 @@ def settings(kind, area, angle):
     if g.get("base") and not draw_run:
         raise RuntimeError(f"{GRIDS[kind].name} has no run named for {area!r}: new ground must be drawn into the live map's run")
     base = {tuple(b) for b in json.loads((DATA / "grid.json").read_text())["angles"][angle]["blocks"]} if g.get("base") else set()
+    for n in g.get("after", {}).get(area, []):       # pieces of new ground listed ahead of this one lie around it too
+        base |= {tuple(b) for b in g["areas"][n][str(angle)]}
     return g, draw_run, base
 
 
