@@ -32,8 +32,7 @@
   back, a test guards every block's depth); the affected blocks are rendered again (`render-charlotte-west-a1-redo`,
   `-a3-redo-s<0-1>`, and view 1's shards 0 to 2). Views 0 and 2 were never affected.
 - **Morgan chose 2026-12-20:** "Town centres and lake side first" (`essex-core` and `charlotte-west`).
-- **Waiting on Morgan:** starting the default view in Colab (steps page in OWED.md) (the cores in the table below, or the whole towns), and his
-  Chrome for the Colab runs.
+- **Waiting on Morgan:** starting the default view in Colab: three clicks, steps page in OWED.md.
 - **Not started:** slices 3 to 5.
 - **Stubbed:** nothing.
 
