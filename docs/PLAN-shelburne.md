@@ -25,11 +25,14 @@
 - **Lake dry run (R8) passed for the default view:** the lake is masked along the whole Shelburne Farms shore and
   the bay; fields, lawns and farm ponds are not. Pale sandy shallows are left unmasked, so the model draws them.
   Views 1 to 3: passed too (2026-12-19), looked at ten or more shore blocks in each.
-- **Essex core fully rendered (137 blocks). Charlotte lake side: views 0, 2 and 3 done; view 1 has 16 of 67.**
-  Three of view 1's four runners sat an hour on their first block (the three blocks of the southern edge row,
-  `12288`, `16384`, `20480` at `-57344`) and died before any other block. Fixed: a stuck block is now stopped at
-  30 minutes, tried once more, then skipped so the rest render; the three jobs were started again.
-- **Waiting on Morgan:** starting the default view in Colab (steps page in OWED.md), Essex and Charlotte scope (the cores in the table below, or the whole towns), and his
+- **Essex core fully rendered (137 blocks). Charlotte lake side: being rendered again along its southern edge.**
+  Cause found 2026-12-20: the render camera stood 20 km back and saw 40 km deep, so ground more than about 23 km
+  north or south of Church Street was cut off in views 1 and 3. Charlotte's southern edge is 25 km south. View 1
+  never finished those blocks; view 3 saved them mostly empty. Fixed in `pipeline/render/page.js` (camera 60 km
+  back, a test guards every block's depth); the affected blocks are rendered again (`render-charlotte-west-a1-redo`,
+  `-a3-redo-s<0-1>`, and view 1's shards 0 to 2). Views 0 and 2 were never affected.
+- **Morgan chose 2026-12-20:** "Town centres and lake side first" (`essex-core` and `charlotte-west`).
+- **Waiting on Morgan:** starting the default view in Colab (steps page in OWED.md) (the cores in the table below, or the whole towns), and his
   Chrome for the Colab runs.
 - **Not started:** slices 3 to 5.
 - **Stubbed:** nothing.
