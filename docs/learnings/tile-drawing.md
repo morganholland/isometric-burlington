@@ -68,3 +68,11 @@
   their other blocks rendered and the log was empty. `run_render_blocks` now stops a block at 30 minutes, tries it
   once more, then skips it and reports it at the end. To start a failed job again, change its file (for example
   `"try": 2`): only changed job files run, and finished blocks are skipped.
+
+- **The render camera has a depth range, and far ground falls out of it (2026-12-20).** `cameraFor` in
+  `pipeline/render/page.js` puts the camera `dist` back along the view direction and sees `2 * dist` deep. Ground
+  `s` metres north or south of the origin sits `0.866 * s` from the middle of that range in views 1 and 3 (east
+  or west in views 0 and 2). At `dist = 20000` everything past 23 km was cut off: one view never settled
+  ("this view uses no tiles"), the opposite view saved empty blocks without complaint. A much smaller file than
+  its neighbours (6 MB against 30) is the sign of an empty block. `dist` is now 60000 and
+  `test_r5d` checks every block of every piece.

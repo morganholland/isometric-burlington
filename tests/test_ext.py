@@ -164,3 +164,23 @@ def test_r5c_a_block_whose_renderer_hangs_does_not_stop_the_blocks_after_it(monk
         job.run_render_blocks({"type": "render_blocks", "name": "t", "angle": 0, "ext": "shelburne"}, tmp_path, log)
     assert len(uploads) == 2 * (len(blocks) - 1)
     assert f"renders/a0/{blocks[0][0]}_{blocks[0][1]}.png" not in uploads and "took too long" in log.getvalue()
+
+
+def test_r5d_every_block_lies_inside_the_render_cameras_depth_range():
+    """Charlotte's southern edge is 25 km from the origin. The camera sat 20 km back and saw 40 km deep, which
+    cut off ground more than 23 km north or south of Church Street: view 1 never finished there and view 3
+    rendered empty blocks."""
+    import math, re
+    src = (ROOT / "pipeline" / "render" / "page.js").read_text()
+    dist = float(re.search(r"const dist = (\d+);", src).group(1))
+    assert re.search(r"OrthographicCamera\([^)]*, 1, dist \* 2\)", src)       # near 1 m, far 2 x dist
+    el, P = math.radians(geo.ELEV_DEG), geo.PIXEL_M
+    worst = 0.0
+    for a in range(4):
+        blocks = list(BASE[a]) + [tuple(b) for n in NAMES for b in ext.blocks(n, a)]
+        for bx, by in blocks:
+            for y in (by, by + B):
+                for h in (-150.0, 600.0):                                    # lake bed sag to hilltops, metres up
+                    s = (-y * P - h * math.cos(el)) / math.sin(el)           # metres along the view heading
+                    worst = max(worst, abs(s * math.cos(el) - h * math.sin(el)))
+    assert worst + 1000 < dist, f"ground {worst:.0f} m from the camera's middle plane, camera reaches {dist:.0f} m"

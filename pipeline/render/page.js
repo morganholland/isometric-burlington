@@ -40,7 +40,9 @@ function cameraFor(angle, x, y, w, h) {
   const D = fwd.clone().multiplyScalar(Math.cos(el)).add(up3.clone().multiplyScalar(-Math.sin(el))); // view dir
   // centre of the rect in screen coordinates (metres): sx = px*P, sy(up) = -py*P
   const cx = (x + w / 2) * P, cy = -(y + h / 2) * P;
-  const dist = 20000;
+  // the camera stands this far back and sees twice as deep: ground up to about 69 km north or south of the
+  // origin is inside (at 20000 the far edge of Charlotte, 25 km south, was cut off in views 1 and 3)
+  const dist = 60000;
   const pos = right.clone().multiplyScalar(cx).add(V.clone().multiplyScalar(cy)).add(D.clone().multiplyScalar(-dist));
   const cam = new THREE.OrthographicCamera(-w * P / 2, w * P / 2, h * P / 2, -h * P / 2, 1, dist * 2);
   cam.position.copy(pos);
