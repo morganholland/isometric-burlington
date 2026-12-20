@@ -680,10 +680,15 @@ def run_render_blocks(job, out, log):
             try:
                 p = subprocess.run(["node", "pipeline/render/render.mjs", "--angle", str(a), "--frames", str(d / "frames.json"),
                                     "--out", str(d), "--size", str(F)] + extra, cwd=ROOT, capture_output=True, text=True, timeout=1800)
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as e:
                 # one stuck block must not take the blocks after it down: note it, try once more, then move on
                 slow += 1
-                log.write(f"block {bx},{by} try {attempt + 1}: took too long (30 minutes), stopped\n"); log.flush()
+                said = e.stderr if isinstance(e.stderr, str) else (e.stderr or b"").decode("utf-8", "replace")
+                log.write(f"block {bx},{by} try {attempt + 1}: took too long (30 minutes), stopped\n" + said[-3000:] + "\n"); log.flush()
+                try:  # the job may be cut off before its end: keep what the renderer said where it can be read
+                    r2.put_bytes(f"runs/{job['name']}/log.txt", Path(log.name).read_bytes(), "text/plain")
+                except Exception:  # noqa: BLE001
+                    pass
                 if slow == 2:
                     break
                 continue
