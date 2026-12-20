@@ -673,11 +673,20 @@ def run_render_blocks(job, out, log):
         (d / "frames.json").write_text(json.dumps(fr))
         # Cesium ion answers 429 when many runners open sessions at once; render.mjs keeps finished
         # frames, so a retry after a pause only redraws what is missing.
+        slow = 0
         for attempt in range(4):
             if attempt:
                 time.sleep(60 * attempt + random.uniform(0, 30))
-            p = subprocess.run(["node", "pipeline/render/render.mjs", "--angle", str(a), "--frames", str(d / "frames.json"),
-                                "--out", str(d), "--size", str(F)] + extra, cwd=ROOT, capture_output=True, text=True, timeout=3600)
+            try:
+                p = subprocess.run(["node", "pipeline/render/render.mjs", "--angle", str(a), "--frames", str(d / "frames.json"),
+                                    "--out", str(d), "--size", str(F)] + extra, cwd=ROOT, capture_output=True, text=True, timeout=1800)
+            except subprocess.TimeoutExpired:
+                # one stuck block must not take the blocks after it down: note it, try once more, then move on
+                slow += 1
+                log.write(f"block {bx},{by} try {attempt + 1}: took too long (30 minutes), stopped\n"); log.flush()
+                if slow == 2:
+                    break
+                continue
             log.write(f"block {bx},{by} try {attempt + 1}:\n" + p.stdout[-2000:] + p.stderr[-2000:]); log.flush()
             if all((d / f"{x}_{y}.png").exists() for x, y in fr):
                 break
