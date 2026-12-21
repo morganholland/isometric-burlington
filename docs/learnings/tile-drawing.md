@@ -76,3 +76,17 @@
   ("this view uses no tiles"), the opposite view saved empty blocks without complaint. A much smaller file than
   its neighbours (6 MB against 30) is the sign of an empty block. `dist` is now 60000 and
   `test_r5d` checks every block of every piece.
+
+## New ground as its own tile layer (2026-12-21)
+
+- Showing a newly drawn piece did not need the whole view cut again. Cutting only the piece's blocks into
+  their own pyramid and laying that layer over the map's tiles took 3 minutes for 30 blocks and joins without a
+  visible line at the zooms checked in a browser (0, -2, -4). Blocks are 8 tiles wide, so at full size no tile
+  is shared between old and new ground; only the smaller zoom levels overlap, and there both layers are
+  partly see-through along the edge.
+- The site ships its own copy of the bucket's manifest, taken when the site is built. A tiles job that changes
+  the manifest shows nothing until the site is deployed again, so plan a deploy after the job, not with it.
+- Colab asks for each secret once per notebook and the prompt gives up after a few minutes. Start the run only
+  when the person can be at the tab five minutes later; after the first grant, later runs in the same notebook
+  did not ask again.
+- A drawn block is worth opening before spending more units: `drawn/<run>/a<view>/<bx>_<by>.png` is public.
