@@ -40,6 +40,10 @@
   `ext_preview` (shown only to a link with `?ext`) until the job says `"live": true`, then under `ext`. The live
   map's tiles and `data/grid.json` are not touched, so nothing is cut twice and R11 costs only the new tiles.
   After a tiles job the site must be deployed again: it ships a copy of the manifest.
+  Known limits of the layered preview (independent review, 2026-12-21): a faint 2 px seam can show along the
+  old/new edge when zoomed far out (zoom -4 and beyond); names, buses, cars, lights and clicks stop at the old
+  edge until slice 4; land one view's tiles job per commit (jobs in one commit run side by side and both rewrite
+  the manifest); a full re-cut at go-live must also drop the piece from `ext`.
 - **Waiting on Morgan:** a look at the preview link once it is up.
 - **Not started:** slices 3 to 5.
 - **Stubbed:** nothing.

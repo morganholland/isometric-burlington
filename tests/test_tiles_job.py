@@ -156,3 +156,15 @@ def test_r9_new_ground_with_an_undrawn_block_is_refused(monkeypatch, tmp_path):
         job.run_tiles({"angle": 1, "kind": "ext-newtown-1", "ext": "newtown", "run": "map2", "min_zoom": -2},
                       tmp_path, open(tmp_path / "log", "w"))
     assert store["manifest.json"] == before
+
+
+def test_r9_new_ground_never_writes_over_tiles_that_belong_to_something_else(monkeypatch, tmp_path):
+    job, store, puts = setup_ext(monkeypatch, tmp_path, [(4096, 0)])
+    store["manifest.json"] = json.dumps({"minZoom": -2, "maxZoom": 0, "angles": ["map-v1"] * 4,
+                                         "x2": {"0": {"kind": "x2-downtown-1", "zoom": 1, "bounds": [0, 0, 1, 1], "area": "downtown"}},
+                                         "ext": {"1": [{"kind": "ext-other-1", "bounds": [0, 0, 1, 1], "area": "other"}]}}).encode()
+    for kind in ("map-v1", "x2-downtown-1", "ext-other-1"):
+        with pytest.raises(RuntimeError, match="its own kind"):
+            job.run_tiles({"angle": 1, "kind": kind, "ext": "newtown", "run": "map2", "min_zoom": -2},
+                          tmp_path, open(tmp_path / "log", "w"))
+    assert puts == {}

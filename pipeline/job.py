@@ -326,7 +326,10 @@ def run_tiles(job, out, log):
     piece = job.get("ext")                   # a piece of new ground (pipeline/ext.py): its own layer beside the map
     if piece:
         import ext
-        if pre or kind in json.loads(r2.get_bytes("manifest.json"))["angles"]:
+        man0 = json.loads(r2.get_bytes("manifest.json"))
+        taken = set(man0["angles"]) | {e["kind"] for k in ("x2", "x2_preview") for e in man0.get(k, {}).values()} \
+            | {e["kind"] for k in ("ext", "ext_preview") for es in man0.get(k, {}).values() for e in es if e["area"] != piece}
+        if pre or kind in taken:
             raise RuntimeError("new ground is cut under its own kind at the bucket root; it is a preview until the job says live")
         blocks = ext.blocks(piece, a)
     else:

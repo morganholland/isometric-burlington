@@ -62,6 +62,10 @@ function extFor(a) {
   const live = (m.ext && m.ext[a]) || [], checking = (preview && m.ext_preview && m.ext_preview[a]) || [];
   return [...live.filter(e => !checking.some(c => c.area === e.area)), ...checking];   // a link that asks sees the newer one
 }
+function mapBounds(a) {        // the map's own drawing, without new ground: where its own tiles exist
+  const g = grid.angles[a];
+  return L.latLngBounds(toLL(g.x0, g.y1), toLL(g.x1, g.y0));
+}
 function angleBounds(a) {
   const g = grid.angles[a];
   let [x0, y0, x1, y1] = [g.x0, g.y0, g.x1, g.y1];
@@ -86,7 +90,7 @@ function tileLayerFor(a, kind) {
   const m = state.manifest;
   return new Layer('', {
     tileSize: 512, minZoom: -7, maxZoom: 3, minNativeZoom: m.minZoom, maxNativeZoom: m.maxZoom,
-    bounds: angleBounds(a), noWrap: true, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', keepBuffer: 3, updateWhenZooming: false, className: 'iso-tiles',
+    bounds: mapBounds(a), noWrap: true, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', keepBuffer: 3, updateWhenZooming: false, className: 'iso-tiles',
   });
 }
 
