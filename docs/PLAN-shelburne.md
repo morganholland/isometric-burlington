@@ -25,14 +25,15 @@
 - **Lake dry run (R8) passed for the default view:** the lake is masked along the whole Shelburne Farms shore and
   the bay; fields, lawns and farm ponds are not. Pale sandy shallows are left unmasked, so the model draws them.
   Views 1 to 3: passed too (2026-12-19), looked at ten or more shore blocks in each.
-- **Essex core fully rendered (137 blocks). Charlotte lake side: being rendered again along its southern edge.**
+- **Essex core fully rendered (137 blocks). Charlotte lake side fully rendered (266 blocks; southern edge rendered again 2026-12-20 and checked by file size).**
   Cause found 2026-12-20: the render camera stood 20 km back and saw 40 km deep, so ground more than about 23 km
   north or south of Church Street was cut off in views 1 and 3. Charlotte's southern edge is 25 km south. View 1
   never finished those blocks; view 3 saved them mostly empty. Fixed in `pipeline/render/page.js` (camera 60 km
   back, a test guards every block's depth); the affected blocks are rendered again (`render-charlotte-west-a1-redo`,
   `-a3-redo-s<0-1>`, and view 1's shards 0 to 2). Views 0 and 2 were never affected.
 - **Morgan chose 2026-12-20:** "Town centres and lake side first" (`essex-core` and `charlotte-west`).
-- **Waiting on Morgan:** starting the default view in Colab: three clicks, steps page in OWED.md.
+- **Drawing:** Shelburne default view started in Colab 2026-12-21 about 8:00 AM Eastern (run `shelburne-a0`, 30 blocks, pauses itself at 10 hours). Colab's "Grant access" for the keys must be pressed by Morgan himself; its prompts time out in a few minutes, so he needs to be at the tab about 5 minutes after Run all.
+- **Waiting on Morgan:** nothing.
 - **Not started:** slices 3 to 5.
 - **Stubbed:** nothing.
 
