@@ -33,7 +33,18 @@
   `-a3-redo-s<0-1>`, and view 1's shards 0 to 2). Views 0 and 2 were never affected.
 - **Morgan chose 2026-12-20:** "Town centres and lake side first" (`essex-core` and `charlotte-west`).
 - **Drawing:** Shelburne default view started in Colab 2026-12-21 about 8:00 AM Eastern (run `shelburne-a0`, 30 blocks, pauses itself at 10 hours). Colab's "Grant access" for the keys must be pressed by Morgan himself; its prompts time out in a few minutes, so he needs to be at the tab about 5 minutes after Run all.
-- **Waiting on Morgan:** nothing.
+- **Default view drawn 2026-12-21:** `shelburne-a0` finished, 30 of 30 blocks in 9.25 hours; looked at, clean.
+  View 1 (`shelburne-a1`, 28 blocks) started the same evening; Colab did not ask for the keys again.
+- **Preview (slice 3) changed shape:** a piece's tiles are cut on their own (`"ext": "<piece>"` on a tiles job,
+  kind `ext-<piece>-a<view>-<n>`) and the viewer lays them over the map's tiles. The manifest lists them under
+  `ext_preview` (shown only to a link with `?ext`) until the job says `"live": true`, then under `ext`. The live
+  map's tiles and `data/grid.json` are not touched, so nothing is cut twice and R11 costs only the new tiles.
+  After a tiles job the site must be deployed again: it ships a copy of the manifest.
+  Known limits of the layered preview (independent review, 2026-12-21): a faint 2 px seam can show along the
+  old/new edge when zoomed far out (zoom -4 and beyond); names, buses, cars, lights and clicks stop at the old
+  edge until slice 4; land one view's tiles job per commit (jobs in one commit run side by side and both rewrite
+  the manifest); a full re-cut at go-live must also drop the piece from `ext`.
+- **Waiting on Morgan:** a look at the preview link once it is up.
 - **Not started:** slices 3 to 5.
 - **Stubbed:** nothing.
 

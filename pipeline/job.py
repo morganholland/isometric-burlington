@@ -323,10 +323,21 @@ def run_tiles(job, out, log):
         return run_tiles_x2(job, out, log)
     a, kind, run = job["angle"], job["kind"], job.get("run", "map")
     pre = job.get("prefix", "")              # e.g. "preview/": a separate site root for trying things out
-    grid = json.load(open(geo.DATA / "grid.json"))["angles"][a]
+    piece = job.get("ext")                   # a piece of new ground (pipeline/ext.py): its own layer beside the map
+    if piece:
+        import ext
+        man0 = json.loads(r2.get_bytes("manifest.json"))
+        taken = set(man0["angles"]) | {e["kind"] for k in ("x2", "x2_preview") for e in man0.get(k, {}).values()} \
+            | {e["kind"] for k in ("ext", "ext_preview") for es in man0.get(k, {}).values() for e in es if e["area"] != piece}
+        if pre or kind in taken:
+            raise RuntimeError("new ground is cut under its own kind at the bucket root; it is a preview until the job says live")
+        blocks = ext.blocks(piece, a)
+    else:
+        blocks = json.load(open(geo.DATA / "grid.json"))["angles"][a]["blocks"]
     adir = out / "tiles" / kind / f"a{a}"
+    shutil.rmtree(out / "tiles", ignore_errors=True)
     t0, missing = set(), []
-    for bx, by in grid["blocks"]:
+    for bx, by in blocks:
         try:
             d = Image.open(io.BytesIO(r2.get_bytes(f"drawn/{run}/a{a}/{bx}_{by}.png")))
             r = Image.open(io.BytesIO(r2.get_bytes(f"renders/a{a}/{bx}_{by}.png")))
@@ -345,6 +356,20 @@ def run_tiles(job, out, log):
         tiles.set_cors()
     except Exception as e:  # noqa: BLE001  (the R2 token may not manage the bucket; the site ships the manifest)
         log.write(f"CORS not set: {e}\n")
+    if piece:
+        # The viewer lays these tiles over the map's own: "ext" for everyone, "ext_preview" only for a link
+        # that asks (?ext). Tiles are cached for a year, so a redraw of a piece takes a new kind.
+        B = geo.BLOCK
+        entry = {"kind": kind, "area": piece, "bounds": [min(b[0] for b in blocks), min(b[1] for b in blocks),
+                                                         max(b[0] for b in blocks) + B, max(b[1] for b in blocks) + B]}
+        man = json.loads(r2.get_bytes("manifest.json"))
+        key = "ext" if job.get("live") else "ext_preview"
+        for k in ("ext", "ext_preview") if job.get("live") else ("ext_preview",):
+            if str(a) in man.get(k, {}):
+                man[k][str(a)] = [e for e in man[k][str(a)] if e["area"] != piece]
+        man.setdefault(key, {}).setdefault(str(a), []).append(entry)
+        r2.put_bytes("manifest.json", json.dumps(man).encode(), "application/json", cache="no-cache")
+        return {"angle": a, "kind": kind, "ext": piece, "files": n, "native_tiles": len(t0), "missing": len(missing), "manifest": man}
     try:
         man = json.loads(r2.get_bytes(f"{pre}manifest.json"))
     except Exception:  # noqa: BLE001

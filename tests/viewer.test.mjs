@@ -1096,3 +1096,42 @@ test('R10 double detail still being checked shows only to a link that asks for i
     await ctx.close();
   }
 });
+
+// ---------- new ground beside the map (Shelburne and beyond) ----------
+// grid-lite view 0 ends at x = 40960; the piece below reaches further east and south than the live map
+const EXT = { 0: [{ kind: 'ext-shelburne-a0', area: 'shelburne', bounds: [28672, -4096, 57344, 16384] }] };
+const extTiles = asked => asked.filter(p => p.startsWith('/ext-'));
+
+test('R10 new ground still being checked shows only to a link that asks for it, and the live map is as before', async () => {
+  for (const [search, want] of [['', false], ['?ext', true]]) {
+    const { ctx, page, errors, asked } = await openWithTiles({ ...BASE_MAN, ext_preview: EXT }, search);
+    await page.evaluate(() => window.__iso.map.setView([-8000, 50000], 0, { animate: false }));   // over the new ground, outside the live map
+    await page.waitForTimeout(700);
+    const got = extTiles(asked);
+    if (want) {
+      assert.ok(got.length >= 4, `new ground's tiles asked for: ${got.length}`);
+      assert.ok(got.every(p => p.startsWith('/ext-shelburne-a0/a0/')), got[0]);
+      // the map lets you go there: its edge is the new ground's edge
+      const b = await page.evaluate(() => { const b = window.__iso.map.options.maxBounds; return [b.getEast(), -b.getSouth()]; });
+      assert.ok(b[0] >= 57344, `east edge ${b[0]}`);
+      assert.match(page.url(), /\?ext/, 'the address keeps asking for the preview');
+    } else {
+      assert.deepEqual(got, [], 'no new-ground tiles without the link');
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
+test('R14 new ground that is live shows to everyone, in its own view only', async () => {
+  const { ctx, page, errors, asked } = await openWithTiles({ ...BASE_MAN, ext: EXT });
+  await page.evaluate(() => window.__iso.map.setView([-8000, 50000], 0, { animate: false }));
+  await page.waitForTimeout(700);
+  assert.ok(extTiles(asked).length >= 4);
+  asked.length = 0;
+  await page.click('#rot-right');                          // the next view has no new ground yet
+  await page.waitForTimeout(700);
+  assert.deepEqual(extTiles(asked), []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

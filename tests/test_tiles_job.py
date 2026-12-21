@@ -99,3 +99,72 @@ def test_r9_a_half_drawn_area_is_not_published(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match="1 double-detail blocks missing"):
         job.run_tiles({"angle": 0, "kind": "map-v1", "area": "t", "run": "r"}, tmp_path, open(tmp_path / "log", "w"))
     assert not puts and store["manifest.json"] == b'{"angles": []}'
+
+
+def setup_ext(monkeypatch, tmp_path, blocks, drawn_missing=()):
+    """A piece of new ground ("newtown") whose blocks sit beside the live map's, drawn into the live run."""
+    job, store, puts = setup(monkeypatch, tmp_path, [(0, 0)])
+    import ext
+    for bx, by in blocks:
+        store[f"renders/a1/{bx}_{by}.png"] = png(Image.new("RGBA", (4096, 4096), (10, 20, 30, 255)))
+        if (bx, by) not in drawn_missing:
+            store[f"drawn/map2/a1/{bx}_{by}.png"] = png(Image.new("RGB", (4096, 4096), (200, 100, 50)))
+    monkeypatch.setattr(ext, "blocks", lambda name, angle=0: [list(b) for b in blocks] if name == "newtown" else [])
+    store["manifest.json"] = json.dumps({"minZoom": -2, "maxZoom": 0, "angles": ["map-v1"] * 4}).encode()
+    return job, store, puts
+
+
+def test_r9_new_ground_is_cut_as_its_own_preview_layer_and_the_live_map_is_untouched(monkeypatch, tmp_path):
+    job, store, puts = setup_ext(monkeypatch, tmp_path, [(4096, 0), (8192, 0)])
+    r = job.run_tiles({"angle": 1, "kind": "ext-newtown-1", "ext": "newtown", "run": "map2", "min_zoom": -2},
+                      tmp_path, open(tmp_path / "log", "w"))
+    assert r["native_tiles"] == 2 * 8 * 8
+    assert all(k.startswith("ext-newtown-1/a1/") for k in puts), "nothing written under the live map's tiles"
+    assert "ext-newtown-1/a1/0/8/0.webp" in puts and "ext-newtown-1/a1/0/0/0.webp" not in puts   # only the new blocks
+    assert "ext-newtown-1/a1/-2/2/0.webp" in puts                # and its own smaller zoom levels
+    man = json.loads(store["manifest.json"])
+    assert man["angles"] == ["map-v1"] * 4                       # the live views are as they were
+    assert "ext" not in man
+    assert man["ext_preview"]["1"] == [{"kind": "ext-newtown-1", "bounds": [4096, 0, 12288, 4096], "area": "newtown"}]
+
+
+def test_r9_a_second_piece_joins_the_first_and_a_redraw_replaces_its_own_entry(monkeypatch, tmp_path):
+    job, store, puts = setup_ext(monkeypatch, tmp_path, [(4096, 0)])
+    log = open(tmp_path / "log", "w")
+    store["manifest.json"] = json.dumps({"minZoom": -2, "maxZoom": 0, "angles": ["map-v1"] * 4, "ext_preview": {
+        "1": [{"kind": "ext-other-1", "bounds": [0, 4096, 4096, 8192], "area": "other"},
+              {"kind": "ext-newtown-0", "bounds": [0, 0, 1, 1], "area": "newtown"}]}}).encode()
+    job.run_tiles({"angle": 1, "kind": "ext-newtown-1", "ext": "newtown", "run": "map2", "min_zoom": -2}, tmp_path, log)
+    got = json.loads(store["manifest.json"])["ext_preview"]["1"]
+    assert [e["kind"] for e in got] == ["ext-other-1", "ext-newtown-1"]
+
+
+def test_r14_going_live_moves_the_piece_from_preview_to_everyone(monkeypatch, tmp_path):
+    job, store, puts = setup_ext(monkeypatch, tmp_path, [(4096, 0)])
+    log = open(tmp_path / "log", "w")
+    job.run_tiles({"angle": 1, "kind": "ext-newtown-1", "ext": "newtown", "run": "map2", "min_zoom": -2}, tmp_path, log)
+    job.run_tiles({"angle": 1, "kind": "ext-newtown-1", "ext": "newtown", "run": "map2", "min_zoom": -2, "live": True}, tmp_path, log)
+    man = json.loads(store["manifest.json"])
+    assert [e["kind"] for e in man["ext"]["1"]] == ["ext-newtown-1"]
+    assert man["ext_preview"].get("1", []) == []
+
+
+def test_r9_new_ground_with_an_undrawn_block_is_refused(monkeypatch, tmp_path):
+    job, store, puts = setup_ext(monkeypatch, tmp_path, [(4096, 0), (8192, 0)], drawn_missing=[(8192, 0)])
+    before = store["manifest.json"]
+    with pytest.raises(RuntimeError, match="1 drawn blocks missing"):
+        job.run_tiles({"angle": 1, "kind": "ext-newtown-1", "ext": "newtown", "run": "map2", "min_zoom": -2},
+                      tmp_path, open(tmp_path / "log", "w"))
+    assert store["manifest.json"] == before
+
+
+def test_r9_new_ground_never_writes_over_tiles_that_belong_to_something_else(monkeypatch, tmp_path):
+    job, store, puts = setup_ext(monkeypatch, tmp_path, [(4096, 0)])
+    store["manifest.json"] = json.dumps({"minZoom": -2, "maxZoom": 0, "angles": ["map-v1"] * 4,
+                                         "x2": {"0": {"kind": "x2-downtown-1", "zoom": 1, "bounds": [0, 0, 1, 1], "area": "downtown"}},
+                                         "ext": {"1": [{"kind": "ext-other-1", "bounds": [0, 0, 1, 1], "area": "other"}]}}).encode()
+    for kind in ("map-v1", "x2-downtown-1", "ext-other-1"):
+        with pytest.raises(RuntimeError, match="its own kind"):
+            job.run_tiles({"angle": 1, "kind": kind, "ext": "newtown", "run": "map2", "min_zoom": -2},
+                          tmp_path, open(tmp_path / "log", "w"))
+    assert puts == {}
