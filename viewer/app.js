@@ -53,9 +53,30 @@ function pinTint() {
 }
 map.on('move zoomend viewreset resize', pinTint);
 
+// New ground drawn beside the map (Shelburne and beyond) is its own set of tiles laid over the map's: the
+// manifest lists the published pieces of each view under ext, and ones still being checked under ext_preview,
+// which show only to a link with ?ext.
+function extFor(a) {
+  const m = state.manifest || {};
+  const preview = new URLSearchParams(location.search).has('ext');
+  const live = (m.ext && m.ext[a]) || [], checking = (preview && m.ext_preview && m.ext_preview[a]) || [];
+  return [...live.filter(e => !checking.some(c => c.area === e.area)), ...checking];   // a link that asks sees the newer one
+}
 function angleBounds(a) {
   const g = grid.angles[a];
-  return L.latLngBounds(toLL(g.x0, g.y1), toLL(g.x1, g.y0));
+  let [x0, y0, x1, y1] = [g.x0, g.y0, g.x1, g.y1];
+  for (const { bounds: b } of extFor(a)) [x0, y0, x1, y1] = [Math.min(x0, b[0]), Math.min(y0, b[1]), Math.max(x1, b[2]), Math.max(y1, b[3])];
+  return L.latLngBounds(toLL(x0, y1), toLL(x1, y0));
+}
+function extLayerFor(a, e) {
+  const Layer = L.TileLayer.extend({
+    getTileUrl(c) { return `${TILE_BASE}/${e.kind}/a${a}/${c.z}/${c.x}/${c.y}.webp`; },
+  });
+  const m = state.manifest, [x0, y0, x1, y1] = e.bounds;
+  return new Layer('', {
+    tileSize: 512, minZoom: -7, maxZoom: 3, minNativeZoom: m.minZoom, maxNativeZoom: m.maxZoom,
+    bounds: L.latLngBounds(toLL(x0, y1), toLL(x1, y0)), noWrap: true, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', keepBuffer: 3, updateWhenZooming: false, className: 'iso-tiles iso-ext',
+  });
 }
 
 function tileLayerFor(a, kind) {
@@ -92,12 +113,15 @@ function showAngle(a, centerPx, zoom) {
   state.angle = a;
   if (state.layer) { map.removeLayer(state.layer); state.layer = null; }
   if (state.detail) { map.removeLayer(state.detail); state.detail = null; }
+  for (const l of state.ext || []) map.removeLayer(l);
+  state.ext = [];
   if (state.outline) { map.removeLayer(state.outline); state.outline = null; }
   const ready = state.manifest && state.manifest.angles && state.manifest.angles[a];
   if (ready) {
     state.layer = tileLayerFor(a, state.manifest.angles[a]).addTo(map);
     const d = detailFor(a);
     if (d) state.detail = detailLayerFor(a, d).addTo(map);
+    state.ext = extFor(a).map(e => extLayerFor(a, e).addTo(map));
   } else {
     state.outline = L.polygon(grid.angles[a].region.map(([x, y]) => toLL(x, y)), {
       color: '#e7c48b', weight: 1.5, fillColor: '#e7c48b', fillOpacity: 0.08, interactive: false,
