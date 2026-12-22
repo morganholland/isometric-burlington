@@ -131,3 +131,11 @@
 - **Pick the angle that looks down the street.** In angle 0 (looking east), buildings along the west side of
   Church Street partially hide the brick pedestrian mall and a nearby construction lot sneaks into frame; angle 3
   (looking north) looks straight up Church Street Marketplace toward the Unitarian Church.
+
+## "The tiles did not load" reports
+- **Check the compass in the screenshot before hunting a loading fault.** New ground is drawn one view at a time,
+  so turning from it to a view it has not reached shows an empty map, or the stepped edge of the old map, which
+  looks exactly like tiles that failed. The compass arrow names the view (north left, down, right, up = 0 to 3);
+  compare it with the manifest's `ext` and `ext_preview` keys. `rotate()` now says so with a note.
+- A random run of turns, zooms and drags against the real tiles, asking each Leaflet layer whether every tile it
+  wants in view is `loaded`, left none stuck. Tiles outside the drawn outline answer 404 by design.
