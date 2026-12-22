@@ -151,9 +151,17 @@ function rotate(dir) {
   const a = (state.angle + dir + 4) % 4;
   track('map_rotated', { angle: a, direction: dir < 0 ? 'left' : 'right' });
   const [nx, ny] = enuToPx(a, e, n, GROUND_U);
+  const was = drawnAt(state.angle, x, y);
   document.body.classList.add('turning');
   setTimeout(() => document.body.classList.remove('turning'), 260);
   showAngle(a, [nx, ny]);
+  // new ground is drawn one side at a time: turning to a side it has not reached yet shows an empty map,
+  // which looks like tiles that failed to load unless the map says what it is
+  if (was && !drawnAt(a, nx, ny)) toast('This part is not drawn from this side yet');
+}
+// is there drawing under this spot in this view: the map's own, or new ground beside it
+function drawnAt(a, x, y) {
+  return inRegion(a, x, y) || extFor(a).some(({ bounds: b }) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]);
 }
 
 // ---------- hash (shareable view) ----------

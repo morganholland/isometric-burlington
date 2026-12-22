@@ -1135,3 +1135,18 @@ test('R14 new ground that is live shows to everyone, in its own view only', asyn
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('turning to a side where this ground is not drawn yet says so, instead of an empty map with no word', async () => {
+  const { ctx, page, errors } = await openWithTiles({ ...BASE_MAN, ext: EXT });
+  const toast = () => page.evaluate(() => { const t = document.querySelector('#toast'); return t.hidden ? '' : t.textContent; });
+  await page.click('#rot-right');                          // over downtown every side is drawn: nothing to say
+  await page.waitForTimeout(300);
+  assert.equal(await toast(), '');
+  await page.click('#rot-left');
+  await page.evaluate(() => window.__iso.map.setView([-8000, 50000], 0, { animate: false }));   // over the new ground
+  await page.click('#rot-right');                          // the next view has no new ground yet
+  await page.waitForFunction(() => !document.querySelector('#toast').hidden);
+  assert.match(await toast(), /not drawn from this side yet/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
