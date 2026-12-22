@@ -44,7 +44,10 @@
   old/new edge when zoomed far out (zoom -4 and beyond); names, buses, cars, lights and clicks stop at the old
   edge until slice 4; land one view's tiles job per commit (jobs in one commit run side by side and both rewrite
   the manifest); a full re-cut at go-live must also drop the piece from `ext`.
-- **Waiting on Morgan:** a look at the preview link once it is up.
+- **Preview is up since 2026-12-21:** https://isoburlington.com/?ext#a=0&x=44000&y=5000&z=-2&t=day (checked in a
+  real browser on the live site; without `?ext` nothing changed). View 1 finished 2026-12-22 (28 blocks, 8.53 hours)
+  and its tiles job is `tiles-ext-shelburne-a1`. Views 2 and 3 are not drawn yet.
+- **Waiting on Morgan:** his look at the preview; Chrome awake for the next Colab run.
 - **Not started:** slices 3 to 5.
 - **Stubbed:** nothing.
 
