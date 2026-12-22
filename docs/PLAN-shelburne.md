@@ -48,7 +48,7 @@
   real browser on the live site; without `?ext` nothing changed). View 1 finished 2026-12-22 (28 blocks, 8.53 hours)
   and its tiles job `tiles-ext-shelburne-a1` ran the same day (1792 native tiles, none missing), so the preview link
   shows view 1 too after one turn of the map. View 2 finished 2026-12-22
-  (30 blocks, 9.26 hours); tiles job `tiles-ext-shelburne-a2`. View 3 started drawing the same evening.
+  (30 blocks, 9.26 hours); tiles job `tiles-ext-shelburne-a2` ran (1920 native tiles, none missing). View 3 started drawing the same evening.
 - **Waiting on Morgan:** his look at the preview; Chrome awake for the next Colab run.
 - **Not started:** slices 3 to 5.
 - **Stubbed:** nothing.
