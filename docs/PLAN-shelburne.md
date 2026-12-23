@@ -50,7 +50,9 @@
   shows view 1 too after one turn of the map. View 2 finished 2026-12-22
   (30 blocks, 9.26 hours); tiles job `tiles-ext-shelburne-a2` ran (1920 native tiles, none missing). View 3 finished 2026-12-23 (28 blocks,
   8.57 hours); tiles job `tiles-ext-shelburne-a3`. All four Shelburne views are drawn (116 blocks, 35.6 hours).
-  Shelburne Point view 0 started drawing 2026-12-23.
+  The view 3 tiles job ran (1792 native tiles, none missing).
+  Shelburne Point view 0 drawn 2026-12-23 (3 blocks, 0.42 hours, mostly lake); tiles job
+  `tiles-ext-shelburne-point-a0`. Its view 2 (4 blocks) started drawing the same morning.
 - **Waiting on Morgan:** his look at the preview; Chrome awake for the next Colab run.
 - **Not started:** slices 3 to 5.
 - **Stubbed:** nothing.
