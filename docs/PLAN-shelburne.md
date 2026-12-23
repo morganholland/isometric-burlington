@@ -52,7 +52,9 @@
   8.57 hours); tiles job `tiles-ext-shelburne-a3`. All four Shelburne views are drawn (116 blocks, 35.6 hours).
   The view 3 tiles job ran (1792 native tiles, none missing).
   Shelburne Point view 0 drawn 2026-12-23 (3 blocks, 0.42 hours, mostly lake); tiles job
-  `tiles-ext-shelburne-point-a0`. Its view 2 (4 blocks) started drawing the same morning.
+  `tiles-ext-shelburne-point-a0`. Its view 2 (4 blocks, 0.66 hours) is drawn too; tiles job
+  `tiles-ext-shelburne-point-a2`. Shelburne Point has only views 0 and 2. Essex core view 0 (32 blocks)
+  started drawing 2026-12-23 about 5:20 AM Eastern.
 - **Waiting on Morgan:** his look at the preview; Chrome awake for the next Colab run.
 - **Not started:** slices 3 to 5.
 - **Stubbed:** nothing.
