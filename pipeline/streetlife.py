@@ -65,6 +65,11 @@ def pack(flat):
 def region():
     g = json.loads((ROOT / "data" / "region_enu.geojson").read_text())["geometry"]["coordinates"]
     polys = [[(x, y) for x, y in poly[0]] for poly in g]
+    # new ground beside the map gets streets and lights too; the viewer shows them only where that piece is shown
+    import ext
+    for name in ext.WITH_OVERLAYS:
+        reg = ext.region_m(name)
+        polys += [list(p.exterior.coords)[:-1] for p in ([reg] if reg.geom_type == "Polygon" else reg.geoms)]
     bbs = [(min(p[0] for p in r), min(p[1] for p in r), max(p[0] for p in r), max(p[1] for p in r)) for r in polys]
 
     def near(e, n, m=MARGIN):
@@ -190,7 +195,7 @@ def build_streets(H, near, bld):
         for k in range(1, len(ids)):
             if k < len(ids) - 1 and use[ids[k]] < 2 and ids[k] not in signal_ids:
                 continue
-            part_ids, part = ids[start:k + 1], geom[start:k + 1]
+            part_ids, part, first = ids[start:k + 1], geom[start:k + 1], start
             start = k
             mid = [((a["lat"] + b["lat"]) / 2, (a["lon"] + b["lon"]) / 2) for a, b in zip(part, part[1:])]
             if not any(near(*LB.enu(la, lo, 0)[:2]) for la, lo in mid + [(p["lat"], p["lon"]) for p in part]):
@@ -204,7 +209,8 @@ def build_streets(H, near, bld):
                 a, b, line = b, a, line[::-1]
             inner = [v for p in line[1:-1] for v in q(*p)]
             edges.append([a, b, cls, 1 if oneway else 0, inner, hidden_metres(bld, line)])
-            lines.append((cls, line, w["id"], len(edges)))
+            lines.append((cls, line, w["id"], first))   # first: where this piece starts in its way, so a lamp's place
+                                                        # depends only on its own street, not on how many others there are
     signals = sorted(node_ix[i] for i in signal_ids if i in node_ix)
     km = sum(LB.length(l) for _, l, _, _ in lines) / 1000
     print(f"{len(edges)} street pieces, {len(nodes) // 3} junctions, {len(signals)} traffic lights, {km:.0f} km")
@@ -273,7 +279,11 @@ def build_windows(bld, near):
     return out
 
 
-def build_field(H, bld):
+BTV = (44.4719, -73.1533)                              # the airport; only its runways and taxiways are lit
+FIELD_M = 5000
+
+
+def build_field(H, bld, near):
     air = LB.overpass("airfield", 'way["aeroway"~"^(runway|taxiway)$"](BBOX);')
     marks = LB.overpass("marks", 'node["man_made"="lighthouse"](BBOX);node["seamark:type"~"^(light_minor|light_major|beacon_lateral|beacon_special_purpose)$"](BBOX);'
                                  'node["man_made"="beacon"](BBOX);node["aeroway"="beacon"](BBOX);', out="out;")
@@ -282,6 +292,9 @@ def build_field(H, bld):
         if "geometry" not in w:
             continue
         runway = w["tags"]["aeroway"] == "runway"
+        c = w["geometry"][len(w["geometry"]) // 2]
+        if math.hypot((c["lat"] - BTV[0]) * 110950, (c["lon"] - BTV[1]) * 111320 * math.cos(math.radians(BTV[0]))) > FIELD_M:
+            continue                                   # a grass strip elsewhere has no edge lights
         try: width = float(w["tags"].get("width", ""))
         except ValueError: width = 45 if runway else 18
         line = [[g["lat"], g["lon"], H(g["lat"], g["lon"])] for g in w["geometry"]]
@@ -292,6 +305,8 @@ def build_field(H, bld):
     beacons = []
     for n in marks["elements"]:
         t = n.get("tags", {})
+        if "beacon:type" in t or not near(*LB.enu(n["lat"], n["lon"], 0)[:2], 4000):
+            continue                                   # a radio beacon (VOR, DME) is not a light; lake marks count out to 4 km off the drawn ground
         if t.get("aeroway") == "beacon":
             kind = 3
         else:
@@ -322,7 +337,7 @@ def main():
     bld = Buildings({w["id"]: w for w in raw if w["type"] == "way"}.values(), H)
 
     streets, lines = build_streets(H, near, bld)
-    field, beacons = build_field(H, bld)
+    field, beacons = build_field(H, bld, near)
     lights = {"origin": list(ORIGIN), "lamps": pack(build_lamps(lines, bld, near)), "windows": pack(build_windows(bld, near)),
               "field": pack(field), "beacons": pack(beacons)}
     for name, d in (("streets.json", streets), ("lights.json", lights)):

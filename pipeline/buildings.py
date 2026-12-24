@@ -31,7 +31,7 @@ from labels import building_height, elev, GEOID_M  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 URL = "https://services6.arcgis.com/Do88DoK2xjTUCXd1/arcgis/rest/services/OSM_NA_Buildings/FeatureServer/0/query"
-BBOX = (44.39, -73.33, 44.55, -73.10)          # lat0, lon0, lat1, lon1 (the viewer's search box)
+BBOX = (44.36, -73.33, 44.55, -73.10)          # lat0, lon0, lat1, lon1 (the viewer's search box, south to Shelburne village)
 PAGE = 2000
 MIN_AREA = 20                                  # m², drop sheds too small to tap
 

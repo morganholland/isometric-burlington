@@ -55,9 +55,23 @@
   `tiles-ext-shelburne-point-a0`. Its view 2 (4 blocks, 0.66 hours) is drawn too; tiles job
   `tiles-ext-shelburne-point-a2`. Shelburne Point has only views 0 and 2. Essex core view 0 (32 blocks)
   started drawing 2026-12-23 about 5:20 AM Eastern.
-- **Waiting on Morgan:** his look at the preview; Chrome awake for the next Colab run.
-- **Not started:** slices 3 to 5.
-- **Stubbed:** nothing.
+- **The 10 hour limit is per view, across sessions** (found 2026-12-23): `essex-core` view 0 stopped at 25 of 32
+  blocks, and pressing Run all again draws nothing more. Finishing it means raising `MAX_HOURS` in the notebook,
+  which is Morgan's call (card posted 2026-12-23). Every Essex and Charlotte view is bigger than 10 hours.
+  View 1 (`essex-core-a1`) started 2026-12-23 6:53 PM Eastern inside its own 10 hours.
+- **Slice 4 built for Shelburne and Shelburne Point (2026-12-23), on the preview only:** street names, cars, night
+  lights, building taps and six places (`data/places.json`). `labels.py` and `buildings.py` reach south to 44.36;
+  `streetlife.py` keeps streets and lights on the map's ground plus the pieces in `ext.WITH_OVERLAYS`. The viewer
+  shows all of these only on ground the visitor is shown (`onMap` in `viewer/app.js`, outlines in
+  `viewer/ext-lite.json`, written by `pipeline/ext.py`), so without `?ext` the map and its places list are as before.
+  When Essex or Charlotte reach the preview: add the piece to `WITH_OVERLAYS`, widen `BBOX` in `labels.py` and
+  `buildings.py`, rerun the three scripts.
+- **Waiting on Morgan:** his look at the preview; the 10 hour card; Chrome awake for the Colab runs.
+- **Not started:** slice 5 (go live). Site wording that names Shelburne waits for go-live.
+- **Stubbed:** buses. `viewer/transit.json` was not rebuilt, so buses on Shelburne Road still vanish at 44.39,
+  about 1 km north of the village. Rebuilding needs the GMT timetable download (`pipeline/transit.py`). The About
+  page's street and lamp counts now count only what stands on the public map's own ground (920 streets, 7,741
+  lamps; before they counted the whole data box, and the lamp count was four times too high). Update them at go-live.
 
 ## More pieces (asked 2026-12-18, late)
 Morgan said yes to the four questions (area, default view first, preview first, six places) and then: "Let's go

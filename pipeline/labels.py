@@ -25,11 +25,12 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-BBOX = (44.40, -73.31, 44.54, -73.13)           # south, west, north, east
+BBOX = (44.36, -73.31, 44.54, -73.13)           # south, west, north, east (south edge: Shelburne village, the Museum and the vineyard)
 GEOID_M = -29.3                                 # orthometric -> ellipsoid height here (same as transit.py)
 DEM_Z = 14
 CACHE = ROOT / "runs" / "labels-cache"
-OVERPASS = ["https://maps.mail.ru/osm/tools/overpass/api/interpreter", "https://overpass-api.de/api/interpreter"]
+OVERPASS = ["https://overpass.openstreetmap.fr/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+            "https://overpass-api.de/api/interpreter"]
 RANK = {"motorway": 0, "trunk": 0, "primary": 0, "secondary": 1, "tertiary": 2,
         "residential": 3, "unclassified": 3, "living_street": 3, "pedestrian": 2}
 

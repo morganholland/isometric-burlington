@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { readViewHash, readMoment } from '../viewer/share.js';
-import { latLonToPx } from '../viewer/geo.js';
+import { latLonToPx, llaToEnu } from '../viewer/geo.js';
 
 const read = p => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const json = p => JSON.parse(read(p));
@@ -55,13 +55,23 @@ test('the numbers row matches the data the map is built from', () => {
   const grid = json('data/grid.json');
   assert.equal(shown('blocks'), grid.angles.reduce((n, a) => n + a.blocks.length, 0));
   assert.equal(shown('cm'), Math.round(grid.pixel_m * 100));
-  const labels = json('viewer/labels.json');
-  assert.equal(shown('streets'), new Set(labels.streets.map(s => s[0])).size);
-  assert.equal(shown('lamps'), json('viewer/lights.json').lamps.length);
-  assert.equal(shown('routes'), Object.keys(json('viewer/transit.json').routes).length);
   const region = json('data/region_enu.geojson').geometry;
   const ring = r => Math.abs(r.slice(0, -1).reduce((s, p, i) => s + p[0] * r[i + 1][1] - r[i + 1][0] * p[1], 0)) / 2;
   const polys = region.type === 'MultiPolygon' ? region.coordinates : [region.coordinates];
+  // the data files also hold new ground that is not on the public map yet (Shelburne and beyond): the page
+  // counts only what stands on the map's own ground
+  const inRing = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > y) !== (r[j][1] > y) && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
+  const onMap = (lat, lon) => { const [e, n] = llaToEnu(lat, lon, 0); return polys.some(p => inRing(p[0], e, n)); };
+  const labels = json('viewer/labels.json');
+  assert.equal(shown('streets'), new Set(labels.streets.filter(s => s[2].some(p => onMap(p[0], p[1]))).map(s => s[0])).size);
+  const lights = json('viewer/lights.json');
+  let lamps = 0, x = 0, y = 0;
+  for (let i = 0; i < lights.lamps.length; i += 4) {     // four numbers a lamp: x, y, height (each a step from the lamp before), which views see it
+    x += lights.lamps[i]; y += lights.lamps[i + 1];
+    if (onMap(lights.origin[0] + y / 1e5, lights.origin[1] + x / 1e5)) lamps++;
+  }
+  assert.equal(shown('lamps'), lamps);
+  assert.equal(shown('routes'), Object.keys(json('viewer/transit.json').routes).length);
   const km2 = polys.reduce((s, p) => s + ring(p[0]) - p.slice(1).reduce((h, r) => h + ring(r), 0), 0) / 1e6;
   assert.equal(shown('km2'), Math.round(km2));
 });
