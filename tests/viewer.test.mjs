@@ -1171,6 +1171,21 @@ test('R12 R13 names, lights, cars, pins and building taps reach new ground only 
     for (const name of ['The Farm Barn, Shelburne Farms', 'The Inn at Shelburne Farms', 'The Coach Barn', 'Shelburne Museum and the Ticonderoga', 'Shelburne Parade Ground', 'Shelburne Vineyard'])
       assert.equal(offered.includes(name), want, `${name} ${want ? 'is' : 'is not'} offered`);
     if (!want) assert.equal(offered.length, 20, 'the public list is the twenty places it had');
+    // over Shelburne village at night: street names, lamps and lit windows are there only when the ground is
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { const I = window.__iso; const [x, y] = I.latLonToPx(0, 44.3795, -73.2285, 25); I.map.setView([-y, x], 0, { animate: false }); });
+    await page.click('#layers-btn');
+    await page.check('input[name=time][value=night]');
+    await page.waitForFunction(() => window.__iso.lights.data, null, { timeout: 8000 });
+    await page.waitForTimeout(1500);
+    const seen = await page.evaluate(() => ({ ...window.__iso.lights.count, names: window.__iso.labels.shown }));
+    if (want) {
+      assert.ok(seen.lamps > 5 && seen.windows > 20, `the village is lit: ${JSON.stringify(seen)}`);
+      assert.ok(seen.names.includes('Falls Road') || seen.names.includes('Shelburne Road'), seen.names.join(', '));
+    } else {
+      assert.deepEqual([seen.lamps, seen.windows, seen.names], [0, 0, []], 'nothing is drawn over ground that is not shown');
+    }
+    assert.equal(seen.field + seen.beacons, 0, 'no airfield or harbour lights out here');
     assert.deepEqual(errors, []);
     await ctx.close();
   }
@@ -1185,4 +1200,14 @@ test('R12 a point in a piece\'s box but off its ground (open lake, or land that 
   assert.equal(far.on, false);
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test('R12 only the airport is lit as an airfield, and a radio beacon is not a light', () => {
+  const d = JSON.parse(fs.readFileSync('viewer/lights.json', 'utf8'));
+  const pts = flat => { const out = []; let x = 0, y = 0; for (let i = 0; i < flat.length; i += 4) { x += flat[i]; y += flat[i + 1]; out.push([d.origin[0] + y / 1e5, d.origin[1] + x / 1e5]); } return out; };
+  const km = ([lat, lon], [la, lo]) => Math.hypot((lat - la) * 110.95, (lon - lo) * 111.32 * Math.cos(44.47 * Math.PI / 180));
+  const BTV = [44.4719, -73.1533];
+  assert.ok(pts(d.field).length > 500);
+  assert.ok(pts(d.field).every(p => km(p, BTV) < 3.5), 'every runway and taxiway light is at BTV (not on a grass strip in Shelburne)');
+  assert.ok(pts(d.beacons).every(p => km(p, [44.39711, -73.18263]) > 0.3), 'the VOR south of the airport does not flash');
 });

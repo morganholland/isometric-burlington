@@ -70,8 +70,8 @@
 - **Not started:** slice 5 (go live). Site wording that names Shelburne waits for go-live.
 - **Stubbed:** buses. `viewer/transit.json` was not rebuilt, so buses on Shelburne Road still vanish at 44.39,
   about 1 km north of the village. Rebuilding needs the GMT timetable download (`pipeline/transit.py`). The About
-  page's street and lamp counts now include Shelburne's (the lamp count was also four times too high before:
-  it counted numbers, not lamps).
+  page's street and lamp counts now count only what stands on the public map's own ground (920 streets, 7,741
+  lamps; before they counted the whole data box, and the lamp count was four times too high). Update them at go-live.
 
 ## More pieces (asked 2026-12-18, late)
 Morgan said yes to the four questions (area, default view first, preview first, six places) and then: "Let's go

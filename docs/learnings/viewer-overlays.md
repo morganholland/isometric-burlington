@@ -155,4 +155,9 @@
   the cloud container; `overpass.openstreetmap.fr` worked and is now first in the list.
 - **Check a place's coordinates against OpenStreetMap by name, not from memory**: a one-line Overpass name query
   returned all six Shelburne places, two of them 400 m from where I would have put them.
+- **An independent review caught what the tests did not:** airfield lights and beacons had no ground test at all,
+  so widening the data box lit a grass airstrip and a radio beacon for every visitor. When a data box grows, list
+  every kind of thing the file holds and ask of each one where its edge is.
+- **Anything seeded on a running count reshuffles when data is added.** Lamp positions were seeded on the number
+  of street pieces so far; adding Shelburne moved nearly every lamp in Burlington. Seed on the thing's own id.
 

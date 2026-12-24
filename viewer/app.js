@@ -294,7 +294,8 @@ function placeBoxes() {
 function offerPlaces() {
   document.querySelectorAll('#places-list li').forEach((li, i) => {
     const p = places.list[i];
-    li.hidden = ![0, 1, 2, 3].some(a => onMap(a, ...latLonToPx(a, p.lat, p.lon, p.h)));
+    p.offered = [0, 1, 2, 3].some(a => onMap(a, ...latLonToPx(a, p.lat, p.lon, p.h)));
+    li.hidden = !p.offered;
   });
 }
 function setupPlaces(d) {
@@ -417,7 +418,7 @@ function suggestSpotName() {
   if ($('#mklist').hidden || $('#mk-spot').value.trim()) return;
   const c = map.latLngToContainerPoint(map.getCenter());
   const near = (lat, lon) => { const p = map.latLngToContainerPoint(toLL(...latLonToPx(state.angle, lat, lon, GROUND_U))); return Math.hypot(p.x - c.x, p.y - c.y) < 40; };
-  const hit = (state.marker && near(state.marker.lat, state.marker.lon) && state.marker.label) || places.list.find(p => near(p.lat, p.lon))?.name;
+  const hit = (state.marker && near(state.marker.lat, state.marker.lon) && state.marker.label) || places.list.find(p => p.offered && near(p.lat, p.lon))?.name;
   if (hit) $('#mk-spot').value = hit;
 }
 map.on('moveend', suggestSpotName);
