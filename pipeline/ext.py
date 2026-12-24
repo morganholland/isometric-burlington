@@ -35,6 +35,10 @@ EXTENSIONS = {
         ("Charlotte", (44.250, -73.340, 44.370, -73.200))]),    # the lake side: villages, ferry, Mount Philo
 }
 
+# Pieces whose street names, cars, night lights and building taps are built (labels.py, streetlife.py,
+# buildings.py). Their BBOX must reach these pieces. Add a piece here when its drawing is on the preview.
+WITH_OVERLAYS = ("shelburne", "shelburne-point")
+
 
 def _enu(poly):
     return transform(lambda lon, lat, z=None: geo.lla_to_enu(lat, lon)[:2], poly)
@@ -98,6 +102,10 @@ def build():
         n = [len(g["areas"][name][str(a)]) for a in range(4)]
         print(f"{name}: {n} new blocks per view, {sum(n)} in all, land+lake {region_m(name).area / 1e6:.1f} km2")
     json.dump(g, open(geo.DATA / "grid_ext.json", "w"))
+    # the viewer's copy: only each piece's ground outline per view, which is where names, cars, lights and
+    # places may show once that piece is on the map
+    lite = {name: [g["regions"][name][str(a)] for a in range(4)] for name in EXTENSIONS}
+    json.dump(lite, open(geo.DATA.parent / "viewer" / "ext-lite.json", "w"), separators=(",", ":"))
     return g
 
 

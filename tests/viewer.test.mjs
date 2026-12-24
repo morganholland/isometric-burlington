@@ -1150,3 +1150,39 @@ test('turning to a side where this ground is not drawn yet says so, instead of a
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('R12 R13 names, lights, cars, pins and building taps reach new ground only for a visitor who is shown it', async () => {
+  const FARM = [44.39222, -73.25683], CHURCH = [44.4787, -73.21267];   // the Farm Barn (new ground); Church Street (the map's own)
+  for (const [search, want] of [['', false], ['?ext', true]]) {
+    const { ctx, page, errors } = await openWithTiles({ ...BASE_MAN, ext_preview: EXT }, search);
+    await page.waitForFunction(() => window.__iso.places.list.length >= 26);
+    const on = (a, [lat, lon]) => page.evaluate(([a, lat, lon]) => window.__iso.onMap(a, ...window.__iso.latLonToPx(a, lat, lon, 30)), [a, lat, lon]);
+    assert.equal(await on(0, CHURCH), true, 'the map itself is as before');
+    assert.equal(await on(0, FARM), want, 'new ground counts only when it is shown');
+    assert.equal(await on(1, FARM), false, 'and only from a side it is drawn from');
+    // the same edge is where a pin may stand
+    assert.equal(await page.locator('.place-pin[aria-label^="The Farm Barn"]').count(), want ? 1 : 0);
+    assert.equal(await page.locator('.place-pin[aria-label^="Battery Park"]').count(), 1);
+    // and the ★ list offers only places this visitor can go and see
+    await page.click('#places-btn');
+    await page.waitForSelector('#places-list:not([hidden])');
+    const offered = await page.locator('#places-list li:not([hidden]) button').allTextContents();
+    assert.ok(offered.includes('Battery Park'));
+    for (const name of ['The Farm Barn, Shelburne Farms', 'The Inn at Shelburne Farms', 'The Coach Barn', 'Shelburne Museum and the Ticonderoga', 'Shelburne Parade Ground', 'Shelburne Vineyard'])
+      assert.equal(offered.includes(name), want, `${name} ${want ? 'is' : 'is not'} offered`);
+    if (!want) assert.equal(offered.length, 20, 'the public list is the twenty places it had');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
+test('R12 a point in a piece\'s box but off its ground (open lake, or land that piece does not cover) gets no names or lights', async () => {
+  const { ctx, page, errors } = await openWithTiles({ ...BASE_MAN, ext_preview: EXT }, '?ext');
+  // farmland east of the village: inside the tiles' rectangle, outside Shelburne's drawn ground
+  const far = await page.evaluate(() => { const [x, y] = window.__iso.latLonToPx(0, 44.385, -73.195, 30); return { x, y, on: window.__iso.onMap(0, x, y) }; });
+  const b = EXT[0][0].bounds;
+  assert.ok(far.x >= b[0] && far.x <= b[2] && far.y >= b[1] && far.y <= b[3], `the spot is inside the piece's box (${far.x}, ${far.y})`);
+  assert.equal(far.on, false);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

@@ -86,6 +86,9 @@ def test_r4_the_saved_grid_matches_the_code_and_leaves_the_live_grid_alone():
             assert len(g["regions"][name][str(a)]) >= 4
         assert g["runs"][name] == "map2"       # drawn into the live map's run, so new blocks pin to the old edge
         assert g["after"][name] == NAMES[:i]   # the pieces that must be finished first: they are its neighbours too
+    # the viewer's copy of each piece's ground outline (where names, lights and pins may show) is the same outline
+    lite = json.load(open(ROOT / "viewer" / "ext-lite.json"))
+    assert lite == {name: [g["regions"][name][str(a)] for a in range(4)] for name in NAMES}
 
 
 def test_r5_render_job_renders_only_missing_new_blocks_at_normal_pixel_size(monkeypatch, tmp_path):

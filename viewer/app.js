@@ -1,5 +1,6 @@
 import L from 'leaflet';
 import grid from './grid-lite.json';
+import extGrid from './ext-lite.json';
 import { latLonToPx, llaToEnu, pxToEnu, enuToPx, enuToLla, GRID, GROUND_U } from './geo.js';
 import { nightFactor, fetchWeather, sunTimes } from './sky.js';
 import { WeatherFX } from './fx.js';
@@ -181,7 +182,7 @@ let searchCtl;
 async function search(q) {
   searchCtl?.abort(); searchCtl = new AbortController();
   const url = new URL('https://nominatim.openstreetmap.org/search');
-  url.search = new URLSearchParams({ q, format: 'jsonv2', limit: '6', viewbox: '-73.33,44.55,-73.10,44.39', bounded: '1', addressdetails: '0' });
+  url.search = new URLSearchParams({ q, format: 'jsonv2', limit: '6', viewbox: `-73.33,44.55,-73.10,${[0, 1, 2, 3].some(a => extFor(a).length) ? 44.36 : 44.39}`, bounded: '1', addressdetails: '0' });
   const r = await fetch(url, { signal: searchCtl.signal, headers: { 'Accept-Language': 'en' } });
   return r.ok ? r.json() : [];
 }
@@ -231,7 +232,7 @@ function drawPlaces() {
   places.markers = [];
   if ($('#show-places').checked) places.list.forEach((p, i) => {
     const [x, y] = latLonToPx(state.angle, p.lat, p.lon, p.h);
-    if (!inRegion(state.angle, x, y)) return;
+    if (!onMap(state.angle, x, y)) return;
     const icon = L.divIcon({ className: 'place', iconSize: [0, 0],
       html: `<button type="button" class="place-pin" data-i="${i}" aria-label="${esc(p.name)}: read the note"><span class="place-mark"></span><span class="place-name">${esc(p.name)}</span></button>` });
     const m = L.marker(toLL(x, y), { icon, keyboard: false, zIndexOffset: 500 }).addTo(map);
@@ -288,6 +289,14 @@ function placeBoxes() {
     return { x0: c.x - 11, x1: c.x - 11 + w, y0: c.y - 12, y1: c.y + 12 };
   });
 }
+// a place on ground this visitor is not shown from any side is not offered in the list (asked again once the
+// manifest has said which new ground there is)
+function offerPlaces() {
+  document.querySelectorAll('#places-list li').forEach((li, i) => {
+    const p = places.list[i];
+    li.hidden = ![0, 1, 2, 3].some(a => onMap(a, ...latLonToPx(a, p.lat, p.lon, p.h)));
+  });
+}
 function setupPlaces(d) {
   places.list = d.places.map(([name, note, lat, lon, h]) => ({ name, note, lat, lon, h }));
   const ul = $('#places-list ul');
@@ -297,6 +306,7 @@ function setupPlaces(d) {
     li.appendChild(b); ul.appendChild(li);
   });
   $('#places-btn').hidden = false;
+  offerPlaces();
   drawPlaces();
 }
 $('#place-close').addEventListener('click', closePlace);
@@ -457,17 +467,27 @@ $('#mk-link').addEventListener('click', async () => {
 const fx = new WeatherFX($('#fx'));
 
 // ---------- buses (GMT timetable) ----------
-function inRegion(a, x, y) {
-  const g = grid.angles[a];
-  if (x < g.x0 || x > g.x1 || y < g.y0 || y > g.y1) return false;
-  const poly = g.region; let inside = false;
+function inPoly(poly, x, y) {
+  let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [xi, yi] = poly[i], [xj, yj] = poly[j];
     if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
 }
-const labels = new LabelLayer($('#labels'), map, toLL, () => state.angle, (x, y) => inRegion(state.angle, x, y));
+function inRegion(a, x, y) {           // the map's own drawn ground
+  const g = grid.angles[a];
+  if (x < g.x0 || x > g.x1 || y < g.y0 || y > g.y1) return false;
+  return inPoly(g.region, x, y);
+}
+// drawn ground this visitor sees in this view: the map's own, or a new piece beside it (ext-lite.json has each
+// piece's ground outline). Names, buses, cars, lights, pins and building taps all stop at its edge, so new
+// ground still being checked gets them only on a link with ?ext.
+function onMap(a, x, y) {
+  if (inRegion(a, x, y)) return true;
+  return extFor(a).some(({ area, bounds: b }) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && extGrid[area] && inPoly(extGrid[area][a], x, y));
+}
+const labels = new LabelLayer($('#labels'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
 labels.reserved = placeBoxes;
 // one download feeds the names and the places
 fetch('labels.json').then(r => r.ok ? r.json() : Promise.reject(new Error(`labels ${r.status}`))).then(d => {
@@ -477,14 +497,14 @@ fetch('labels.json').then(r => r.ok ? r.json() : Promise.reject(new Error(`label
   streetPts = (d.streets || []).flatMap(s => s[2]);
   if (d.places) setupPlaces(d);
 }).catch(() => { labels.data = null; });
-const buses = new BusLayer($('#buses'), map, toLL, () => state.angle, (x, y) => inRegion(state.angle, x, y));
+const buses = new BusLayer($('#buses'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
 buses.load('transit.json', 'amtrak.json').catch(() => { buses.data = null; });
 const planes = new PlaneLayer($('#planes'), map, toLL, () => state.angle);
-const cars = new CarLayer($('#cars'), map, toLL, () => state.angle, (x, y) => inRegion(state.angle, x, y));
+const cars = new CarLayer($('#cars'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
 const moments = new MomentLayer($('#moments'), map, toLL, () => state.angle, (x, y) => inRegion(state.angle, x, y));
 const momentsSeen = new Set();
 moments.onShown = k => { if (!momentsSeen.has(k)) { momentsSeen.add(k); track('moment_shown', { moment: k, asked: state.moment === k }); } };
-const lights = new LightLayer($('#lights'), map, toLL, () => state.angle, (x, y) => inRegion(state.angle, x, y));
+const lights = new LightLayer($('#lights'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
 $('#show-cars').checked = cars.on;
 let tipAt = null, tipBus = null;
 function showTip() {
@@ -540,7 +560,7 @@ const busyElsewhere = () => ['#place', '#places-list', '#mklist', '#fix', '#abou
 async function openBuilding(cx, cy) {
   if (map.getZoom() < -1.5 || busyElsewhere()) return;
   const [x, y] = toPx(map.containerPointToLatLng([cx, cy]));
-  if (!inRegion(state.angle, x, y)) return;
+  if (!onMap(state.angle, x, y)) return;
   const seq = ++bldg.seq, angle = state.angle;
   $('#map').classList.add('looking');
   try { await lookUp(seq, angle, x, y); } finally { if (seq === bldg.seq) $('#map').classList.remove('looking'); }
@@ -778,6 +798,7 @@ async function loadManifest() {
   const wantFix = new URLSearchParams(location.hash.slice(1)).has('fix');   // read before anything rewrites the address
   const listCode = readList(location.hash);
   state.manifest = await loadManifest();
+  if (places.list.length) offerPlaces();
   const any = state.manifest && state.manifest.angles && state.manifest.angles.some(Boolean);
   $('#drawing').hidden = !!any;
   const h = readHash();
@@ -807,5 +828,5 @@ async function loadManifest() {
   refreshWeather();
   const st = sunTimes();
   $('#sun').textContent = `Sunset ${st.sunset.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })}`;
-  window.__iso = { map, state, rotate, goTo, toPx, buses, planes, cars, lights, labels, moments, places, openPlace, showAbout, takeSnapshot, snapshot, applySky };
+  window.__iso = { map, state, rotate, goTo, toPx, onMap, latLonToPx, buses, planes, cars, lights, labels, moments, places, openPlace, showAbout, takeSnapshot, snapshot, applySky };
 })();

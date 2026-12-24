@@ -57,7 +57,7 @@ test('the numbers row matches the data the map is built from', () => {
   assert.equal(shown('cm'), Math.round(grid.pixel_m * 100));
   const labels = json('viewer/labels.json');
   assert.equal(shown('streets'), new Set(labels.streets.map(s => s[0])).size);
-  assert.equal(shown('lamps'), json('viewer/lights.json').lamps.length);
+  assert.equal(shown('lamps'), json('viewer/lights.json').lamps.length / 4);   // four numbers a lamp: x, y, height, which views see it
   assert.equal(shown('routes'), Object.keys(json('viewer/transit.json').routes).length);
   const region = json('data/region_enu.geojson').geometry;
   const ring = r => Math.abs(r.slice(0, -1).reduce((s, p, i) => s + p[0] * r[i + 1][1] - r[i + 1][0] * p[1], 0)) / 2;

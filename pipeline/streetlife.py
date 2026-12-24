@@ -65,6 +65,11 @@ def pack(flat):
 def region():
     g = json.loads((ROOT / "data" / "region_enu.geojson").read_text())["geometry"]["coordinates"]
     polys = [[(x, y) for x, y in poly[0]] for poly in g]
+    # new ground beside the map gets streets and lights too; the viewer shows them only where that piece is shown
+    import ext
+    for name in ext.WITH_OVERLAYS:
+        reg = ext.region_m(name)
+        polys += [list(p.exterior.coords)[:-1] for p in ([reg] if reg.geom_type == "Polygon" else reg.geoms)]
     bbs = [(min(p[0] for p in r), min(p[1] for p in r), max(p[0] for p in r), max(p[1] for p in r)) for r in polys]
 
     def near(e, n, m=MARGIN):

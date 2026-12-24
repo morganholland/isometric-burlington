@@ -38,5 +38,17 @@
   {"name": "Red Rocks Park", "lat": 44.44475, "lon": -73.22663,
    "note": "South Burlington's lakeside woods, with trails along reddish rock cliffs above the water."},
   {"name": "Burlington airport", "lat": 44.47290, "lon": -73.15146,
-   "note": "BTV, in South Burlington. Also home to the Vermont Air National Guard's F-35s, which you will hear before you see."}
+   "note": "BTV, in South Burlington. Also home to the Vermont Air National Guard's F-35s, which you will hear before you see."},
+  {"name": "The Farm Barn, Shelburne Farms", "lat": 44.39222, "lon": -73.25683,
+   "note": "The turreted barn at the heart of Shelburne Farms, built for Seward and Lila Vanderbilt Webb in the late 1800s. Today it holds the Children's Farmyard, the cheesemakers and classrooms for the education nonprofit the farm became in 1972."},
+  {"name": "The Inn at Shelburne Farms", "lat": 44.39606, "lon": -73.27743,
+   "note": "Shelburne House, the Webb family's home on a point above the lake, looking across to the Adirondacks. It has been an inn and restaurant since 1987, open in the warm months."},
+  {"name": "The Coach Barn", "lat": 44.39190, "lon": -73.27614,
+   "note": "A brick courtyard barn begun in 1901 for the Webbs' carriages, horses and tack, and the last big building Robert H. Robertson designed for the estate. Now it hosts educators, workshops and weddings."},
+  {"name": "Shelburne Museum and the Ticonderoga", "lat": 44.37540, "lon": -73.23227,
+   "note": "Electra Havemeyer Webb opened the museum in 1947 and filled its grounds with buildings moved from around New England. The 220-foot steamboat Ticonderoga, launched in 1906, was hauled here over two miles of fields on rails in the winter of 1955."},
+  {"name": "Shelburne Parade Ground", "lat": 44.37837, "lon": -73.22771,
+   "note": "The village green, where Shelburne Road meets Church Street. The farmers market sets up here on Saturday mornings from late May into October."},
+  {"name": "Shelburne Vineyard", "lat": 44.36641, "lon": -73.23386,
+   "note": "Ken and Gail Albert began with three leased acres at Shelburne Farms in 1998 and planted cold-hardy Marquette vines here on Route 7 in 2006. The tasting room looks out over the rows."}
 ]

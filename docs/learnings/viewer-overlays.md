@@ -139,3 +139,20 @@
   compare it with the manifest's `ext` and `ext_preview` keys. `rotate()` now says so with a note.
 - A random run of turns, zooms and drags against the real tiles, asking each Leaflet layer whether every tile it
   wants in view is `loaded`, left none stuck. Tiles outside the drawn outline answer 404 by design.
+
+## Overlays on new ground beside the map
+- **One question decides where every overlay may show:** `onMap(a, x, y)` in `viewer/app.js` (the map's own
+  ground, or a piece this visitor is shown in this view). A piece's tile box is a rectangle and much bigger than
+  its ground, so the test uses the piece's ground outline (`viewer/ext-lite.json`), not the box.
+- **The places list is not view-bound**, so it needs its own rule (offered if the place is on shown ground from
+  any side), and it must be asked again after the manifest arrives: `labels.json` can load first.
+- **The data scripts each had their own edge.** `labels.py` has a lat/lon box, `buildings.py` another,
+  `streetlife.py` keeps only what is near the drawn region, and `transit.py` a fourth box. Widening one box did
+  nothing visible until all were found. `ext.WITH_OVERLAYS` now names the pieces the region check adds.
+- **Rerunning the scripts months later barely moved the old ground** (9 of 1,180 street lines changed), so a
+  full rerun is safe; compare old and new files before committing to see it.
+- **Overpass mirrors come and go.** On 2026-12-23 mail.ru answered 504 and overpass-api.de did not connect from
+  the cloud container; `overpass.openstreetmap.fr` worked and is now first in the list.
+- **Check a place's coordinates against OpenStreetMap by name, not from memory**: a one-line Overpass name query
+  returned all six Shelburne places, two of them 400 m from where I would have put them.
+
