@@ -62,7 +62,9 @@
 - **Morgan chose 2026-12-24:** "All Essex and Charlotte sides" may run past 10 hours (notebook `MAX_HOURS = 30`).
   Essex core view 2 is drawn (32 blocks, 12.7 hours), tiles job `tiles-ext-essex-core-a2`. View 0 is drawn too
   (32 blocks, 12.65 hours), tiles job `tiles-ext-essex-core-a0`. View 1 is drawn (36 blocks, 14.47 hours), tiles job
-  `tiles-ext-essex-core-a1`. View 3 (37 blocks) started 2026-12-25 3:12 AM Eastern. Then `charlotte-west`.
+  `tiles-ext-essex-core-a1`. View 3 is drawn (37 blocks, 14.79 hours), tiles job `tiles-ext-essex-core-a3`:
+  all four Essex core views are drawn (137 blocks, 54.6 hours). Next `charlotte-west` views 0 to 3, not started
+  (Morgan's Chrome was unreachable 2026-12-25 6:30 PM Eastern).
   Colab tabs hang after a long run: open the notebook in a new tab and set AREA, ANGLE and MAX_HOURS again.
 - **Slice 4 built for Shelburne and Shelburne Point (2026-12-23), on the preview only:** street names, cars, night
   lights, building taps and six places (`data/places.json`). `labels.py` and `buildings.py` reach south to 44.36;
