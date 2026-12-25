@@ -60,8 +60,9 @@
   which is Morgan's call (card posted 2026-12-23). Every Essex and Charlotte view is bigger than 10 hours.
   View 1 (`essex-core-a1`) started 2026-12-23 6:53 PM Eastern inside its own 10 hours.
 - **Morgan chose 2026-12-24:** "All Essex and Charlotte sides" may run past 10 hours (notebook `MAX_HOURS = 30`).
-  Essex core view 2 is drawn (32 blocks, 12.7 hours), tiles job `tiles-ext-essex-core-a2`. View 0 has 25 of 32 and
-  its last 7 started 2026-12-24 6:56 PM Eastern; view 1 has 24 of 36; view 3 not started. Then `charlotte-west`.
+  Essex core view 2 is drawn (32 blocks, 12.7 hours), tiles job `tiles-ext-essex-core-a2`. View 0 is drawn too
+  (32 blocks, 12.65 hours), tiles job `tiles-ext-essex-core-a0`. View 1 has 24 of 36 and its last 12 started
+  2026-12-24 10:06 PM Eastern; view 3 not started. Then `charlotte-west`.
 - **Slice 4 built for Shelburne and Shelburne Point (2026-12-23), on the preview only:** street names, cars, night
   lights, building taps and six places (`data/places.json`). `labels.py` and `buildings.py` reach south to 44.36;
   `streetlife.py` keeps streets and lights on the map's ground plus the pieces in `ext.WITH_OVERLAYS`. The viewer
