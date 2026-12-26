@@ -61,7 +61,8 @@ Planes and weather wake with the tab (PR 5)
     last ten minutes, it asks at once (ten seconds apart at most).
 
 Smaller bus timetable (PR 6)
-12. The served timetable (site/transit.json, packed by build_site.sh) unpacks to exactly viewer/transit.json,
-    which stays as it is for the pipeline. The viewer reads either form.
+12. The served timetable (site/timetable.json, packed by build_site.sh) unpacks to exactly
+    viewer/transit.json, which stays as it is for the pipeline and is still served under its old name for
+    pages left open from before. The viewer reads either form.
 13. A timetable the packed form cannot hold exactly (a sixth decimal, half a second, a new field in a trip)
     fails the build instead of being rounded.

@@ -1121,7 +1121,7 @@ test('first load: the drawing comes first, then the names, then buses and the re
   // every tile asked for before the names had also arrived before them: the names waited for the whole screen
   const before = asked.slice(0, at('/labels.json'));
   assert.ok(at('/labels.json') > 0 && before.filter(p => p.endsWith('.webp')).length === before.filter(p => p === 'tile done').length, `names after the first screen of tiles: ${asked.join(' ')}`);
-  assert.ok(at('/transit.json') > at('/labels.json'), `buses after the names: ${asked.join(' ')}`);
+  assert.ok(at('/timetable.json') > at('/labels.json'), `buses after the names: ${asked.join(' ')}`);
   assert.ok(await page.evaluate(() => window.__iso.labels.data != null), 'the names did arrive');
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -1307,13 +1307,19 @@ test('background work: a hidden page does not ask for the weather, and asks when
 });
 
 test('the bus timetable is served packed, and the buses run from it', async () => {
-  const { ctx, page, errors } = await open({ viewport: { width: 1000, height: 700 } });
-  const served = await page.evaluate(() => fetch('transit.json').then(r => r.json()));
+  const { ctx, page, errors } = await open({ viewport: { width: 1000, height: 700 }, at: '2026-12-22T13:30:00Z' });
+  const served = await page.evaluate(() => fetch('timetable.json').then(r => r.json()));
   assert.equal(served.v, 2, 'the served copy is the packed one');
   await page.waitForFunction(() => window.__iso.buses.data, null, { timeout: 8000 });
   const plain = JSON.parse(fs.readFileSync('viewer/transit.json', 'utf8'));
   const train = JSON.parse(fs.readFileSync('viewer/amtrak.json', 'utf8'));
   assert.equal(await page.evaluate(() => window.__iso.buses.data.trips.length), plain.trips.length + train.trips.length);
+  // unpacked on the way in: a point of a route is where the plain file says, with its place on the map worked out
+  const p0 = await page.evaluate(() => window.__iso.buses.data.shapes[0][0]);
+  assert.equal(p0.length, 7);
+  assert.deepEqual(p0.slice(0, 4), plain.shapes[0][0]);
+  // and there are buses on the road on a weekday morning
+  assert.ok(await page.evaluate(() => window.__iso.buses.buses.length) > 5);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

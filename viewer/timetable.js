@@ -6,7 +6,7 @@ const steps = a => a.map((v, i) => (i ? v - a[i - 1] : v));
 const sums = a => { let s = 0; return a.map(v => (s += v)); };
 const whole = (x, k, what) => {
   const n = Math.round(x * k);
-  if (n / k !== x) throw new Error(`timetable: ${what} ${x} does not fit the packed form`);
+  if (n / k !== x || Object.is(x, -0)) throw new Error(`timetable: ${what} ${x} does not fit the packed form`);
   return n;
 };
 
@@ -18,7 +18,7 @@ export function packTransit(d) {
       return [1e5, 1e5, 10, 10].map((k, j) => steps(s.map(p => whole(p[j], k, 'shape number'))));
     }),
     trips: d.trips.map(t => {
-      if (t.length !== 4 || t[3].length % 2) throw new Error('timetable: a trip is not [route, service, shape, [time, distance, ...]]');
+      if (t.length !== 4 || !Array.isArray(t[3]) || t[3].length % 2) throw new Error('timetable: a trip is not [route, service, shape, [time, distance, ...]]');
       return [t[0], t[1], t[2],
         steps(t[3].filter((_, i) => i % 2 === 0).map(x => whole(x, 1, 'time'))),
         steps(t[3].filter((_, i) => i % 2 === 1).map(x => whole(x, 10, 'distance')))];

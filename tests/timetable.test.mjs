@@ -50,6 +50,9 @@ test('a number the packed form cannot hold stops the build instead of being roun
   const e = real();
   e.trips[0][3][0] += 0.5;                                   // half a second
   assert.throws(() => packTransit(e), /does not fit/);
+  const g = real();
+  g.shapes[0][0][2] = -0;                                    // JSON cannot tell it from 0, a strict comparison can
+  assert.throws(() => packTransit(g), /does not fit/);
   const f = real();
   f.trips[0].push('extra');
   assert.throws(() => packTransit(f), /a trip is not/);

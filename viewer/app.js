@@ -507,7 +507,7 @@ afterTiles.then(() => again(() => fetch('labels.json').then(r => r.ok ? r.json()
   if (d.places) setupPlaces(d);
 }).catch(() => { labels.data = null; }).finally(afterNames.open);
 const buses = new BusLayer($('#buses'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
-afterNames.then(() => again(() => buses.load('transit.json', 'amtrak.json'))).catch(() => { buses.data = null; });
+afterNames.then(() => again(() => buses.load('timetable.json', 'amtrak.json'))).catch(() => { buses.data = null; });
 const planes = new PlaneLayer($('#planes'), map, toLL, () => state.angle);
 afterNames.then(() => planes.poll());
 const cars = new CarLayer($('#cars'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
