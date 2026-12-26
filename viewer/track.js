@@ -7,15 +7,18 @@ const LIVE_HOSTS = ['isoburlington.com', 'www.isoburlington.com'];
 
 // every event is also kept here so tests (and curious people) can see what would be sent
 const log = (globalThis.__isoEvents = []);
-let live = false;
+let live = false, ready = false;
+const early = [];   // what happened before the client was asked for, each with its own time
 
-export function initTracking(host = location.hostname) {
+// `when`: the page can hold the client (about 120 KB, the size of two map tiles) back until the map is in.
+// A visit that ends before then is not counted.
+export function initTracking(host = location.hostname, when = Promise.resolve()) {
   if (!LIVE_HOSTS.includes(host)) return false;
   // PostHog's standard loader stub: queues calls until array.js arrives
   /* eslint-disable */
   !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once unregister opt_out_capturing has_opted_out_capturing opt_in_capturing reset".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
   /* eslint-enable */
-  window.posthog.init(KEY, {
+  when.then(() => { window.posthog.init(KEY, {
     api_host: 'https://us.i.posthog.com',
     persistence: 'localStorage',
     person_profiles: 'identified_only',
@@ -25,8 +28,9 @@ export function initTracking(host = location.hostname) {
     disable_session_recording: true,
     // the URL hash holds the map position (#a=..&x=..&y=..&z=..), which after a search is the
     // place someone looked up: never send it
+    disable_surveys: true,   // no surveys are run; without this the client fetches another 54 KB for them
     before_send: stripHash,
-  });
+  }); ready = true; for (const [ev, pr, at] of early.splice(0)) try { window.posthog.capture(ev, pr, { timestamp: at }); } catch {} });
   live = true;
   return true;
 }
@@ -53,5 +57,6 @@ export function stripHash(e) {
 export function track(event, props = {}) {
   log.push({ event, props });
   // look posthog up on every call: the loader swaps the stub for the real client once it arrives
-  if (live) try { window.posthog.capture(event, props); } catch {}
+  if (live && !ready) early.push([event, props, new Date()]);
+  else if (live) try { window.posthog.capture(event, props); } catch {}
 }

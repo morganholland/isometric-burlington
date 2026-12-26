@@ -16,8 +16,9 @@ import { encodeList, decodeList, LINK_MAX } from './lists.js';
 import { viewHash, readViewHash, readList, listAngle, readMoment, shareLink, snapshot, deliver } from './share.js';
 import { MomentLayer, groundSnow, fetchSnowDepth, FW_SITE, CHAMP_SPOTS } from './moments.js';
 import { initTracking, track } from './track.js';
+import { afterTiles, afterNames } from './later.js';
 
-initTracking();
+initTracking(undefined, afterNames);
 
 const TILE_BASE = (window.ISO_CONFIG && window.ISO_CONFIG.tileBase) || '';
 const $ = s => document.querySelector(s);
@@ -124,6 +125,7 @@ function showAngle(a, centerPx, zoom) {
   const ready = state.manifest && state.manifest.angles && state.manifest.angles[a];
   if (ready) {
     state.layer = tileLayerFor(a, state.manifest.angles[a]).addTo(map);
+    state.layer.once('load', afterTiles.open);
     const d = detailFor(a);
     if (d) state.detail = detailLayerFor(a, d).addTo(map);
     state.ext = extFor(a).map(e => extLayerFor(a, e).addTo(map));
@@ -491,21 +493,24 @@ function onMap(a, x, y) {
 const labels = new LabelLayer($('#labels'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
 labels.reserved = placeBoxes;
 // one download feeds the names and the places
-fetch('labels.json').then(r => r.ok ? r.json() : Promise.reject(new Error(`labels ${r.status}`))).then(d => {
+afterTiles.then(() => fetch('labels.json')).then(r => r.ok ? r.json() : Promise.reject(new Error(`labels ${r.status}`))).then(d => {
   labels.skip = new Set((d.places || []).map(p => p[0]));
   labels.use(d);
   moments.useStreets(d.streets || []);
   streetPts = (d.streets || []).flatMap(s => s[2]);
   if (d.places) setupPlaces(d);
-}).catch(() => { labels.data = null; });
+}).catch(() => { labels.data = null; }).finally(afterNames.open);
 const buses = new BusLayer($('#buses'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
-buses.load('transit.json', 'amtrak.json').catch(() => { buses.data = null; });
+afterNames.then(() => buses.load('transit.json', 'amtrak.json')).catch(() => { buses.data = null; });
 const planes = new PlaneLayer($('#planes'), map, toLL, () => state.angle);
+afterNames.then(() => planes.poll());
 const cars = new CarLayer($('#cars'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
+cars.wait = afterNames;
 const moments = new MomentLayer($('#moments'), map, toLL, () => state.angle, (x, y) => inRegion(state.angle, x, y));
 const momentsSeen = new Set();
 moments.onShown = k => { if (!momentsSeen.has(k)) { momentsSeen.add(k); track('moment_shown', { moment: k, asked: state.moment === k }); } };
 const lights = new LightLayer($('#lights'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
+lights.wait = afterNames;
 $('#show-cars').checked = cars.on;
 let tipAt = null, tipBus = null;
 function showTip() {
@@ -791,7 +796,9 @@ addEventListener('keydown', e => {
 // ---------- boot ----------
 async function loadManifest() {
   if (!TILE_BASE) return null;
-  // the site ships a copy of the tile bucket's manifest (the bucket's public address sends no CORS headers)
+  // the site ships a copy of the tile bucket's manifest (the bucket's public address sends no CORS headers).
+  // The build also writes it into the page, so the first tiles do not wait for a second request.
+  if (window.ISO_CONFIG.manifest) return window.ISO_CONFIG.manifest;
   try { const r = await fetch('manifest.json', { cache: 'no-cache' }); return r.ok ? r.json() : null; } catch { return null; }
 }
 
@@ -825,6 +832,10 @@ async function loadManifest() {
   // a visitor's list in the link: show it, and fit it to the screen unless the link also names a view
   if (listCode && showVisitorList(listCode, !h)) track('list_opened', { items: vlist.list.items.length });
   else if (listCode) toast('This list link looks cut short: ask for it again');
+  // the names and the rest wait for this first screen of tiles: at once if no tile is on its way (nothing
+  // drawn yet, or a view with none of the main drawing in it), and after 8 seconds whatever happens
+  if (!state.layer || !state.layer.isLoading()) afterTiles.open();
+  setTimeout(afterTiles.open, 8000);
   setPaper();
   refreshWeather();
   const st = sunTimes();

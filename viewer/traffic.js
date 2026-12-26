@@ -245,6 +245,7 @@ export class CarLayer {
     if (this.loading) return;
     this.loading = true;
     try {
+      await this.wait;   // the page may hold this back until the drawing and the names are in
       const r = await fetch(this.url);
       if (!r.ok) throw new Error(`streets ${r.status}`);
       this.sim = new Traffic(buildGraph(await r.json()));

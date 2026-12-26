@@ -35,3 +35,31 @@ test('analytics only switches on for the live domain', () => {
   assert.equal(initTracking('localhost'), false);
   assert.equal(initTracking('isometric-burlington-git-x.vercel.app'), false);
 });
+
+test('the visit counter waits until it is let go, then sends what happened meanwhile with its own time', async () => {
+  const scripts = [];
+  globalThis.document = {
+    createElement: () => ({}),
+    getElementsByTagName: () => [{ parentNode: { insertBefore: el => scripts.push(el) } }],
+  };
+  globalThis.window = globalThis;
+  delete globalThis.posthog;
+  const { track } = await import('../viewer/track.js');
+  let go; const when = new Promise(r => { go = r; });
+  assert.equal(initTracking('isoburlington.com', when), true);
+  const before = Date.now();
+  track('about_opened', { from: 'button' });
+  assert.equal(scripts.length, 0, 'the client is not fetched yet');
+  go(); await when; await Promise.resolve();
+  assert.equal(scripts.length, 1, 'the client is fetched once the page lets it');
+  assert.match(scripts[0].src, /posthog\.com\/static\/array\.js$/);
+  const [, opts] = globalThis.posthog._i[0];
+  assert.equal(opts.disable_surveys, true);
+  assert.equal(opts.before_send, stripHash);
+  const sent = globalThis.posthog.filter(c => c[0] === 'capture');
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].slice(1, 3), ['about_opened', { from: 'button' }]);
+  assert.ok(sent[0][3].timestamp instanceof Date && sent[0][3].timestamp.getTime() >= before - 1 && sent[0][3].timestamp.getTime() <= Date.now());
+  track('tip_clicked', { placement: 'about' });
+  assert.equal(globalThis.posthog.filter(c => c[0] === 'capture').length, 2, 'later events go straight through');
+});
