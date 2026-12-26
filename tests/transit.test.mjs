@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { busesAt, prepare, burlingtonClock } from '../viewer/transit.js';
 import { llaToEnu } from '../viewer/geo.js';
 import fs from 'node:fs';
+import fc from 'fast-check';
 import { extrapolate } from '../viewer/planes.js';
 
 const lat = 44.4759, lon0 = -73.22, lon1 = lon0 + 1000 / (111320 * Math.cos(lat * Math.PI / 180));
@@ -49,6 +50,25 @@ test("a trip after midnight belongs to the day before", () => {
 test('the Burlington clock is in New York time', () => {
   const c = burlingtonClock(new Date('2026-11-10T13:30:00Z'));   // 8:30 am EST, a Tuesday
   assert.equal(c.ymd, '20261110'); assert.equal(c.wd, 1); assert.equal(Math.round(c.s), 8 * 3600 + 1800);
+});
+
+test('the Burlington clock gives the same answer whatever it was asked before, clock changes included', () => {
+  // the answer worked out from scratch, with a formatter of its own
+  const fresh = date => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', weekday: 'short', hourCycle: 'h23',
+    }).formatToParts(date).map(x => [x.type, x.value]));
+    return { ymd: `${p.year}${p.month}${p.day}`, wd: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(p.weekday),
+      s: +p.hour * 3600 + +p.minute * 60 + +p.second + date.getMilliseconds() / 1000 };
+  };
+  const anyTime = fc.date({ min: new Date('2020-01-01T00:00:00Z'), max: new Date('2035-01-01T00:00:00Z'), noInvalidDate: true });
+  // the hours around the spring and autumn clock changes of 2026 and 2027
+  const nearChange = fc.tuple(fc.constantFrom('2026-03-08T07:00:00Z', '2026-11-01T06:00:00Z', '2027-03-14T07:00:00Z', '2027-11-07T06:00:00Z'),
+    fc.integer({ min: -3 * 3600e3, max: 3 * 3600e3 })).map(([t, d]) => new Date(Date.parse(t) + d));
+  fc.assert(fc.property(fc.array(fc.oneof(anyTime, nearChange), { minLength: 1, maxLength: 20 }), dates => {
+    for (const d of dates) assert.deepEqual(burlingtonClock(d), fresh(d));
+  }), { numRuns: 300 });
 });
 
 test('the real timetable puts buses on the map on a weekday morning', () => {

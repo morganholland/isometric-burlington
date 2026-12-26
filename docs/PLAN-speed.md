@@ -16,8 +16,8 @@ frames drawn) are the evidence.
 |---|---|---|---|
 | 1. The drawing first | live (PR 51) | slow phone: whole first screen of map 7.2 s, names 6.8 s | 4.4 s, 5.7 s |
 | 2. Recover after a dropped connection | live (PR 52) | 10 s without a connection: 12 of 12 tiles still blank 20 s after it is back, names and buses gone until a reload | 0 of 12 blank, names and buses back |
-| 3. No filter pass over the map by day | PR open | 28 render passes | 27, same pixels |
-| 4. One clock formatter, not one per call | next | 75 µs a call, 2.5 calls a frame | 12 µs |
+| 3. No filter pass over the map by day | live (PR 53) | 28 render passes | 27, same pixels |
+| 4. One clock formatter, not one per call | PR open | 75 µs a call in Chromium (50 in Node), 2.5 calls a frame | 12 µs (4 in Node) |
 | 5. Planes and weather wake with the tab | next | planes up to 70 s late after an outage | at once |
 | 6. Smaller bus timetable file | next | 118 KB on the wire | 34 KB |
 
@@ -48,3 +48,7 @@ Recovery after a dropped connection (PR 2)
 No filter pass by day (PR 3)
 8. With no night and no snow (as the stylesheet sees them, to three decimals) the drawing carries no colour
    filter; with any, it carries the same filter as before.
+
+One clock formatter (PR 4)
+9. The Burlington clock gives the same date, weekday and second as one worked out from scratch, for any
+   run of times, the hours around clock changes included.
