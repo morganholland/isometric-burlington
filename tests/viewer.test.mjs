@@ -1029,24 +1029,82 @@ test('Champ surfaces in the lake and says it is a legend when tapped', async () 
 });
 
 // a site with tiles, without the real bucket: every tile is one small picture, and the manifest is ours
-async function openWithTiles(manifest, search = '') {
+// inline: the manifest is written into the page, as the build does for the live site; otherwise it is fetched.
+// tileDelay holds every tile back that many ms; asked then also lists the site's own data files, in order.
+async function openWithTiles(manifest, search = '', { inline = false, tileDelay = 0 } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
   const page = await ctx.newPage();
   const errors = [], asked = [];
   page.on('pageerror', e => errors.push(e.message));
-  const html = fs.readFileSync('site/index.html', 'utf8').replace(/tileBase: "[^"]*"/, 'tileBase: "http://tiles.test"');
+  const html = fs.readFileSync('site/index.html', 'utf8').replace(/tileBase: "[^"]*"/, 'tileBase: "http://tiles.test"')
+    .replace(/manifest: .* \};<\/script>/, () => `manifest: ${inline ? JSON.stringify(manifest) : 'null'} };</script>`);
+  assert.match(html, /manifest: /, 'the page has a place for the manifest');
   await page.route(u => u.href.startsWith(URL0) && (u.pathname === '/' || u.pathname === '/index.html'), r => r.fulfill({ contentType: 'text/html', body: html }));
-  await page.route('**/manifest.json', r => r.fulfill({ json: manifest }));
+  await page.route('**/manifest.json', r => { asked.push('/manifest.json'); r.fulfill({ json: manifest }); });
+  if (tileDelay) page.on('request', q => { const u = new URL(q.url()); if (u.href.startsWith(URL0) && /\.json$/.test(u.pathname)) asked.push(u.pathname); });
   await page.route('**/api/flights', r => r.fulfill({ json: { now: Date.now(), ac: [] } }));
   await page.route('**/api.open-meteo.com/**', r => r.fulfill({ json: { current: { snow_depth: 0 } } }));
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==', 'base64');
-  await page.route('http://tiles.test/**', r => { asked.push(new URL(r.request().url()).pathname); r.fulfill({ contentType: 'image/png', body: png }); });
+  await page.route('http://tiles.test/**', async r => {
+    asked.push(new URL(r.request().url()).pathname);
+    if (tileDelay) { await new Promise(res => setTimeout(res, tileDelay)); asked.push('tile done'); }
+    r.fulfill({ contentType: 'image/png', body: png });
+  });
   await page.goto(URL0 + search);
   await page.waitForFunction(() => window.__iso && window.__iso.map._loaded);
   return { ctx, page, errors, asked };
 }
-const X2 = { 0: { kind: 'map-v1', zoom: 1, bounds: [-4096, -2048, 2048, 2048], area: 'downtown' } };
 const BASE_MAN = { minZoom: -7, maxZoom: 0, angles: ['map-v1', 'map-v1', 'map-v1', 'map-v1'] };
+
+test('first load: the page carries the manifest, so tiles are asked for without fetching it', async () => {
+  const { ctx, page, errors, asked } = await openWithTiles(BASE_MAN, '', { inline: true });
+  await page.waitForFunction(() => document.querySelectorAll('.iso-tiles img.leaflet-tile-loaded').length > 0);
+  assert.ok(asked.some(p => p.endsWith('.webp')), 'tiles were asked for');
+  assert.ok(!asked.includes('/manifest.json'), 'no request for the manifest');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('first load: the drawing comes first, then the names, then buses and the rest', async () => {
+  const { ctx, page, errors, asked } = await openWithTiles(BASE_MAN, '', { inline: true, tileDelay: 900 });
+  await page.waitForFunction(() => window.__iso.buses.data, null, { timeout: 15000 });
+  const at = name => asked.indexOf(name);
+  assert.ok(at('tile done') > 0, 'tiles arrived');
+  // every tile asked for before the names had also arrived before them: the names waited for the whole screen
+  const before = asked.slice(0, at('/labels.json'));
+  assert.ok(at('/labels.json') > 0 && before.filter(p => p.endsWith('.webp')).length === before.filter(p => p === 'tile done').length, `names after the first screen of tiles: ${asked.join(' ')}`);
+  assert.ok(at('/transit.json') > at('/labels.json'), `buses after the names: ${asked.join(' ')}`);
+  assert.ok(await page.evaluate(() => window.__iso.labels.data != null), 'the names did arrive');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('first load: a names file that never answers does not hold back the buses for good', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+  const page = await ctx.newPage();
+  await page.route('**/api/flights', r => r.fulfill({ json: { now: Date.now(), ac: [] } }));
+  await page.route('**/api.open-meteo.com/**', r => r.fulfill({ json: { current: { snow_depth: 0 } } }));
+  await page.route('**/labels.json', () => {});   // never answered
+  await page.clock.install();
+  await page.goto(URL0);
+  await page.waitForFunction(() => window.__iso);
+  await page.clock.runFor(7000);
+  assert.equal(await page.evaluate(() => !!window.__iso.buses.data), false, 'still waiting for the names');
+  await page.clock.runFor(2000);
+  await page.waitForFunction(() => window.__iso.buses.data, null, { timeout: 5000 });
+  await ctx.close();
+});
+
+test('first load: with nothing drawn in view there is nothing to wait for, and the names load at once', async () => {
+  // only the turned views are drawn here: the opening view has no tile layer at all
+  const { ctx, page, errors, asked } = await openWithTiles({ ...BASE_MAN, angles: [null, 'map-v1', 'map-v1', 'map-v1'] }, '', { inline: true, tileDelay: 900 });
+  await page.waitForFunction(() => window.__iso.labels.data != null, null, { timeout: 3000 });
+  assert.ok(asked.includes('/labels.json'));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+const X2 = { 0: { kind: 'map-v1', zoom: 1, bounds: [-4096, -2048, 2048, 2048], area: 'downtown' } };
 const detailTiles = asked => asked.filter(p => /\/a\d\/1\//.test(p));
 
 test('R10 double detail: an extra zoom level over downtown only, once you zoom past the ordinary drawing', async () => {

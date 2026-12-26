@@ -25,7 +25,6 @@ export class PlaneLayer {
     this.resize(); addEventListener('resize', () => this.resize());
     map.on('zoomstart', () => { this.zooming = true; });
     map.on('zoomend', () => { this.zooming = false; });
-    this.poll();
     requestAnimationFrame(t => this.frame(t));
   }
   resize() {

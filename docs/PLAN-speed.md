@@ -1,0 +1,39 @@
+# Plan: a faster map
+
+## Status (2026-12-26)
+In progress. Three agents measured the live site (first load, drawing, background work and cost), two more
+tried to disprove every idea, and only the survivors are built, one small PR each with before and after numbers.
+Nothing here costs money or needs an account.
+
+How the numbers are taken: a headless Chromium with the network and processor slowed through the DevTools
+protocol, a cold browser for every visit, before and after builds served side by side over HTTP/2 with the
+same compression Vercel uses, real tiles from the bucket, runs interleaved, median [range]. "Slow phone" is
+1.6 Mbit/s, 150 ms, processor slowed 4x, 390 x 844 screen. The test browser has no graphics chip, so frame
+times from it overstate a real device: for drawing, counts that do not depend on the chip (render passes,
+frames drawn) are the evidence.
+
+| Win | State | Before | After |
+|---|---|---|---|
+| 1. The drawing first | PR open | slow phone: whole first screen of map 7.2 s, names 6.8 s | 4.4 s, 5.7 s |
+| 2. Recover after a dropped connection | next | failed tiles stay blank until a zoom; names and buses never return | |
+| 3. No filter pass over the map by day | next | 28 render passes | 27, same pixels |
+| 4. One clock formatter, not one per call | next | 75 µs a call, 2.5 calls a frame | 12 µs |
+| 5. Planes and weather wake with the tab | next | planes up to 70 s late after an outage | at once |
+| 6. Smaller bus timetable file | next | 118 KB on the wire | 34 KB |
+
+Dropped after checking: cloud shadows at quarter size (changes 74% of pixels, no gain), preloading tiles from
+the page head (no gain, later first paint), long cache lifetimes for the site's files (within noise), skipping
+bus redraws (only helps in a state few visitors are in). Left for Morgan: the tile address (r2.dev is the
+bucket's development address, with no cache and a rate limit; a proper one needs the domain's DNS at
+Cloudflare), and whether planes should be drawn where they are now rather than up to 15 s behind.
+
+## Requirements
+The drawing first (PR 1)
+1. The page carries the tile manifest, so the first tiles are asked for without a request for it.
+2. The names file is asked for only once the first screen of tiles has arrived; buses, the train, cars,
+   lights, planes and the visit counter only once the names have arrived (or failed).
+3. A view with no tile on its way (nothing drawn, or none of the main drawing in view) waits for nothing.
+   Nothing waits longer than 8 seconds for tiles, or 8 more for the names.
+4. What happens before the visit counter starts is sent when it does, with the time it happened. A visit that
+   ends before then is not counted.
+5. The surveys add-on of the visit counter (54 KB, unused) is not downloaded.

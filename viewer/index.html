@@ -20,7 +20,8 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Serif:ital,wght@1,500&display=swap">
 <link rel="stylesheet" href="./leaflet.css">
 <link rel="stylesheet" href="./style.css">
-<script>window.ISO_CONFIG = { tileBase: "__TILE_BASE__" };</script>
+<link rel="preconnect" href="__TILE_BASE__">
+<script>window.ISO_CONFIG = { tileBase: "__TILE_BASE__", manifest: __MANIFEST__ };</script>
 </head>
 <body>
 <div id="map" aria-label="Isometric map of Burlington, Vermont"></div>

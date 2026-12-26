@@ -96,6 +96,7 @@ export class LightLayer {
     if (this.loading) return;
     this.loading = true;
     try {
+      await this.wait;   // the page may hold this back until the drawing and the names are in
       const r = await fetch(this.url);
       if (!r.ok) throw new Error(`lights ${r.status}`);
       const d = await r.json();
