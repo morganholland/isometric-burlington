@@ -39,8 +39,8 @@ The drawing first (PR 1)
 5. The surveys add-on of the visit counter (54 KB, unused) is not downloaded.
 
 Recovery after a dropped connection (PR 2)
-6. A tile that fails is asked for again after 4 and 15 seconds while it is still on the map, and at once when
-   the browser is back online or the page is shown again. A tile that keeps failing is asked for three times
-   in all, not without end.
-7. The names and the bus timetable are tried again after a failure (5, 10, 20, 40 seconds, or when the
-   connection is back). The buses wait only for the first try at the names.
+6. A tile that fails is asked for again after 4 and 15 seconds while it is still on the map, once more when
+   another tile gets through, and once each time the browser is back online or the page is shown again. A
+   tile that keeps failing is asked for three times by the clock, not without end.
+7. The names and the bus timetable are tried again after a failure (5, 10, 20, 40 seconds, then only when
+   the connection is back or the page is shown again). The buses wait only for the first try at the names.

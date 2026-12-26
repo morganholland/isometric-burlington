@@ -1108,6 +1108,28 @@ test('dropped connection: when the browser is back online the tiles and the name
   await ctx.close();
 });
 
+test('dropped connection: after a long outage the blank tiles return as soon as one tile gets through', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 900, height: 600 } });
+  const page = await ctx.newPage();
+  const html = fs.readFileSync('site/index.html', 'utf8').replace(/tileBase: "[^"]*"/, 'tileBase: "http://tiles.test"').replace(/manifest: .* \};<\/script>/, () => `manifest: ${JSON.stringify(BASE_MAN)} };</script>`);
+  await page.route(u => u.href.startsWith(URL0) && (u.pathname === '/' || u.pathname === '/index.html'), r => r.fulfill({ contentType: 'text/html', body: html }));
+  await page.route('**/api/flights', r => r.fulfill({ json: { now: Date.now(), ac: [] } }));
+  await page.route('**/api.open-meteo.com/**', r => r.fulfill({ json: { current: { snow_depth: 0 } } }));
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==', 'base64');
+  let down = true;
+  await page.route('http://tiles.test/**', r => (down ? r.abort('internetdisconnected') : r.fulfill({ contentType: 'image/png', body: png })));
+  await page.clock.install();
+  await page.goto(URL0);
+  await page.waitForFunction(() => window.__iso && window.__iso.map._loaded);
+  for (let i = 0; i < 4; i++) { await page.clock.fastForward(10000); await page.waitForTimeout(150); }   // 40 s down: out of tries
+  assert.equal((await tilesDrawn(page))[0], 0);
+  down = false;
+  // no "online" event (the router never went away): dragging brings in one new tile, and that wakes the rest
+  await page.evaluate(() => window.__iso.map.panBy([700, 0], { animate: false }));
+  await page.waitForFunction(() => { const im = [...document.querySelectorAll('.iso-tiles img.leaflet-tile')]; return im.length && im.every(i => i.complete && i.naturalWidth === 2); }, null, { timeout: 5000 });
+  await ctx.close();
+});
+
 test('dropped connection: a tile that keeps failing is not asked for without end', async () => {
   const ctx = await browser.newContext({ viewport: { width: 900, height: 600 } });
   const page = await ctx.newPage();
@@ -1120,7 +1142,7 @@ test('dropped connection: a tile that keeps failing is not asked for without end
   await page.clock.install();
   await page.goto(URL0);
   await page.waitForFunction(() => window.__iso && window.__iso.map._loaded);
-  for (let i = 0; i < 12; i++) { await page.clock.runFor(10000); await page.waitForTimeout(60); }   // two minutes
+  for (let i = 0; i < 12; i++) { await page.clock.fastForward(10000); await page.waitForTimeout(150); }   // two minutes
   const n = new Set(asked).size;
   assert.ok(n > 0 && asked.length === 3 * n, `first ask and two more per tile: ${asked.length} for ${n}`);
   await ctx.close();
