@@ -5,7 +5,8 @@ on:
     paths-ignore: ['jobs/**']
   pull_request:
 concurrency:
-  group: ci-${{ github.ref }}
+  # only runs for the same pull request share a group; every push to main gets its own run
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # The JavaScript and Python halves share nothing, so they run side by side: the check takes as long as the slowest job.
@@ -19,7 +20,7 @@ jobs:
       matrix:
         share: [1, 2, 3, 4]
     env:
-      TEST_SHARD: ${{ matrix.share }}/4
+      PLAYWRIGHT: 1.63.0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,13 +29,16 @@ jobs:
         with: { python-version: '3.12' }
       - run: pip install shapely pyproj numpy
       - uses: actions/cache@v4
-        with: { path: ~/.cache/ms-playwright, key: 'playwright-1.63.0-chromium-${{ runner.os }}' }
-      - run: npm ci && npm i --no-save playwright@1.63.0 && npx playwright install chromium
+        with: { path: ~/.cache/ms-playwright, key: 'playwright-${{ env.PLAYWRIGHT }}-chromium-${{ runner.os }}' }
+      - run: npm ci && npm i --no-save playwright@$PLAYWRIGHT && npx playwright install chromium
       # The machine already has the system libraries Chromium needs. Fetching them again from the Ubuntu
       # mirror (--with-deps) usually takes 15 s but now and then stalls for minutes, so only do it if
       # Chromium does not start.
       - run: node -e "import('playwright').then(async p => { const b = await p.chromium.launch(); await b.close(); })" || npx playwright install-deps chromium
+      # job-total is the length of the share list above, so the two cannot drift apart
       - run: npm test
+        env:
+          TEST_SHARD: ${{ matrix.share }}/${{ strategy.job-total }}
   python:
     runs-on: ubuntu-latest
     timeout-minutes: 20
