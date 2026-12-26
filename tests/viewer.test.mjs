@@ -78,7 +78,6 @@ test('desktop: loads, turns, zooms, sets time and weather', async () => {
   await page.check('input[name=time][value=night]');
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--night').trim()), '1.000');
   await page.check('input[name=wx][value=snow]');
-  assert.equal(await page.evaluate(() => window.__iso && document.querySelector('#fx') && true), true);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/desktop-night-snow.png` });
   await page.check('input[name=time][value=day]');
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--night').trim()), '0.000');

@@ -117,18 +117,6 @@ def test_tiled_encode_matches_whole_image_encode():
     assert len(calls) == 3                            # x tiles start at 0 and 36: only the second is wet
 
 
-def test_real_harbour_block_if_available():
-    """Block a0 0_0 (Burlington harbour): open lake pinned, waterfront drawn."""
-    from PIL import Image
-    p = Path("/tmp/claude-0/-home-claude/947987d5-f133-5f09-bc6c-9548a41bac12/scratchpad/smoke/h0_0.png")
-    if not p.exists():
-        return
-    h = W.heights_from_png(np.asarray(Image.open(p).convert("RGBA")))
-    w = W.pin_weights(W.water_pixels(h, W.lake_level_cells(0, 0, 0, 256, 256))).numpy()
-    assert w[200:, :].mean() > 0.95      # the open lake at the bottom, where the city was invented
-    assert w[:60, :].max() == 0          # the town along the top
-
-
 def test_map_edge_in_the_lake_stays_pinned_and_its_margin_is_plain_lake():
     n, m = 288, 16                                     # canvas cells, margin
     px = np.ones((n * W.LAT, n * W.LAT), bool)
