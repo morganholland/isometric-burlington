@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build:render": "esbuild pipeline/render/page.js --bundle --format=esm --outfile=pipeline/render/dist/page.js",
-    "test": "npm run -s build:render && ./build_site.sh && node --test tests/*.test.mjs",
+    "test": "npm run -s build:render && ./build_site.sh && node scripts/test-js.mjs",
     "pretest": "[ -e node_modules/playwright ] || [ ! -d /opt/npm-tools/node_modules/playwright ] || ln -s /opt/npm-tools/node_modules/playwright node_modules/playwright"
   },
   "dependencies": {

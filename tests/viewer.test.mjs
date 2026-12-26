@@ -1,5 +1,5 @@
 // End-to-end checks of the built site in a real browser (desktop + phone).
-import { test, before, after } from 'node:test';
+import { test as nodeTest, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, devices } from 'playwright';
 import { spawn } from 'node:child_process';
@@ -7,8 +7,10 @@ import fs from 'node:fs';
 import { latLonToPx, llaToEnu, enuToPx, GROUND_U } from '../viewer/geo.js';
 import { indexBuildings, insideRing } from '../viewer/buildings.js';
 import { encodeList } from '../viewer/lists.js';
+import { shardTest } from './helpers/shard.mjs';
 
-const PORT = 4817, URL0 = `http://127.0.0.1:${PORT}/`;
+const test = shardTest(nodeTest);   // scripts/test-js.mjs runs this file as several shares side by side
+const PORT = +(process.env.VIEWER_PORT || 4817), URL0 = `http://127.0.0.1:${PORT}/`;
 let server, browser;
 const SHOTS = process.env.SHOTS_DIR;
 
