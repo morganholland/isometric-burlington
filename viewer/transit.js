@@ -1,6 +1,7 @@
 // Green Mountain Transit buses, moved along their routes by the published timetable (GMT's live
 // positions need an API key). Drawn as small 3D boxes on one canvas over the map.
 import { llaToEnu, enuToPx } from './geo.js';
+import { unpackTransit } from './timetable.js';
 
 const DAY = 86400;
 const BOX = { len: 12.2, wid: 2.6, hgt: 3.2 };   // a 40-ft bus, metres
@@ -115,7 +116,7 @@ export class BusLayer {
   async load(url, trainUrl) {
     const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(`transit ${r.status}`); return r.json(); };
     const [bus, train] = await Promise.all([get(url), trainUrl ? get(trainUrl).catch(() => null) : null]);
-    this.data = prepare(train ? mergeTransit(bus, train) : bus);
+    this.data = prepare(train ? mergeTransit(unpackTransit(bus), unpackTransit(train)) : unpackTransit(bus));
   }
   screen(e, n, u) {
     const [x, y] = enuToPx(this.getAngle(), e, n, u);
