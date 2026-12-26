@@ -27,7 +27,13 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - run: pip install shapely pyproj numpy
-      - run: npm ci && npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      - uses: actions/cache@v4
+        with: { path: ~/.cache/ms-playwright, key: 'playwright-1.63.0-chromium-${{ runner.os }}' }
+      - run: npm ci && npm i --no-save playwright@1.63.0 && npx playwright install chromium
+      # The machine already has the system libraries Chromium needs. Fetching them again from the Ubuntu
+      # mirror (--with-deps) usually takes 15 s but now and then stalls for minutes, so only do it if
+      # Chromium does not start.
+      - run: node -e "import('playwright').then(async p => { const b = await p.chromium.launch(); await b.close(); })" || npx playwright install-deps chromium
       - run: npm test
   python:
     runs-on: ubuntu-latest
