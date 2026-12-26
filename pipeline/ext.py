@@ -37,7 +37,7 @@ EXTENSIONS = {
 
 # Pieces whose street names, cars, night lights and building taps are built (labels.py, streetlife.py,
 # buildings.py). Their BBOX must reach these pieces. Add a piece here when its drawing is on the preview.
-WITH_OVERLAYS = ("shelburne", "shelburne-point")
+WITH_OVERLAYS = ("shelburne", "shelburne-point", "essex-core")
 
 
 def _enu(poly):

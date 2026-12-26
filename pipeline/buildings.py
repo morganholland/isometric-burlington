@@ -31,7 +31,8 @@ from labels import building_height, elev, GEOID_M  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 URL = "https://services6.arcgis.com/Do88DoK2xjTUCXd1/arcgis/rest/services/OSM_NA_Buildings/FeatureServer/0/query"
-BBOX = (44.36, -73.33, 44.55, -73.10)          # lat0, lon0, lat1, lon1 (the viewer's search box, south to Shelburne village)
+BBOX = (44.36, -73.33, 44.55, -73.02)          # lat0, lon0, lat1, lon1 (south to Shelburne village, east to Essex Center)
+OLD_EAST = -73.10                              # east of this only buildings on the map or on new ground are kept (see build)
 PAGE = 2000
 MIN_AREA = 20                                  # m², drop sheds too small to tap
 
@@ -88,6 +89,11 @@ def tags(a):
 
 def build(features):
     h = ground()
+    import ext
+    from shapely.geometry import Point
+    from shapely.geometry import shape
+    new_ground = [ext.region_m(name).buffer(150) for name in ext.WITH_OVERLAYS]
+    new_ground.append(shape(json.loads((ROOT / "data" / "region_enu.geojson").read_text())["geometry"]).buffer(150))   # and the map itself
     out = []
     for f in features:
         rings = (f.get("geometry") or {}).get("rings") or []
@@ -99,6 +105,8 @@ def build(features):
         area = abs(sum(e[i - 1] * n[i] - e[i] * n[i - 1] for i in range(len(e)))) / 2
         if area < MIN_AREA:
             continue
+        if float(lon.mean()) > OLD_EAST and not any(r.contains(Point(float(e.mean()), float(n.mean()))) for r in new_ground):
+            continue                                     # east of the old box: only what stands on the map or on new ground
         base = h(float(lat.mean()), float(lon.mean()))
         top = base + building_height(tags(f["attributes"]), area)
         q = [(round(float(x) * 2), round(float(y) * 2)) for x, y in zip(e[:-1], n[:-1])]   # ArcGIS repeats the first point
