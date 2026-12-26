@@ -55,6 +55,7 @@ One clock formatter (PR 4)
 
 Planes and weather wake with the tab (PR 5)
 10. When the page is shown again or the connection is back, planes are asked for at once: not before
-    their first turn behind the map, not within ten seconds of the last ask, never two asks at a time.
-11. A hidden page asks for neither planes nor weather. Shown again with weather older than ten minutes (or
-    none yet), it asks at once.
+    their first turn behind the map, not within ten seconds of the last ask, never two asks at a time. A
+    page opened hidden asks when it is first shown. An ask with no answer in 15 seconds counts as failed.
+11. A hidden page asks for neither planes nor weather. Shown again, or back online, with no weather from the
+    last ten minutes, it asks at once (ten seconds apart at most).

@@ -1207,15 +1207,18 @@ test('background work: planes are asked for at once when the connection or the p
     if (hold) await hold;
     return down ? r.abort('internetdisconnected') : r.fulfill({ json: { now: Date.now(), ac: [] } });
   });
+  let freeNames; const namesHeld = new Promise(r => { freeNames = r; });
+  await page.route('**/labels.json', async r => { await namesHeld; r.continue(); });
   const settle = () => page.waitForTimeout(200);
   await page.clock.install();
   await page.goto(URL0);
   await page.waitForFunction(() => window.__iso);
-  // nothing asks for planes before their turn behind the map, however the page is woken
-  const before = asks;
+  // nothing asks for planes before their turn behind the map (the names are held back here), however the
+  // page is woken
   await page.evaluate(() => dispatchEvent(new Event('online')));
-  await settle();
-  assert.equal(asks, before, 'waking the page does not jump the queue');
+  await page.clock.fastForward(3000); await settle();
+  assert.equal(asks, 0, 'waking the page does not jump the queue');
+  freeNames();
   for (let i = 0; i < 20 && asks < 3; i++) { await page.clock.fastForward(10000); await settle(); }
   assert.ok(asks >= 3, 'a few asks have failed');
   // by now the next ask is 40 s or more away
@@ -1246,8 +1249,25 @@ test('background work: planes are asked for at once when the connection or the p
   await settle();
   assert.equal(asks, failed + 4, 'nothing new while one is on its way');
   hold = null; release(); await settle();
-  for (let i = 0; i < 3; i++) { await page.clock.fastForward(10000); await settle(); }
-  assert.equal(asks, failed + 7, 'one ask every ten seconds, not two');
+  // second by second, so a second rhythm out of step with the first would show
+  const at = [];
+  for (let i = 0; i < 30; i++) { const b = asks; await page.clock.fastForward(1000); await page.waitForTimeout(60); if (asks > b) at.push(i); }
+  assert.equal(asks, failed + 7, `one ask every ten seconds, not two (asked at seconds ${at})`);
+  assert.deepEqual([at[1] - at[0], at[2] - at[1]], [10, 10]);
+  // a page that was opened hidden gets its planes the moment it is first shown
+  const page2 = await ctx.newPage();
+  let asks2 = 0;
+  await page2.route('**/api/flights', r => { asks2++; r.fulfill({ json: { now: Date.now(), ac: [] } }); });
+  await page2.route('**/api.open-meteo.com/**', r => r.fulfill({ json: { current: { snow_depth: 0 } } }));
+  await page2.addInitScript(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
+  await page2.clock.install();
+  await page2.goto(URL0);
+  await page2.waitForFunction(() => window.__iso && window.__iso.planes.started, null, { timeout: 8000 });
+  await page2.clock.fastForward(3000); await page2.waitForTimeout(200);
+  assert.equal(asks2, 0, 'opened hidden: nothing asked');
+  await showPage(page2, true);
+  await page2.waitForTimeout(200);
+  assert.equal(asks2, 1, 'first shown: asked at once');
   await ctx.close();
 });
 
@@ -1255,8 +1275,8 @@ test('background work: a hidden page does not ask for the weather, and asks when
   const ctx = await browser.newContext({ viewport: { width: 900, height: 600 } });
   const page = await ctx.newPage();
   await page.route('**/api/flights', r => r.fulfill({ json: { now: Date.now(), ac: [] } }));
-  let wx = 0, snow = 0;
-  await page.route('**/api.weather.gov/**', r => { wx++; r.fulfill({ contentType: 'application/geo+json', json: { properties: { textDescription: 'Clear', temperature: { value: 5 }, windSpeed: { value: 10 }, windDirection: { value: 300 } } } }); });
+  let wx = 0, snow = 0, wxDown = false;
+  await page.route('**/api.weather.gov/**', r => { wx++; if (wxDown) return r.abort('internetdisconnected'); r.fulfill({ contentType: 'application/geo+json', json: { properties: { textDescription: 'Clear', temperature: { value: 5 }, windSpeed: { value: 10 }, windDirection: { value: 300 } } } }); });
   await page.route('**/api.open-meteo.com/**', r => { snow++; r.fulfill({ json: { current: { snow_depth: 0 } } }); });
   const settle = () => page.waitForTimeout(200);
   await page.clock.install();
@@ -1274,6 +1294,15 @@ test('background work: a hidden page does not ask for the weather, and asks when
   await showPage(page, false); await showPage(page, true);
   await settle();
   assert.deepEqual([wx, snow], [3, 3], 'fresh weather is not asked for again');
+  // the service is down at the next turn: the old weather stays, and coming back online asks again at once
+  wxDown = true;
+  await page.clock.fastForward(10 * 60000); await settle();
+  assert.equal(wx, 4);
+  wxDown = false;
+  await page.clock.fastForward(60000); await settle();
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await settle();
+  assert.equal(wx, 5, 'back online with weather older than ten minutes: asked at once');
   await ctx.close();
 });
 

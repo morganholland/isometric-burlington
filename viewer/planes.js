@@ -25,7 +25,7 @@ export class PlaneLayer {
     this.resize(); addEventListener('resize', () => this.resize());
     map.on('zoomstart', () => { this.zooming = true; });
     map.on('zoomend', () => { this.zooming = false; });
-    document.addEventListener('visibilitychange', () => this.wake()); addEventListener('online', () => this.wake());
+    document.addEventListener('visibilitychange', () => this.wake()); for (const e of ['online', 'pageshow']) addEventListener(e, () => this.wake());
     requestAnimationFrame(t => this.frame(t));
   }
   resize() {
@@ -33,12 +33,13 @@ export class PlaneLayer {
     this.c.width = innerWidth * d; this.c.height = innerHeight * d; this.ctx.setTransform(d, 0, 0, d, 0, 0);
   }
   async poll() {
-    clearTimeout(this.timer);
+    clearTimeout(this.timer); this.started = true;
     if (this.busy) return;               // an answer is on its way: it sets the next ask itself
     if (this.on && document.visibilityState !== 'hidden') {
       this.busy = true; this.polledAt = performance.now();
       try {
-        const r = await fetch(this.url, { cache: 'no-store' });
+        // an ask that never answers must not stop the asking for good
+        const r = await fetch(this.url, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         const j = await r.json();
         this.list = j.ac || []; this.fetchedAt = performance.now(); this.failures = 0;
       } catch { this.failures++; }
@@ -51,7 +52,7 @@ export class PlaneLayer {
   // failures). Not before the first ask, which waits its turn behind the map, and never more often than
   // the usual ten seconds.
   wake() {
-    if (this.polledAt == null || document.visibilityState === 'hidden' || performance.now() - this.polledAt < 10000) return;
+    if (!this.started || document.visibilityState === 'hidden' || performance.now() - (this.polledAt ?? -Infinity) < 10000) return;
     this.failures = 0; this.poll();
   }
   screen(lat, lon, u) {
