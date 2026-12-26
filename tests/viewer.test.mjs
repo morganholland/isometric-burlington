@@ -1306,6 +1306,18 @@ test('background work: a hidden page does not ask for the weather, and asks when
   await ctx.close();
 });
 
+test('the bus timetable is served packed, and the buses run from it', async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1000, height: 700 } });
+  const served = await page.evaluate(() => fetch('transit.json').then(r => r.json()));
+  assert.equal(served.v, 2, 'the served copy is the packed one');
+  await page.waitForFunction(() => window.__iso.buses.data, null, { timeout: 8000 });
+  const plain = JSON.parse(fs.readFileSync('viewer/transit.json', 'utf8'));
+  const train = JSON.parse(fs.readFileSync('viewer/amtrak.json', 'utf8'));
+  assert.equal(await page.evaluate(() => window.__iso.buses.data.trips.length), plain.trips.length + train.trips.length);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('first load: a names file that never answers does not hold back the buses for good', async () => {
   const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 } });
   const page = await ctx.newPage();
