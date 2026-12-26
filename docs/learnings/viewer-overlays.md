@@ -165,9 +165,13 @@
 ## Widening the data box again (Essex, 2026-12-25)
 - `runs/labels-cache/*.json` holds the Overpass answers by name, not by box. After changing `BBOX`, delete those
   files or the rerun silently reuses the old area (the street count not moving is the tell).
-- The old boxes were tighter than the map: `labels.BBOX` stopped at -73.13 while the public ground runs east of
-  it, so streets wholly east of that line had no names or lamps. Widening the box for new ground fixes that on
+- The old boxes were tighter than the map: `labels.BBOX` stopped at -73.13 and 44.54 while the public ground
+  runs to about -73.123 and 44.548, so streets wholly east of that line had no names or lamps. Widening the box for new ground fixes that on
   the public map too, and the About numbers test catches it. Update the page to the new count; do not narrow the
   data to keep an old number.
 - Keep each widened file lean with an old-edge rule (`OLD_EAST`): beyond the old edge keep only what touches the
   map or a piece in `WITH_OVERLAYS`. Without it labels.json grew by 200 KB of names nobody is shown.
+- A street's rank was the best way of that name anywhere in the box, so a wider box changes ranks on the old
+  map (Essex Junction's Maple Street made Burlington's a main road). Ranks are now counted apart inside and
+  outside the old box; after any widening, diff the ranks of unchanged lines against main and expect zero.
+- Key anything that widens for new ground (the search box) on that piece being shown, not on "any piece shown".

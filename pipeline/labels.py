@@ -27,6 +27,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 BBOX = (44.36, -73.31, 44.545, -73.02)          # south, west, north, east (south: Shelburne village and the vineyard; east: Essex Center)
 OLD_EAST = -73.13                               # east of this only names on new ground are kept (see main)
+OLD_NORTH = 44.54                               # the box's north edge before Essex (street ranks, see main)
 GEOID_M = -29.3                                 # orthometric -> ellipsoid height here (same as transit.py)
 DEM_Z = 14
 CACHE = ROOT / "runs" / "labels-cache"
@@ -263,13 +264,18 @@ def main(out):
                       out="out tags center bb;")
     river_ways = overpass("rivers", 'way["waterway"="river"]["name"](BBOX);')
 
-    by = defaultdict(list); rank = {}
+    by = defaultdict(list); rank = {}; rank_far = {}
+    in_old = lambda la, lo: BBOX[0] < la < OLD_NORTH and BBOX[1] < lo < OLD_EAST
     for w in roads["elements"]:
         if w["type"] != "way" or "geometry" not in w:
             continue
         nm = w["tags"]["name"]
-        by[nm].append([(round(g["lat"], 6), round(g["lon"], 6)) for g in w["geometry"]])
-        rank[nm] = min(rank.get(nm, 9), RANK[w["tags"]["highway"]])
+        pts = [(round(g["lat"], 6), round(g["lon"], 6)) for g in w["geometry"]]
+        by[nm].append(pts)
+        # a street's rank is its best way, counted apart inside and outside the old box: Maple Street in Essex
+        # Junction is a main road, and must not make Burlington's Maple Street one
+        r = rank if any(in_old(*q) for q in pts) else rank_far
+        r[nm] = min(r.get(nm, 9), RANK[w["tags"]["highway"]])
 
     # height offset: terrain vs the road heights the bus routes were measured at
     transit = json.loads((ROOT / "viewer" / "transit.json").read_text())
@@ -305,7 +311,8 @@ def main(out):
             if not kept(line):
                 continue
             pts = [[round(la, 5), round(lo, 5), H(la, lo)] for la, lo in rdp(line, 4.0)]
-            streets.append([nm, rank[nm], pts, occ.ranges(pts)])
+            near = nm in rank and (nm not in rank_far or any(in_old(*q) for q in line))
+            streets.append([nm, (rank if near else rank_far)[nm], pts, occ.ranges(pts)])
 
     def centre(el):
         if el["type"] == "node":

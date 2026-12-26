@@ -73,8 +73,10 @@
   `viewer/ext-lite.json`, written by `pipeline/ext.py`), so without `?ext` the map and its places list are as before.
   **Essex core added 2026-12-25** the same way (`WITH_OVERLAYS`, `BBOX` east to -73.02 in `labels.py` and
   `buildings.py`, three scripts rerun). East of each script's old edge (`OLD_EAST`) only names and buildings on the
-  map or on new ground are kept. Side effect on the public map: its east edge past -73.13 gained street names and
-  lamps it never had, so the About page now says 973 streets and 7,983 lamps. No hand-picked places for Essex yet.
+  map or on new ground are kept. Side effect on the public map: its east edge past -73.13 and its north tip
+  (Colchester Point, past 44.54) gained the street names, lamps and lit windows they never had, so the About page
+  now says 973 streets and 7,983 lamps. Street ranks are counted apart inside and outside the old box, so an Essex
+  main road does not promote a Burlington street of the same name. No hand-picked places for Essex yet.
   For Charlotte: add `charlotte-west` to `WITH_OVERLAYS`, move `BBOX` south and west as needed, rerun.
 - **Waiting on Morgan:** his look at the preview; the 10 hour card; Chrome awake for the Colab runs.
 - **Not started:** slice 5 (go live). Site wording that names Shelburne waits for go-live.
