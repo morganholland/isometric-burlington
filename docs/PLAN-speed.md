@@ -14,8 +14,8 @@ frames drawn) are the evidence.
 
 | Win | State | Before | After |
 |---|---|---|---|
-| 1. The drawing first | PR open | slow phone: whole first screen of map 7.2 s, names 6.8 s | 4.4 s, 5.7 s |
-| 2. Recover after a dropped connection | next | failed tiles stay blank until a zoom; names and buses never return | |
+| 1. The drawing first | live (PR 51) | slow phone: whole first screen of map 7.2 s, names 6.8 s | 4.4 s, 5.7 s |
+| 2. Recover after a dropped connection | PR open | 10 s without a connection: 12 of 12 tiles still blank 20 s after it is back, names and buses gone until a reload | 0 of 12 blank, names and buses back |
 | 3. No filter pass over the map by day | next | 28 render passes | 27, same pixels |
 | 4. One clock formatter, not one per call | next | 75 µs a call, 2.5 calls a frame | 12 µs |
 | 5. Planes and weather wake with the tab | next | planes up to 70 s late after an outage | at once |
@@ -37,3 +37,10 @@ The drawing first (PR 1)
 4. What happens before the visit counter starts is sent when it does, with the time it happened. A visit that
    ends before then is not counted.
 5. The surveys add-on of the visit counter (54 KB, unused) is not downloaded.
+
+Recovery after a dropped connection (PR 2)
+6. A tile that fails is asked for again after 4 and 15 seconds while it is still on the map, once more when
+   another tile gets through, and once each time the browser is back online or the page is shown again. A
+   tile that keeps failing is asked for three times by the clock, not without end.
+7. The names and the bus timetable are tried again after a failure (5, 10, 20, 40 seconds, then only when
+   the connection is back or the page is shown again). The buses wait only for the first try at the names.
