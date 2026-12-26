@@ -161,3 +161,13 @@
 - **Anything seeded on a running count reshuffles when data is added.** Lamp positions were seeded on the number
   of street pieces so far; adding Shelburne moved nearly every lamp in Burlington. Seed on the thing's own id.
 
+
+## Widening the data box again (Essex, 2026-12-25)
+- `runs/labels-cache/*.json` holds the Overpass answers by name, not by box. After changing `BBOX`, delete those
+  files or the rerun silently reuses the old area (the street count not moving is the tell).
+- The old boxes were tighter than the map: `labels.BBOX` stopped at -73.13 while the public ground runs east of
+  it, so streets wholly east of that line had no names or lamps. Widening the box for new ground fixes that on
+  the public map too, and the About numbers test catches it. Update the page to the new count; do not narrow the
+  data to keep an old number.
+- Keep each widened file lean with an old-edge rule (`OLD_EAST`): beyond the old edge keep only what touches the
+  map or a piece in `WITH_OVERLAYS`. Without it labels.json grew by 200 KB of names nobody is shown.

@@ -22,7 +22,7 @@ export const SOURCES = {
 };
 const TIMEOUT_MS = 3000;                 // up to three calls in a row stay under Vercel's 10 s
 const MAX_PTS = 2;
-const BOX = { lat: [44.35, 44.6], lon: [-73.35, -73.05] };   // the drawn area and a margin
+const BOX = { lat: [44.35, 44.6], lon: [-73.35, -73.0] };   // the drawn area and a margin
 
 // "lat,lon;lat,lon" -> [[lat, lon]], or null if anything is off
 export function parsePoints(s) {

@@ -1191,6 +1191,33 @@ test('R12 R13 names, lights, cars, pins and building taps reach new ground only 
   }
 });
 
+test('R12 Essex Junction gets names, lamps and lit windows only for a visitor who is shown Essex', async () => {
+  const ESSEX = { 0: [{ kind: 'ext-essex-core-a0-1', area: 'essex-core', bounds: [-28672, -32768, 4096, -12288] }] };
+  const FIVE = [44.4906, -73.1110];                                     // Five Corners, Essex Junction
+  for (const [search, want] of [['', false], ['?ext', true]]) {
+    const { ctx, page, errors } = await openWithTiles({ ...BASE_MAN, ext_preview: ESSEX }, search);
+    const spot = await page.evaluate(([lat, lon]) => { const I = window.__iso; const [x, y] = I.latLonToPx(0, lat, lon, 100); return { x, y, on: I.onMap(0, x, y), on1: I.onMap(1, x, y) }; }, FIVE);
+    const b = ESSEX[0][0].bounds;
+    assert.ok(spot.x >= b[0] && spot.x <= b[2] && spot.y >= b[1] && spot.y <= b[3], `Five Corners is inside the piece's box (${spot.x}, ${spot.y})`);
+    assert.equal(spot.on, want, 'Essex ground counts only when it is shown');
+    assert.equal(spot.on1, false, 'and only from a side it is on the preview from');
+    await page.evaluate(([x, y]) => window.__iso.map.setView([-y, x], 0, { animate: false }), [spot.x, spot.y]);
+    await page.click('#layers-btn');
+    await page.check('input[name=time][value=night]');
+    await page.waitForFunction(() => window.__iso.lights.data, null, { timeout: 8000 });
+    await page.waitForTimeout(1500);
+    const seen = await page.evaluate(() => ({ ...window.__iso.lights.count, names: window.__iso.labels.shown }));
+    if (want) {
+      assert.ok(seen.lamps > 5 && seen.windows > 20, `the junction is lit: ${JSON.stringify(seen)}`);
+      assert.ok(seen.names.some(n => ['Pearl Street', 'Main Street', 'Park Street', 'Maple Street', 'Lincoln Street'].includes(n)), seen.names.join(', '));
+    } else {
+      assert.deepEqual([seen.lamps, seen.windows, seen.names], [0, 0, []], 'nothing is drawn over ground that is not shown');
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test('R12 a point in a piece\'s box but off its ground (open lake, or land that piece does not cover) gets no names or lights', async () => {
   const { ctx, page, errors } = await openWithTiles({ ...BASE_MAN, ext_preview: EXT }, '?ext');
   // farmland east of the village: inside the tiles' rectangle, outside Shelburne's drawn ground

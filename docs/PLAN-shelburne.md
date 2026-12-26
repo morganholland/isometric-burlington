@@ -71,8 +71,11 @@
   `streetlife.py` keeps streets and lights on the map's ground plus the pieces in `ext.WITH_OVERLAYS`. The viewer
   shows all of these only on ground the visitor is shown (`onMap` in `viewer/app.js`, outlines in
   `viewer/ext-lite.json`, written by `pipeline/ext.py`), so without `?ext` the map and its places list are as before.
-  When Essex or Charlotte reach the preview: add the piece to `WITH_OVERLAYS`, widen `BBOX` in `labels.py` and
-  `buildings.py`, rerun the three scripts.
+  **Essex core added 2026-12-25** the same way (`WITH_OVERLAYS`, `BBOX` east to -73.02 in `labels.py` and
+  `buildings.py`, three scripts rerun). East of each script's old edge (`OLD_EAST`) only names and buildings on the
+  map or on new ground are kept. Side effect on the public map: its east edge past -73.13 gained street names and
+  lamps it never had, so the About page now says 973 streets and 7,983 lamps. No hand-picked places for Essex yet.
+  For Charlotte: add `charlotte-west` to `WITH_OVERLAYS`, move `BBOX` south and west as needed, rerun.
 - **Waiting on Morgan:** his look at the preview; the 10 hour card; Chrome awake for the Colab runs.
 - **Not started:** slice 5 (go live). Site wording that names Shelburne waits for go-live.
 - **Stubbed:** buses. `viewer/transit.json` was not rebuilt, so buses on Shelburne Road still vanish at 44.39,
