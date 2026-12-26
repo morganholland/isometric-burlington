@@ -8,10 +8,18 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # The two halves share nothing, so they run side by side: the check takes as long as the slower one.
+  # The JavaScript and Python halves share nothing, so they run side by side: the check takes as long as the slowest job.
+  # The browser tests are split into four shares, one machine each (scripts/test-js.mjs); the quick
+  # JavaScript tests ride along with share 1. Every share must be green.
   js:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4]
+    env:
+      TEST_SHARD: ${{ matrix.share }}/4
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

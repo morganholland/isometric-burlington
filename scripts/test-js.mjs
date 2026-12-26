@@ -1,12 +1,19 @@
 #!/usr/bin/env node
 // Runs the JavaScript tests. The browser tests (tests/viewer.test.mjs) spend most of their time waiting on
-// a page, so they run as several shares side by side, each with its own browser and its own port; the quick
-// tests run beside them. Fails if any share fails, or if the shares do not add up to every browser test once.
-// VIEWER_SHARDS=1 runs the browser tests in one piece, as before.
+// a page, so they run as several shares, each with its own browser, its own port and every Nth test.
+//   npm test                    two shares side by side on this machine, beside the quick tests
+//   VIEWER_SHARDS=1 npm test    the browser tests in one piece, as they always ran
+//   TEST_SHARD=2/4 npm test     only that share (GitHub runs four machines, one share each; the quick
+//                               tests ride along with share 1)
+// Fails if any share fails, skips or runs a different number of tests than it kept, and, when all the
+// shares run here, unless they add up to every browser test exactly once.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 
-const SHARDS = Math.max(1, +(process.env.VIEWER_SHARDS || 4));
+const only = /^(\d+)\/(\d+)$/.exec(process.env.TEST_SHARD || '');
+if (process.env.TEST_SHARD && !only) { console.error(`TEST_SHARD must look like 2/4, got "${process.env.TEST_SHARD}"`); process.exit(1); }
+const SHARDS = only ? +only[2] : Math.max(1, +(process.env.VIEWER_SHARDS || 2));
+const mine = only ? [+only[1]] : Array.from({ length: SHARDS }, (_, i) => i + 1);
 const VIEWER = 'tests/viewer.test.mjs';
 const quick = fs.readdirSync('tests').filter(f => f.endsWith('.test.mjs')).map(f => `tests/${f}`).filter(f => f !== VIEWER).sort();
 
@@ -21,8 +28,8 @@ function run(label, files, env = {}) {
 }
 const count = (out, what) => +(new RegExp(`^# ${what} (\\d+)$`, 'm').exec(out)?.[1] ?? NaN);
 
-const jobs = [run('quick tests', quick)];
-for (let k = 1; k <= SHARDS; k++) {
+const jobs = mine.includes(1) ? [run('quick tests', quick, { TEST_SHARD: '' })] : [];
+for (const k of mine) {
   jobs.push(run(`browser tests ${k}/${SHARDS}`, [VIEWER], { TEST_SHARD: `${k}/${SHARDS}`, VIEWER_PORT: String(4817 + k) }));
 }
 const results = await Promise.all(jobs);
@@ -42,9 +49,9 @@ for (const r of results) {
   }
 }
 const total = [...totals][0];
-if (totals.size !== 1 || kept !== total || !(total > 0)) {
-  failed = true; console.error(`browser tests: the shares ran ${kept} tests between them, the file has ${[...totals].join(' or ') || 'an unknown number'}`);
+if (totals.size !== 1 || !(total > 0) || !(kept > 0) || (!only && kept !== total)) {
+  failed = true; console.error(`browser tests: the shares here ran ${kept} tests between them, the file has ${[...totals].join(' or ') || 'an unknown number'}`);
 }
 if (!(tests > 0) || tests !== pass) failed = true;
-console.log(`\n# all JavaScript tests: ${pass} of ${tests} passed (${total} browser tests in ${SHARDS} shares)${failed ? ' — FAILED' : ''}`);
+console.log(`\n# all JavaScript tests: ${pass} of ${tests} passed (${kept} of ${total} browser tests here, ${mine.length} of ${SHARDS} shares)${failed ? ' — FAILED' : ''}`);
 process.exit(failed ? 1 : 0);
