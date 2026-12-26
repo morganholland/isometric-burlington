@@ -25,6 +25,7 @@ export class PlaneLayer {
     this.resize(); addEventListener('resize', () => this.resize());
     map.on('zoomstart', () => { this.zooming = true; });
     map.on('zoomend', () => { this.zooming = false; });
+    document.addEventListener('visibilitychange', () => this.wake()); addEventListener('online', () => this.wake());
     requestAnimationFrame(t => this.frame(t));
   }
   resize() {
@@ -32,15 +33,26 @@ export class PlaneLayer {
     this.c.width = innerWidth * d; this.c.height = innerHeight * d; this.ctx.setTransform(d, 0, 0, d, 0, 0);
   }
   async poll() {
+    clearTimeout(this.timer);
+    if (this.busy) return;               // an answer is on its way: it sets the next ask itself
     if (this.on && document.visibilityState !== 'hidden') {
+      this.busy = true; this.polledAt = performance.now();
       try {
         const r = await fetch(this.url, { cache: 'no-store' });
         const j = await r.json();
         this.list = j.ac || []; this.fetchedAt = performance.now(); this.failures = 0;
       } catch { this.failures++; }
+      this.busy = false;
     }
     // back off when the service is unreachable
-    setTimeout(() => this.poll(), Math.min(120000, 10000 * 2 ** Math.min(this.failures, 4)));
+    this.timer = setTimeout(() => this.poll(), Math.min(120000, 10000 * 2 ** Math.min(this.failures, 4)));
+  }
+  // back in view or back online: ask now, not at the next tick (up to 10 s away, or two minutes after
+  // failures). Not before the first ask, which waits its turn behind the map, and never more often than
+  // the usual ten seconds.
+  wake() {
+    if (this.polledAt == null || document.visibilityState === 'hidden' || performance.now() - this.polledAt < 10000) return;
+    this.failures = 0; this.poll();
   }
   screen(lat, lon, u) {
     const [e, n] = llaToEnu(lat, lon, 0);
