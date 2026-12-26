@@ -4,8 +4,12 @@ on:
     branches: [main]
     paths-ignore: ['jobs/**']
   pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  test:
+  # The two halves share nothing, so they run side by side: the check takes as long as the slower one.
+  js:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -17,5 +21,12 @@ jobs:
       - run: pip install shapely pyproj numpy
       - run: npm ci && npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
       - run: npm test
-      - run: pip install pytest boto3 requests pillow && pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: python3 -m pytest -q tests/
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install shapely pyproj numpy pytest pytest-xdist boto3 requests pillow && pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python3 -m pytest -q -n auto tests/
