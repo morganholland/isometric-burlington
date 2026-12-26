@@ -658,16 +658,22 @@ function applySky() {
   $('#status').textContent = `Burlington ${t}` + (ww ? ` · ${ww.tempF != null ? ww.tempF + '°F ' : ''}${ww.text.toLowerCase()}` : '')
     + (inches ? ` · ${inches}″ of snow on the ground` : '');
 }
+let weatherAt = -Infinity, weatherTried = -Infinity;      // the last weather that arrived, the last ask
 async function refreshWeather() {
+  if (document.visibilityState === 'hidden') return;      // nobody is looking: ask when they are
+  weatherTried = performance.now();
   // each is shown as soon as it is in: one slow service does not hold up the other
   await Promise.all([
-    fetchWeather().then(w => { state.weather = w; applySky(); }).catch(() => { /* keep last */ }),
+    fetchWeather().then(w => { state.weather = w; weatherAt = performance.now(); applySky(); }).catch(() => { /* keep last */ }),
     fetchSnowDepth().then(d => { state.snowDepth = d; applySky(); }).catch(() => { /* keep last */ }),
   ]);
   applySky();
 }
 setInterval(applySky, 30000);
 setInterval(refreshWeather, 10 * 60000);
+// back in view or back online with no weather from the last ten minutes: ask now (ten seconds apart at most)
+const weatherWake = () => { if (document.visibilityState !== 'hidden' && performance.now() - weatherAt >= 10 * 60000 && performance.now() - weatherTried >= 10000) refreshWeather(); };
+document.addEventListener('visibilitychange', weatherWake); for (const e of ['online', 'pageshow']) addEventListener(e, weatherWake);
 
 // ---------- controls ----------
 $('#rot-left').addEventListener('click', () => rotate(-1));

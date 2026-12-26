@@ -17,8 +17,8 @@ frames drawn) are the evidence.
 | 1. The drawing first | live (PR 51) | slow phone: whole first screen of map 7.2 s, names 6.8 s | 4.4 s, 5.7 s |
 | 2. Recover after a dropped connection | live (PR 52) | 10 s without a connection: 12 of 12 tiles still blank 20 s after it is back, names and buses gone until a reload | 0 of 12 blank, names and buses back |
 | 3. No filter pass over the map by day | live (PR 53) | 28 render passes | 27, same pixels |
-| 4. One clock formatter, not one per call | PR open | 75 µs a call in Chromium (50 in Node), 2.5 calls a frame | 12 µs (4 in Node) |
-| 5. Planes and weather wake with the tab | next | planes up to 70 s late after an outage | at once |
+| 4. One clock formatter, not one per call | live (PR 54) | 75 µs a call in Chromium (50 in Node), 2.5 calls a frame | 12 µs (4 in Node) |
+| 5. Planes and weather wake with the tab | PR open | planes up to 70 s late after an outage (120 s at worst); 12 weather requests an hour from every hidden tab | at once; none |
 | 6. Smaller bus timetable file | next | 118 KB on the wire | 34 KB |
 
 Dropped after checking: cloud shadows at quarter size (changes 74% of pixels, no gain), preloading tiles from
@@ -52,3 +52,10 @@ No filter pass by day (PR 3)
 One clock formatter (PR 4)
 9. The Burlington clock gives the same date, weekday and second as one worked out from scratch, for any
    run of times, the hours around clock changes included.
+
+Planes and weather wake with the tab (PR 5)
+10. When the page is shown again or the connection is back, planes are asked for at once: not before
+    their first turn behind the map, not within ten seconds of the last ask, never two asks at a time. A
+    page opened hidden asks when it is first shown. An ask with no answer in 15 seconds counts as failed.
+11. A hidden page asks for neither planes nor weather. Shown again, or back online, with no weather from the
+    last ten minutes, it asks at once (ten seconds apart at most).
