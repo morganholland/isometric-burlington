@@ -18,7 +18,7 @@ What was learned speeding up the checks in December 2026.
 
 - **Four browsers on one four-core machine is not four times faster and is riskier.** Each share took about 50 s instead of 25 s, and under load a test that hovers a moving plane missed it. One machine per share has no such contention. If you raise the local share count, expect timing-sensitive tests (anything after a fixed `waitForTimeout`) to be the first to fail.
 - **`playwright install --with-deps` is the step that stalls.** It refetches system packages from the Ubuntu mirror: usually 15 s, but 3 to 4 minutes on 2 of 89 runs, and again on the first split run. The GitHub machines already have what Chromium needs, so the workflow starts Chromium once and only fetches packages if that fails. More machines means more chances to hit a slow step like this, so remove such steps before splitting.
-- **Tests that return early when a file is missing can never fail.** Two tests looked for a picture in one old session's scratch folder and returned when it was not there, so they passed everywhere and tested nothing (removed in the cleanup that followed this change). If a test needs a real picture, commit a small one under `tests/` or build it in the test.
+- **Tests that return early when a file is missing can never fail.** Two tests looked for a picture in one old session's scratch folder and returned when it was not there, so they passed everywhere and tested nothing (deleted Dec 2026). If a test needs a real picture, commit a small one under `tests/` or build it in the test.
 - The checks were healthy before this: 89 runs in 30 days, one failure, and that one caught a real mistake. Ten full local runs in a row found no flaky test.
 
 ## Next speedups, if wanted

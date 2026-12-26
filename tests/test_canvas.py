@@ -44,14 +44,3 @@ def test_fit_level_finds_a_lake_below_the_prediction_but_ignores_a_flat_lot_abov
     np.testing.assert_array_equal(W.fit_level(lot, lv), lv)
     harbour = np.zeros((n * 16, n * 16)); harbour[:, :300] = 15.0                 # lake where predicted
     assert W.lake_band(harbour, W.fit_level(harbour, np.full((n, n), -0.3)))[:, 500].all()
-
-
-def test_real_far_lake_block_is_pinned_after_fitting_if_available():
-    from PIL import Image
-    p = Path("/tmp/claude-0/-home-claude/947987d5-f133-5f09-bc6c-9548a41bac12/scratchpad/map/h_a3_-16384_-20480.png")
-    if not p.exists():
-        return
-    h = W.heights_from_png(np.asarray(Image.open(p).convert("RGBA")))
-    lv = W.fit_level(h, W.lake_level_cells(3, -16384, -20480, 256, 256))
-    w, _ = W.plan(W.water_pixels(h, lv), np.isnan(h), W.lake_band(h, lv))
-    assert (w.numpy()[:30] >= 0.999).mean() > 0.5      # the open lake along the top
