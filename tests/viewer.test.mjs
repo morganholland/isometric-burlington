@@ -1031,7 +1031,8 @@ test('Champ surfaces in the lake and says it is a legend when tapped', async () 
 // a site with tiles, without the real bucket: every tile is one small picture, and the manifest is ours
 // inline: the manifest is written into the page, as the build does for the live site; otherwise it is fetched.
 // tileDelay holds every tile back that many ms; asked then also lists the site's own data files, in order.
-async function openWithTiles(manifest, search = '', { inline = false, tileDelay = 0 } = {}) {
+// failFirst: each tile and the names file fail the first time they are asked for, as on a dropped connection.
+async function openWithTiles(manifest, search = '', { inline = false, tileDelay = 0, failFirst = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
   const page = await ctx.newPage();
   const errors = [], asked = [];
@@ -1045,8 +1046,12 @@ async function openWithTiles(manifest, search = '', { inline = false, tileDelay 
   await page.route('**/api/flights', r => r.fulfill({ json: { now: Date.now(), ac: [] } }));
   await page.route('**/api.open-meteo.com/**', r => r.fulfill({ json: { current: { snow_depth: 0 } } }));
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==', 'base64');
+  const seen = new Set();
+  const drop = r => { const u = r.request().url(); if (!failFirst || seen.has(u)) return false; seen.add(u); r.abort('internetdisconnected'); return true; };
+  if (failFirst) await page.route('**/labels.json', r => { if (!drop(r)) r.fallback(); });
   await page.route('http://tiles.test/**', async r => {
     asked.push(new URL(r.request().url()).pathname);
+    if (drop(r)) return;
     if (tileDelay) { await new Promise(res => setTimeout(res, tileDelay)); asked.push('tile done'); }
     r.fulfill({ contentType: 'image/png', body: png });
   });
@@ -1076,6 +1081,48 @@ test('first load: the drawing comes first, then the names, then buses and the re
   assert.ok(at('/transit.json') > at('/labels.json'), `buses after the names: ${asked.join(' ')}`);
   assert.ok(await page.evaluate(() => window.__iso.labels.data != null), 'the names did arrive');
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+const tilesDrawn = page => page.evaluate(() => { const im = [...document.querySelectorAll('.iso-tiles img.leaflet-tile')]; return [im.filter(i => i.complete && i.naturalWidth === 2).length, im.length]; });
+
+test('dropped connection: tiles that failed are asked for again by themselves, without a zoom', async () => {
+  const { ctx, page, asked } = await openWithTiles(BASE_MAN, '', { inline: true, failFirst: true });
+  await page.waitForTimeout(1500);
+  const [drawn0, n] = await tilesDrawn(page);
+  assert.ok(n > 0 && drawn0 === 0, `every tile failed at first: ${drawn0} of ${n}`);
+  await page.waitForFunction(() => { const im = [...document.querySelectorAll('.iso-tiles img.leaflet-tile')]; return im.length && im.every(i => i.complete && i.naturalWidth === 2); }, null, { timeout: 8000 });
+  const tiles = asked.filter(p => p.endsWith('.webp'));
+  assert.equal(tiles.length, 2 * new Set(tiles).size, 'each tile was asked for exactly twice');
+  await ctx.close();
+});
+
+test('dropped connection: when the browser is back online the tiles and the names come back at once', async () => {
+  const { ctx, page } = await openWithTiles(BASE_MAN, '', { inline: true, failFirst: true });
+  await page.waitForTimeout(1200);
+  assert.equal((await tilesDrawn(page))[0], 0);
+  assert.equal(await page.evaluate(() => window.__iso.labels.data != null), false, 'the names failed too');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForFunction(() => { const im = [...document.querySelectorAll('.iso-tiles img.leaflet-tile')]; return im.length && im.every(i => i.complete && i.naturalWidth === 2) && window.__iso.labels.data != null; }, null, { timeout: 2500 });
+  assert.ok(await page.evaluate(() => !!window.__iso.buses.data), 'the buses did not wait for the second try at the names');
+  await ctx.close();
+});
+
+test('dropped connection: a tile that keeps failing is not asked for without end', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 900, height: 600 } });
+  const page = await ctx.newPage();
+  const html = fs.readFileSync('site/index.html', 'utf8').replace(/tileBase: "[^"]*"/, 'tileBase: "http://tiles.test"').replace(/manifest: .* \};<\/script>/, () => `manifest: ${JSON.stringify(BASE_MAN)} };</script>`);
+  await page.route(u => u.href.startsWith(URL0) && (u.pathname === '/' || u.pathname === '/index.html'), r => r.fulfill({ contentType: 'text/html', body: html }));
+  await page.route('**/api/flights', r => r.fulfill({ json: { now: Date.now(), ac: [] } }));
+  await page.route('**/api.open-meteo.com/**', r => r.fulfill({ json: { current: { snow_depth: 0 } } }));
+  const asked = [];
+  await page.route('http://tiles.test/**', r => { asked.push(r.request().url()); r.fulfill({ status: 404, body: 'no' }); });
+  await page.clock.install();
+  await page.goto(URL0);
+  await page.waitForFunction(() => window.__iso && window.__iso.map._loaded);
+  for (let i = 0; i < 12; i++) { await page.clock.runFor(10000); await page.waitForTimeout(60); }   // two minutes
+  const n = new Set(asked).size;
+  assert.ok(n > 0 && asked.length === 3 * n, `first ask and two more per tile: ${asked.length} for ${n}`);
   await ctx.close();
 });
 

@@ -17,6 +17,7 @@ import { viewHash, readViewHash, readList, listAngle, readMoment, shareLink, sna
 import { MomentLayer, groundSnow, fetchSnowDepth, FW_SITE, CHAMP_SPOTS } from './moments.js';
 import { initTracking, track } from './track.js';
 import { afterTiles, afterNames } from './later.js';
+import { again, retryTiles } from './retry.js';
 
 initTracking(undefined, afterNames);
 // neither wait is open-ended: 8 seconds for the first tiles, then 8 more for the names, whatever goes wrong
@@ -82,10 +83,10 @@ function extLayerFor(a, e) {
     getTileUrl(c) { return `${TILE_BASE}/${e.kind}/a${a}/${c.z}/${c.x}/${c.y}.webp`; },
   });
   const m = state.manifest, [x0, y0, x1, y1] = e.bounds;
-  return new Layer('', {
+  return retryTiles(new Layer('', {
     tileSize: 512, minZoom: -7, maxZoom: 3, minNativeZoom: m.minZoom, maxNativeZoom: m.maxZoom,
     bounds: L.latLngBounds(toLL(x0, y1), toLL(x1, y0)), noWrap: true, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', keepBuffer: 3, updateWhenZooming: false, className: 'iso-tiles iso-ext',
-  });
+  }));
 }
 
 function tileLayerFor(a, kind) {
@@ -93,10 +94,10 @@ function tileLayerFor(a, kind) {
     getTileUrl(c) { return `${TILE_BASE}/${kind}/a${a}/${c.z}/${c.x}/${c.y}.webp`; },
   });
   const m = state.manifest;
-  return new Layer('', {
+  return retryTiles(new Layer('', {
     tileSize: 512, minZoom: -7, maxZoom: 3, minNativeZoom: m.minZoom, maxNativeZoom: m.maxZoom,
     bounds: mapBounds(a), noWrap: true, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', keepBuffer: 3, updateWhenZooming: false, className: 'iso-tiles',
-  });
+  }));
 }
 
 // Areas drawn at double detail are one more zoom level that exists only inside their bounds: a second layer
@@ -112,10 +113,10 @@ function detailLayerFor(a, d) {
     getTileUrl(c) { return `${TILE_BASE}/${d.kind}/a${a}/${c.z}/${c.x}/${c.y}.webp`; },
   });
   const [x0, y0, x1, y1] = d.bounds;
-  return new Layer('', {
+  return retryTiles(new Layer('', {
     tileSize: 512, minZoom: 0.5, maxZoom: 3, minNativeZoom: d.zoom, maxNativeZoom: d.zoom, zIndex: 2,
     bounds: L.latLngBounds(toLL(x0, y1), toLL(x1, y0)), noWrap: true, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', keepBuffer: 2, updateWhenZooming: false, className: 'iso-tiles iso-detail',
-  });
+  }));
 }
 
 function showAngle(a, centerPx, zoom) {
@@ -497,7 +498,8 @@ function onMap(a, x, y) {
 const labels = new LabelLayer($('#labels'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
 labels.reserved = placeBoxes;
 // one download feeds the names and the places
-afterTiles.then(() => fetch('labels.json')).then(r => r.ok ? r.json() : Promise.reject(new Error(`labels ${r.status}`))).then(d => {
+// a failed download is tried again (retry.js); the buses and the rest only wait for the first try
+afterTiles.then(() => again(() => fetch('labels.json').then(r => r.ok ? r.json() : Promise.reject(new Error(`labels ${r.status}`))), { first: afterNames.open })).then(d => {
   labels.skip = new Set((d.places || []).map(p => p[0]));
   labels.use(d);
   moments.useStreets(d.streets || []);
@@ -505,7 +507,7 @@ afterTiles.then(() => fetch('labels.json')).then(r => r.ok ? r.json() : Promise.
   if (d.places) setupPlaces(d);
 }).catch(() => { labels.data = null; }).finally(afterNames.open);
 const buses = new BusLayer($('#buses'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
-afterNames.then(() => buses.load('transit.json', 'amtrak.json')).catch(() => { buses.data = null; });
+afterNames.then(() => again(() => buses.load('transit.json', 'amtrak.json'))).catch(() => { buses.data = null; });
 const planes = new PlaneLayer($('#planes'), map, toLL, () => state.angle);
 afterNames.then(() => planes.poll());
 const cars = new CarLayer($('#cars'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
