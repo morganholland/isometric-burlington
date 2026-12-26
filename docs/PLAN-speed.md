@@ -32,8 +32,8 @@ The drawing first (PR 1)
 1. The page carries the tile manifest, so the first tiles are asked for without a request for it.
 2. The names file is asked for only once the first screen of tiles has arrived; buses, the train, cars,
    lights, planes and the visit counter only once the names have arrived (or failed).
-3. A view with no tile on its way (nothing drawn, or none of the main drawing in view) waits for nothing, and
-   nothing waits longer than 8 seconds for tiles.
+3. A view with no tile on its way (nothing drawn, or none of the main drawing in view) waits for nothing.
+   Nothing waits longer than 8 seconds for tiles, or 8 more for the names.
 4. What happens before the visit counter starts is sent when it does, with the time it happened. A visit that
    ends before then is not counted.
 5. The surveys add-on of the visit counter (54 KB, unused) is not downloaded.

@@ -1079,6 +1079,22 @@ test('first load: the drawing comes first, then the names, then buses and the re
   await ctx.close();
 });
 
+test('first load: a names file that never answers does not hold back the buses for good', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+  const page = await ctx.newPage();
+  await page.route('**/api/flights', r => r.fulfill({ json: { now: Date.now(), ac: [] } }));
+  await page.route('**/api.open-meteo.com/**', r => r.fulfill({ json: { current: { snow_depth: 0 } } }));
+  await page.route('**/labels.json', () => {});   // never answered
+  await page.clock.install();
+  await page.goto(URL0);
+  await page.waitForFunction(() => window.__iso);
+  await page.clock.runFor(7000);
+  assert.equal(await page.evaluate(() => !!window.__iso.buses.data), false, 'still waiting for the names');
+  await page.clock.runFor(2000);
+  await page.waitForFunction(() => window.__iso.buses.data, null, { timeout: 5000 });
+  await ctx.close();
+});
+
 test('first load: with nothing drawn in view there is nothing to wait for, and the names load at once', async () => {
   // only the turned views are drawn here: the opening view has no tile layer at all
   const { ctx, page, errors, asked } = await openWithTiles({ ...BASE_MAN, angles: [null, 'map-v1', 'map-v1', 'map-v1'] }, '', { inline: true, tileDelay: 900 });

@@ -58,5 +58,5 @@ export function track(event, props = {}) {
   log.push({ event, props });
   // look posthog up on every call: the loader swaps the stub for the real client once it arrives
   if (live && !ready) early.push([event, props, new Date()]);
-  else if (live) try { window.posthog.capture(event, props); } catch {}
+  else if (live) try { window.posthog.capture(event, props, { timestamp: new Date() }); } catch {}
 }
