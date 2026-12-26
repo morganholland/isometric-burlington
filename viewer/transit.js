@@ -8,11 +8,14 @@ const BOX = { len: 12.2, wid: 2.6, hgt: 3.2 };   // a 40-ft bus, metres
 export const TRAIN = { cars: [21, 26, 26, 26, 26, 26], gap: 1.5, wid: 3.1, hgt: 4.3 };
 
 // "now" in Burlington: service date (YYYYMMDD), weekday bit (Mon = 0) and seconds after midnight
+// one formatter for the page's life: making one costs six times what using it does, and this runs a few
+// times a frame
+const CLOCK = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', weekday: 'short', hourCycle: 'h23',
+});
 export function burlingtonClock(date = new Date()) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', weekday: 'short', hourCycle: 'h23',
-  }).formatToParts(date).map(x => [x.type, x.value]));
+  const p = Object.fromEntries(CLOCK.formatToParts(date).map(x => [x.type, x.value]));
   const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(p.weekday);
   return { ymd: `${p.year}${p.month}${p.day}`, wd, s: +p.hour * 3600 + +p.minute * 60 + +p.second + date.getMilliseconds() / 1000 };
 }
