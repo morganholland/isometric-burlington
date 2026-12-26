@@ -814,6 +814,49 @@ test('people who ask for less motion start without cars or moments; a fireworks 
   await ctx.close();
 });
 
+test('by day with no snow the drawing carries no colour filter; at night or under snow it does', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 900, height: 700 } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.route('**/api/flights', r => r.fulfill({ json: { now: Date.now(), ac: [] } }));
+  await page.goto(URL0);
+  await page.waitForFunction(() => window.__iso);
+  // the filter eases over 0.6 s: read where it is heading, not where it is
+  const filter = () => page.evaluate(() => {
+    const el = document.querySelector('.leaflet-tile-pane');
+    el.style.transition = 'none';
+    const f = getComputedStyle(el).filter;
+    el.style.transition = '';
+    return f;
+  });
+  await page.click('#layers-btn');
+  await page.check('input[name=time][value=day]');
+  await page.check('input[name=wx][value=clear]');
+  assert.equal(await filter(), 'none', 'a clear day');
+  await page.check('input[name=time][value=night]');
+  assert.match(await filter(), /brightness\(0\.45\)/, 'night darkens the drawing');
+  await page.check('input[name=time][value=day]');
+  assert.equal(await filter(), 'none', 'day again');
+  await page.check('input[name=wx][value=snow]');
+  assert.match(await filter(), /brightness\(1\.3\)/, 'snow whitens it');
+  await page.check('input[name=wx][value=rain]');
+  assert.equal(await filter(), 'none', 'rain by day leaves the drawing alone');
+  // a trace of snow too thin for the stylesheet to see counts as none; the thinnest it sees does not
+  for (const [snow, plain] of [[0.0004, true], [0.0006, false]]) {
+    assert.equal(await page.evaluate(s => {
+      const I = window.__iso;
+      I.state.timeMode = 'day'; I.state.weatherMode = 'live'; I.state.weather = { kind: 'clear', text: 'Clear' };
+      I.state.snowDepth = 0.01 + s * 0.09;
+      I.applySky();
+      return document.body.classList.contains('plain-tiles');
+    }, snow), plain, `snow ${snow}`);
+    assert.equal(await filter() === 'none', plain, `filter with snow ${snow}`);
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('night: lamps, windows and the airfield light up; by day nothing glows or downloads', async () => {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 880 } });
   const page = await ctx.newPage();

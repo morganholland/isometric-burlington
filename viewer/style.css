@@ -15,6 +15,7 @@ html,body{height:100%;margin:0;background:var(--ground);color:var(--ink);font:14
 .leaflet-container{background:transparent;font:inherit}
 .iso-tiles{image-rendering:auto}
 .leaflet-tile-pane{filter:brightness(calc((1 - var(--night)*.55) * (1 + var(--snow,0)*.3))) contrast(calc(1 - var(--snow,0)*.2)) saturate(calc((1 - var(--night)*.35) * (1 - var(--snow,0)*.6)));transition:filter .6s}
+body.plain-tiles .leaflet-tile-pane{filter:none}
 /* snow lying on the ground: a cold white lifted over the drawing (it lightens the dark greens and roofs most),
    in its own pane under the night tint so a snowy night is still night. --snow is 0..1. */
 .leaflet-snow-pane{pointer-events:none;mix-blend-mode:screen}

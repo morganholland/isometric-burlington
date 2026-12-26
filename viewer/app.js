@@ -649,6 +649,9 @@ function applySky() {
   const snow = groundSnow(state.weatherMode, state.snowDepth, (state.weather?.kind) === 'snow');
   document.documentElement.style.setProperty('--snow', snow.toFixed(3));
   document.body.classList.toggle('has-snow', snow > 0);
+  // by day with no snow the map's colour filter changes nothing: drop it, and the browser skips a whole pass
+  // over the drawing. The same rounded numbers the stylesheet gets decide it.
+  document.body.classList.toggle('plain-tiles', +night.toFixed(3) === 0 && +snow.toFixed(3) === 0);
   const t = new Date().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
   const ww = state.weather;
   const inches = state.weatherMode === 'live' && state.snowDepth != null && state.snowDepth >= 0.01 ? Math.round(state.snowDepth * 39.37) : 0;
