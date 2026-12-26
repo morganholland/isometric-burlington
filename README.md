@@ -23,6 +23,6 @@ Tiny London; imagery Google Photorealistic 3D Tiles via Cesium ion; drawn with Q
    Plan and limits: `docs/PLAN-street-life.md`. Things learned along the way: `docs/learnings/`.
 
 ## Tests
-`npm test` – grid/renderer/viewer registration + desktop and phone browser checks.
+`npm test` – grid/renderer/viewer registration + desktop and phone browser checks. The browser checks run as two shares side by side (`VIEWER_SHARDS=1 npm test` for one piece); see [docs/learnings/tests-and-checks.md](docs/learnings/tests-and-checks.md).
 
 Licences: Google 3D Tiles and Qwen-Image-2.1 (research licence) – non-commercial hobby project.
