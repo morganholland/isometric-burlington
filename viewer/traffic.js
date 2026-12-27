@@ -5,6 +5,7 @@
 // see a car.
 import { llaToEnu, enuToPx, pxToEnu } from './geo.js';
 import { burlingtonClock } from './transit.js';
+import { unpackStreets } from './packed.js';
 
 export const CAR_MIN_ZOOM = -3.25;
 const SPEED = [26, 13, 12, 11, 8.5, 11];          // m/s by street class (motorway .. residential, slip road)
@@ -246,9 +247,9 @@ export class CarLayer {
     this.loading = true;
     try {
       await this.wait;   // the page may hold this back until the drawing and the names are in
-      const r = await fetch('streets.json');
+      const r = await fetch('roads.json');
       if (!r.ok) throw new Error(`streets ${r.status}`);
-      this.sim = new Traffic(buildGraph(await r.json()));
+      this.sim = new Traffic(buildGraph(unpackStreets(await r.json())));
       this.aim();
     } catch { setTimeout(() => { this.loading = false; }, 60000); /* no streets, no cars; ask again in a minute */ }
   }

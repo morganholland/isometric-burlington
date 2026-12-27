@@ -12,6 +12,9 @@ node scripts/pack-transit.mjs viewer/transit.json site/timetable.json
 # the street names travel packed too (names.json, 40% smaller on the wire); labels.json is still served as it
 # is, for a page left open from before.
 node scripts/pack-names.mjs viewer/labels.json site/names.json
+# the street network and the night lights travel packed too (roads.json, glow.json); streets.json and
+# lights.json are still served as they are, for a page left open from before.
+node scripts/pack-streetlife.mjs viewer/streets.json site/roads.json viewer/lights.json site/glow.json
 if [ -n "${TILE_BASE:-}" ]; then scripts/fetch-manifest.sh "$TILE_BASE" site/manifest.json; fi
 # the manifest also goes into the page itself, so the first tiles do not wait for a second request
 TILE_BASE="${TILE_BASE:-}" node -e '
