@@ -213,8 +213,8 @@ export function isHidden(l, a, s) {
 }
 
 export class CarLayer {
-  constructor(canvas, map, toLL, getAngle, inRegion, url = 'streets.json') {
-    Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle, inRegion, url });
+  constructor(canvas, map, toLL, getAngle, inRegion) {
+    Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle, inRegion });
     this.on = !matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.night = 0; this.offsetMs = 0; this.sim = null; this.loading = false; this.zooming = false; this.last = 0; this.shown = 0;
     this.resize(); addEventListener('resize', () => { this.resize(); this.aim(); });
@@ -246,7 +246,7 @@ export class CarLayer {
     this.loading = true;
     try {
       await this.wait;   // the page may hold this back until the drawing and the names are in
-      const r = await fetch(this.url);
+      const r = await fetch('streets.json');
       if (!r.ok) throw new Error(`streets ${r.status}`);
       this.sim = new Traffic(buildGraph(await r.json()));
       this.aim();

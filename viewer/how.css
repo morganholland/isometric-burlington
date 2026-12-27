@@ -83,7 +83,6 @@ q{font-style:italic}
 @media (max-width:560px){
   .log li{grid-template-columns:1fr 118px;gap:4px 12px}
   .log time{grid-column:1 / -1;line-height:1.3}
-  .log-thumb{align-self:start}
 }
 
 /* Support card ("Help draw more of Vermont") */

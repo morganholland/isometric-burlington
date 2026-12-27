@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { readViewHash, readMoment } from '../viewer/share.js';
 import { latLonToPx, llaToEnu } from '../viewer/geo.js';
+import { insideRing } from '../viewer/buildings.js';
 
 const read = p => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const json = p => JSON.parse(read(p));
@@ -15,30 +16,14 @@ const lite = json('viewer/grid-lite.json');
 
 const EXPECTED_VENMO = 'https://venmo.com/morgan-holland?txn=pay&note=Isometric%20Burlington%20%E2%98%95';
 
-function inRegion(a, x, y) {
-  const poly = lite.angles[a].region; let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i], [xj, yj] = poly[j];
-    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
+const inRegion = (a, x, y) => insideRing(lite.angles[a].region, x, y);
 
 function imageSize(filePath) {
   const b = fs.readFileSync(filePath);
   if (b.slice(0, 4).toString('ascii') === 'RIFF' && b.slice(8, 12).toString('ascii') === 'WEBP') {
     const chunk = b.slice(12, 16).toString('ascii');
+    // every picture on the page is a plain lossy WebP; another kind fails below until it is taught here
     if (chunk === 'VP8 ') return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff];
-    if (chunk === 'VP8L') {
-      const bits = b.readUInt32LE(21);
-      return [(bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1];
-    }
-    if (chunk === 'VP8X') return [1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)];
-  }
-  if (b[0] === 0xff && b[1] === 0xd8) {
-    let i = 2;
-    while (i < b.length && !(b[i] === 0xff && b[i + 1] >= 0xc0 && b[i + 1] <= 0xc2)) i += 2 + b.readUInt16BE(i + 2);
-    return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
   }
   throw new Error(`unrecognised image format: ${filePath}`);
 }
@@ -60,8 +45,7 @@ test('the numbers row matches the data the map is built from', () => {
   const polys = region.type === 'MultiPolygon' ? region.coordinates : [region.coordinates];
   // the data files also hold new ground that is not on the public map yet (Shelburne and beyond): the page
   // counts only what stands on the map's own ground
-  const inRing = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > y) !== (r[j][1] > y) && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
-  const onMap = (lat, lon) => { const [e, n] = llaToEnu(lat, lon, 0); return polys.some(p => inRing(p[0], e, n)); };
+  const onMap = (lat, lon) => { const [e, n] = llaToEnu(lat, lon, 0); return polys.some(p => insideRing(p[0], e, n)); };
   const labels = json('viewer/labels.json');
   assert.equal(shown('streets'), new Set(labels.streets.filter(s => s[2].some(p => onMap(p[0], p[1]))).map(s => s[0])).size);
   const lights = json('viewer/lights.json');

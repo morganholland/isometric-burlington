@@ -168,14 +168,10 @@ test('outside Burlington the state record stands alone; roads, water and unnumbe
 
 const res = () => { const r = { headers: {} }; r.setHeader = (k, v) => { r.headers[k] = v; }; r.status = c => { r.code = c; return r; }; r.json = b => { r.body = b; return r; }; return r; };
 
-test('a source that is down is not "nothing there", and is not remembered for long', async () => {
+test('a source that is down is not "nothing there"', async () => {
   for (const down of [async () => ({ ok: false, status: 503 }), async () => ({ ok: true, json: async () => ({ error: { code: 429 } }) }), async () => { throw new Error('timeout'); }]) {
     await assert.rejects(lookup([[44.5, -73.2]], down));
   }
-  // the city's record down: the state's answer stands, kept only a minute
-  const half = async url => url.startsWith(SOURCES.btv.url) ? { ok: false, status: 500 } : fakeArcgis({ 'vt:44.4701,-73.21': [{ E911ADDR: '12 MAPLE ST', TNAME: 'Burlington', CAT: 'R1' }] })(url);
-  const r = await lookup([[44.4701, -73.21]], half);
-  assert.equal(r.address, '12 Maple St'); assert.equal(r.partial, true);
 });
 
 test('the handler refuses points off the map, caches answers for a week and failures for a minute', async () => {
@@ -191,7 +187,7 @@ test('the handler refuses points off the map, caches answers for a week and fail
     // the city's record down: the state's answer, kept a minute
     globalThis.fetch = async url => url.startsWith(SOURCES.btv.url) ? { ok: false, status: 500 } : fakeArcgis({ 'vt:44.4701,-73.21': [{ E911ADDR: '12 MAPLE ST', TNAME: 'Burlington', CAT: 'R1' }] })(url);
     const half = res(); await handler({ query: { pts: '44.4701,-73.21' } }, half);
-    assert.equal(half.code, 200); assert.equal(half.body.address, '12 Maple St'); assert.equal(half.headers['Cache-Control'], 's-maxage=60');
+    assert.equal(half.code, 200); assert.equal(half.body.address, '12 Maple St'); assert.equal(half.body.partial, true); assert.equal(half.headers['Cache-Control'], 's-maxage=60');
     globalThis.fetch = async () => ({ ok: false, status: 503 });
     const down = res(); await handler({ query: { pts: '44.49,-73.186' } }, down);
     assert.equal(down.code, 503); assert.equal(down.headers['Cache-Control'], 's-maxage=60'); assert.equal(down.body.found, false);

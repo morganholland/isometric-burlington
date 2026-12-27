@@ -19,8 +19,8 @@ export function extrapolate(a, dt) {
 }
 
 export class PlaneLayer {
-  constructor(canvas, map, toLL, getAngle, url = 'api/flights') {
-    Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle, url });
+  constructor(canvas, map, toLL, getAngle) {
+    Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle });
     this.on = true; this.night = 0; this.list = []; this.fetchedAt = 0; this.drawn = []; this.zooming = false; this.failures = 0;
     this.resize(); addEventListener('resize', () => this.resize());
     map.on('zoomstart', () => { this.zooming = true; });
@@ -39,7 +39,7 @@ export class PlaneLayer {
       this.busy = true; this.polledAt = performance.now();
       try {
         // an ask that never answers must not stop the asking for good
-        const r = await fetch(this.url, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        const r = await fetch('api/flights', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         const j = await r.json();
         this.list = j.ac || []; this.fetchedAt = performance.now(); this.failures = 0;
       } catch { this.failures++; }

@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
-import { encodeList, decodeList, LIMITS } from '../viewer/lists.js';
-import { viewHash, readList } from '../viewer/share.js';
+import { encodeList, decodeList, LIMITS, LINK_MAX } from '../viewer/lists.js';
+import { viewHash, readList, listAngle } from '../viewer/share.js';
 
 const sample = { title: 'Best Maple Creemees ☀️', by: 'Dana', items: [
   { name: 'Church St', note: 'Start here — "always" busy & fun <3', lat: 44.47801, lon: -73.21281 },
@@ -56,16 +56,14 @@ test('any list made in the builder comes back the same', () => {
     l => { assert.deepEqual(decodeList(encodeList(l)), l); }), { numRuns: 300 });
 });
 
-test('a typical list fits in a link: ten spots with a sentence or two each', async () => {
-  const { LINK_MAX } = await import('../viewer/lists.js');
+test('a typical list fits in a link: ten spots with a sentence or two each', () => {
   const note = 'Get the maple creemee, then walk down to the water and sit on the swings until sunset.';
   const items = Array.from({ length: 10 }, (_, i) => ({ name: `Spot number ${i + 1}`, note, lat: 44.47 + i / 1000, lon: -73.21 }));
   const code = encodeList({ title: 'My favourite afternoon in Burlington', by: 'A visitor', items });
   assert.ok(code.length < LINK_MAX, `${code.length} chars`);
 });
 
-test('a list link without a view keeps its angle', async () => {
-  const { listAngle } = await import('../viewer/share.js');
+test('a list link without a view keeps its angle', () => {
   assert.equal(listAngle('#a=2&l=abc'), 2);
   assert.equal(listAngle('#l=abc'), 0);
   assert.equal(listAngle('#a=-1&l=abc'), 3);
