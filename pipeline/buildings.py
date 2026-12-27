@@ -19,7 +19,7 @@ Output (compact): {"b": [[base, top, e0, n0, de1, dn1, de2, dn2, ...], ...]}
   base and top are ENU heights in metres; the outline is in half-metres east and north of the map origin, the
   first point as is and each later point as a step from the one before.
 """
-import json, math, sys, time, urllib.parse, urllib.request
+import json, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 
 import numpy as np

@@ -51,64 +51,6 @@ def empty_shares(d):
     return res
 
 
-def run_teacher_test(job, out, log):
-    """Render named spots, redraw each with every (model, look), check every drawing."""
-    from concurrent.futures import ThreadPoolExecutor
-    from PIL import Image
-    import io
-    import teacher
-    size = 1024
-    spots = job["spots"]
-    frames = []
-    for s in spots:
-        e, n, u = geo.lla_to_enu(s["lat"], s["lon"], s.get("h", 5.0))
-        s["lake_level"] = teacher.lake_level(float(e), float(n))
-        x, y = geo.enu_to_px(job.get("angle", 0), float(e), float(n), float(u))
-        s["frame"] = [int(round((x - size / 2) / 64)) * 64, int(round((y - size / 2) / 64)) * 64]
-        frames.append(s["frame"])
-    (out / "frames.json").write_text(json.dumps(frames))
-    p = subprocess.run(["node", "pipeline/render/render.mjs", "--angle", str(job.get("angle", 0)), "--frames", str(out / "frames.json"),
-                        "--out", str(out / "renders"), "--size", str(size)], cwd=ROOT, capture_output=True, text=True, timeout=3600)
-    log.write(p.stdout + p.stderr)
-    tasks = []
-    empties = empty_shares(out / "renders")
-    for s in spots:
-        name = f"{s['frame'][0]}_{s['frame'][1]}"
-        if not (out / "renders" / f"{name}.png").exists():
-            s["error"] = "render incomplete"; continue
-        s["empty"] = empties.get(name)
-        if s["empty"] is None or s["empty"] > 0.02:   # never pay to redraw a render with holes
-            s["error"] = f"render has holes ({s['empty']})"; continue
-        for model in job["models"]:
-            for look in job["looks"]:
-                tasks.append((s, name, model, look))
-    (out / "drawn").mkdir(exist_ok=True)
-    usage = []
-
-    def one(t):
-        s, name, model, look = t
-        rgba = Image.open(out / "renders" / f"{name}.png")
-        rgb = Image.new("RGB", rgba.size, (0, 0, 0)); rgb.paste(rgba, mask=rgba.getchannel("A"))
-        buf = io.BytesIO(); rgb.save(buf, "PNG")
-        try:
-            img, u = teacher.call_openai(model, buf.getvalue(), teacher.STYLES[look])
-        except Exception as e:  # noqa: BLE001
-            return {"spot": s["id"], "model": model, "look": look, "error": str(e)[:300]}
-        fn = f"{s['id']}__{model}__{look}.png"
-        (out / "drawn" / fn).write_bytes(img)
-        hm = teacher.heights(str(out / "renders" / f"{name}.h.png"))
-        chk = teacher.check(rgb, Image.open(io.BytesIO(img)), hm, s["lake_level"])
-        usage.append(u)
-        return {"spot": s["id"], "model": model, "look": look, "file": fn, "check": chk, "usage": u}
-
-    with ThreadPoolExecutor(4) as ex:
-        results = list(ex.map(one, tasks))
-    (out / "results.json").write_text(json.dumps({"spots": spots, "results": results}, indent=1))
-    ok = sum(1 for r in results if r.get("check", {}).get("pass"))
-    return {"calls": len(tasks), "drawn": sum(1 for r in results if "file" in r), "passed_checks": ok,
-            "errors": [r["error"] for r in results if "error" in r][:5]}
-
-
 def run_ls(job, out, log):
     """List R2 keys under a prefix (the public bucket address cannot list)."""
     keys, tok = [], None
@@ -167,81 +109,6 @@ def run_scan_renders(job, out, log):
     mos.save(out / "mosaic.jpg", quality=85); det.save(out / "detail.png")
     bad = [r for r in rows if r["hole"] > 0.002 or r["coarse"] > 0.03]
     return {"blocks": len(rows), "suspect": len(bad)}
-
-
-def run_scan_lake(job, out, log):
-    """Find drawn blocks with things invented on open lake: cells the water planner pins (weight 1, from
-    the block's own render) whose drawn pixels are not plain water (far from the block's water colour,
-    or busy). Writes lake.json (blocks sorted by flagged cells) and flagged.jpg (thumbnails, flags red).
-    {"type":"scan_lake","name":"lake1-a0","angle":0,"run":"map2"}"""
-    import numpy as np
-    from PIL import Image
-    try:
-        import torch  # noqa: F401
-    except ImportError:
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "torch", "--index-url",
-                        "https://download.pytorch.org/whl/cpu"], check=True)
-    sys.path.insert(0, str(ROOT / "pipeline/remote"))
-    import water as Wt
-    a, run = job["angle"], job.get("run", "map2")
-    g = json.loads((ROOT / "data/grid.json").read_text())["angles"][a]
-    B, L = geo.BLOCK, Wt.LAT
-    n = B // L
-    rows, thumbs = [], []
-    for bx, by in g["blocks"]:
-        try:
-            d = np.asarray(Image.open(io.BytesIO(r2.get_bytes(f"drawn/{run}/a{a}/{bx}_{by}.png"))).convert("RGB"))
-        except Exception:  # noqa: BLE001  (not drawn yet)
-            continue
-        rgb = np.asarray(Image.open(io.BytesIO(r2.get_bytes(f"renders/a{a}/{bx}_{by}.png"))).convert("RGB"))
-        h = Wt.heights_from_png(np.asarray(Image.open(io.BytesIO(r2.get_bytes(f"renders/a{a}/{bx}_{by}.h.png"))).convert("RGBA")))
-        lv = Wt.fit_level(h, Wt.lake_level_cells(a, bx, by, n, n))
-        inl = Wt.inland_water(h, rgb)
-        wl = Wt.water_like(rgb)
-        wpx = (Wt.water_pixels(h, lv) | inl | Wt.smooth_water(h, lv, rgb)) & wl
-        low = (Wt.lake_band(h, lv) | inl | Wt.near_water_level(h, wpx)) & Wt.dark(rgb) & wl
-        w = Wt.plan(wpx, np.isnan(h), low)[0].numpy()
-        # what the planner pinned before it checked the render's colour: fields and meadows taken for ponds
-        wpx0 = Wt.water_pixels(h, lv) | inl
-        low0 = (Wt.lake_band(h, lv) | inl | Wt.near_water_level(h, wpx0)) & Wt.dark(rgb)
-        ponds = (Wt.plan(wpx0, np.isnan(h), low0)[0].numpy() > 0.5) & (w <= 0.5)
-        pinned = w >= 0.999
-        if pinned.sum() < 50 and ponds.sum() < 50:
-            continue
-        df = d.astype(np.float32).reshape(n, L, n, L, 3)
-        mean = df.mean((1, 3))
-        lum = df @ np.array([0.3, 0.59, 0.11], np.float32)
-        std = lum.std((1, 3))
-        ref = np.median(mean[pinned], axis=0) if pinned.any() else np.array([5.0, 74.0, 125.0])
-        dist = np.linalg.norm(mean - ref, axis=-1)
-        flag = pinned & ((dist > job.get("dist", 35)) | (std > job.get("std", 14)))
-        # isolated single cells are glints: keep flags with a flagged 8-neighbour
-        f = np.pad(flag, 1)
-        nb = sum(np.roll(np.roll(f, dy, 0), dx, 1) for dy in (-1, 0, 1) for dx in (-1, 0, 1))[1:-1, 1:-1] - flag
-        flag &= nb > 0
-        k = int(flag.sum())
-        rows.append({"block": [bx, by], "pinned": int(pinned.sum()), "flagged": k, "ponds": int(ponds.sum())})
-        log.write(f"{bx},{by} pinned {int(pinned.sum())} flagged {k} ponds {int(ponds.sum())}\n"); log.flush()
-        if k >= job.get("min_flag", 6) or ponds.sum() >= job.get("min_ponds", 60):
-            th = Image.fromarray(d).resize((512, 512), Image.BILINEAR)
-            m = Image.fromarray((flag * 255).astype(np.uint8)).resize((512, 512), Image.NEAREST)
-            th.paste(Image.new("RGB", (512, 512), (255, 0, 0)), (0, 0), m.point(lambda v: 110 if v else 0))
-            mp = Image.fromarray((ponds * 255).astype(np.uint8)).resize((512, 512), Image.NEAREST)
-            th.paste(Image.new("RGB", (512, 512), (255, 0, 255)), (0, 0), mp.point(lambda v: 90 if v else 0))
-            thumbs.append((f"{bx}_{by}", th))
-    rows.sort(key=lambda r: -(r["flagged"] + r["ponds"]))
-    (out / "lake.json").write_text(json.dumps({"angle": a, "blocks": rows}, indent=0))
-    if thumbs:
-        cols = 4
-        sheet = Image.new("RGB", (cols * 512, ((len(thumbs) + cols - 1) // cols) * 540), (20, 20, 20))
-        from PIL import ImageDraw
-        dr = ImageDraw.Draw(sheet)
-        for i, (name, th) in enumerate(thumbs):
-            x, y = i % cols * 512, i // cols * 540
-            sheet.paste(th, (x, y + 28)); dr.text((x + 6, y + 6), name, fill=(255, 255, 255))
-        sheet.save(out / "flagged.jpg", quality=85)
-    return {"blocks": len(rows), "flagged": [r["block"] for r in rows if r["flagged"] >= job.get("min_flag", 6)],
-            "ponds": [r["block"] for r in rows if r["ponds"] >= job.get("min_ponds", 60)]}
 
 
 def run_transit_heights(job, out, log):
@@ -352,10 +219,6 @@ def run_tiles(job, out, log):
     tiles.pyramid(adir, t0, job.get("min_zoom", -7), job.get("quality", 84))
     n = r2.put_dir(out / "tiles" / kind / f"a{a}", f"{pre}{kind}/a{a}", cache="public, max-age=31536000, immutable")
     shutil.rmtree(out / "tiles")
-    try:
-        tiles.set_cors()
-    except Exception as e:  # noqa: BLE001  (the R2 token may not manage the bucket; the site ships the manifest)
-        log.write(f"CORS not set: {e}\n")
     if piece:
         # The viewer lays these tiles over the map's own: "ext" for everyone, "ext_preview" only for a link
         # that asks (?ext). Tiles are cached for a year, so a redraw of a piece takes a new kind.
@@ -426,44 +289,6 @@ def run_tiles_x2(job, out, log):
         man.get("x2_preview", {}).pop(str(a), None)
     r2.put_bytes("manifest.json", json.dumps(man).encode(), "application/json", cache="no-cache")
     return {"angle": a, "kind": kind, "files": n, "tiles": len(t1), "missing": len(missing), "manifest": man}
-
-
-def run_probe(job, out, log):
-    import requests
-    res = {}
-    # OpenAI: which image models this key can use (no image is generated, no cost)
-    r = requests.get("https://api.openai.com/v1/models", headers={"Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"}, timeout=30)
-    res["openai_status"] = r.status_code
-    if r.ok:
-        res["openai_image_models"] = sorted(m["id"] for m in r.json()["data"] if "image" in m["id"] or "dall" in m["id"])
-    else:
-        res["openai_error"] = r.text[:300]
-    # Vast.ai: balance and current H100 offers (read only)
-    vh = {"Authorization": f"Bearer {os.environ['VAST_API_KEY']}"}
-    u = requests.get("https://console.vast.ai/api/v0/users/current/", headers=vh, timeout=30)
-    res["vast_status"] = u.status_code
-    if u.ok:
-        res["vast_credit"] = u.json().get("credit")
-    q = {"gpu_name": {"in": ["H100 SXM", "H100 PCIE", "H100 NVL"]}, "rentable": {"eq": True}, "verified": {"eq": True},
-         "num_gpus": {"eq": 1}, "reliability2": {"gte": 0.98}, "disk_space": {"gte": 150}, "inet_down": {"gte": 500},
-         "order": [["dph_total", "asc"]], "type": "on-demand", "limit": 15}
-    o = requests.post("https://console.vast.ai/api/v0/bundles/", headers=vh, json=q, timeout=30)
-    if o.ok:
-        res["vast_h100_offers"] = [{k: x.get(k) for k in ("id", "gpu_name", "dph_total", "reliability2", "inet_down", "geolocation", "cuda_max_good", "disk_space")} for x in o.json().get("offers", [])]
-    else:
-        res["vast_offers_error"] = o.text[:300]
-    try:   # the exact list a training job would pick from
-        import vast
-        res["train_offers"] = [{k: x.get(k) for k in ("id", "gpu_name", "dph_total", "dlperf", "reliability2", "inet_down", "geolocation", "cuda_max_good")}
-                               for x in vast.offers()]
-    except Exception as e:  # noqa: BLE001
-        res["train_offers_error"] = str(e)[:300]
-    # Cesium: does the token reach the Google tiles asset?
-    c = requests.get("https://api.cesium.com/v1/assets/2275207/endpoint", params={"access_token": os.environ["CESIUM_ION_TOKEN"]}, timeout=30)
-    res["cesium_status"] = c.status_code
-    res["cesium_type"] = c.json().get("externalType") if c.ok else c.text[:200]
-    log.write(json.dumps(res, indent=1))
-    return res
 
 
 def cut_frames(a, frames, outdir, size, log):
@@ -667,7 +492,6 @@ def run_teacher_set(job, out, log):
 def run_render_blocks(job, out, log):
     """Render every 4096 px block in this shard (16 frames each), assemble the colour and height
     blocks and upload them to R2 renders/a<angle>/. Blocks already in R2 are skipped."""
-    import numpy as np
     from PIL import Image
     a, shard, nsh = job["angle"], job.get("shard", 0), job.get("shards", 1)
     # {"area": "downtown"} renders that area's double-detail blocks instead (x2.py): same job, half the
@@ -928,11 +752,6 @@ def run_draw(job, out, log):
     return {"state": result, "vast_spent_estimate": round(spent, 2)}
 
 
-def run_hires_trial(job, out, log):
-    import hires_trial
-    return hires_trial.run_hires_trial(job, out, log, job_start=JOB_START)
-
-
 def main(path):
     job = json.loads(Path(path).read_text())
     name = job["name"]
@@ -943,7 +762,7 @@ def main(path):
     r2.put_json(f"runs/{name}/status.json", status)
     log = open(out / "log.txt", "w")
     try:
-        result = {"render": run_render, "probe": run_probe, "teacher_test": run_teacher_test, "teacher_set": run_teacher_set, "train": run_train, "render_blocks": run_render_blocks, "ls": run_ls, "draw": run_draw, "tiles": run_tiles, "scan_renders": run_scan_renders, "scan_lake": run_scan_lake, "transit_heights": run_transit_heights, "hires_trial": run_hires_trial}[job["type"]](job, out, log)
+        result = {"render": run_render, "teacher_set": run_teacher_set, "train": run_train, "render_blocks": run_render_blocks, "ls": run_ls, "draw": run_draw, "tiles": run_tiles, "scan_renders": run_scan_renders, "transit_heights": run_transit_heights}[job["type"]](job, out, log)
         status.update(state="done", result=result)
     except Exception:
         status.update(state="failed", error=traceback.format_exc()[-3000:])

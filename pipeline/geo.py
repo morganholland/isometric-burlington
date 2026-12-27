@@ -9,7 +9,7 @@ Map pixel coordinates (px, py) for angle a:
 The renderer, the tile cutter and every overlay use these same formulas
 (see geo.js), so all layers stay pixel-registered.
 """
-import json, math, sys
+import json, math
 import numpy as np
 from pathlib import Path
 from shapely.geometry import shape, mapping, Polygon, box
