@@ -13,7 +13,7 @@ def png(im):
 
 
 def setup(monkeypatch, tmp_path, blocks, drawn_missing=()):
-    import job, tiles
+    import job
     B = 4096
     store, puts = {}, {}
     for bx, by in blocks:
@@ -35,7 +35,6 @@ def setup(monkeypatch, tmp_path, blocks, drawn_missing=()):
         return n
     monkeypatch.setattr(job, "r2", types.SimpleNamespace(get_bytes=get, put_dir=put_dir,
                                                        put_bytes=lambda k, d, ct=None, cache=None: store.__setitem__(k, d)))
-    monkeypatch.setattr(tiles, "set_cors", lambda: None)
     real = json.load(open(ROOT / "data" / "grid.json"))
     real["angles"][1]["blocks"] = [list(b) for b in blocks]
     monkeypatch.setattr(job.json, "load", lambda f: real)

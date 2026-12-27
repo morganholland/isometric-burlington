@@ -8,7 +8,7 @@ Checks (all free, no model involved):
   neon    - share of over-saturated green pixels (the "neon park" failure)
   water   - lake pixels (flat, at lake level in the height map) stay water-coloured
 """
-import base64, random, io, json, os, time
+import base64, random, io, os, time
 import numpy as np
 import requests
 from PIL import Image, ImageFilter
@@ -23,33 +23,7 @@ STYLES = {
         "surface's real colour, a little cleaner and brighter. Draw water as flat colour with fine ripple lines and "
         "grass and trees in natural, muted greens. Do not write any letters, numbers, logos or signs."
     ),
-    "gouache": (
-        "Repaint this exact image as a hand-painted isometric illustration. Fidelity comes first: every building, "
-        "roof, road, path, tree, shoreline, car and shadow stays exactly where it is, at the same size and with the same "
-        "outline. Add nothing and remove nothing. Do not move, crop, zoom, rotate or re-frame anything. "
-        "Technique: opaque gouache with soft, even brushwork, gentle warm light, thin brown-grey ink lines on edges, "
-        "slightly softened detail like a storybook map. Keep each surface's real colour, a little warmer. Draw water as "
-        "calm painted colour with a few light strokes and grass and trees in natural, muted greens. Do not write any "
-        "letters, numbers, logos or signs."
-    ),
-    "builder_hires": (
-        "Redraw the first image as an ultra-crisp, finely detailed isometric city illustration in the spirit of a "
-        "hand-crafted architectural city map. Fidelity comes first: every building, roof, road, crosswalk, path, "
-        "tree, boat, shoreline and shadow stays in its exact position, size and footprint. Add nothing and remove "
-        "nothing. Do not move, crop, zoom, rotate or re-frame anything. "
-        "Turn Google 3D scan artifacts into crisp illustration detail: replace melted or blobby parked cars with "
-        "tidy, sharp little cars in the same spots and colours; replace blobby foliage with distinct, layered leafy "
-        "trees; draw crisp windows, roof tiles, porches, chimneys, rooftop vents and brick facades with clean dark "
-        "ink outlines, flat bright daylight colour and subtle two-tone shading. Draw lake water as smooth deep blue "
-        "with subtle ripple lines, and grass and trees in natural New England greens. Do not write readable text, "
-        "numbers, logos or signs."
-    ),
 }
-
-STYLE_REF_NOTE = (
-    " Match the exact illustration style, ink line weight, colour palette, shading and level of detail of the "
-    "second image (style reference), while strictly preserving the layout and geometry of the first image."
-)
 
 
 class NotBilled(RuntimeError):
@@ -60,31 +34,11 @@ class OutOfQuota(NotBilled):
     """The OpenAI account has no credit left: no later call will work either."""
 
 
-def estimate_cost(usage):
-    """Estimate OpenAI USD spend from an Images API usage object ($5/M text in, $8/M image in, $30/M image out)."""
-    if not isinstance(usage, dict):
-        return 0.0
-    det = usage.get("input_tokens_details") or {}
-    txt_in = det.get("text_tokens", 0) or 0
-    img_in = det.get("image_tokens", 0) or 0
-    if not txt_in and not img_in and usage.get("input_tokens"):
-        img_in = usage["input_tokens"]
-    out_tok = usage.get("output_tokens", 0) or 0
-    return (txt_in * 5.0 + img_in * 8.0 + out_tok * 30.0) / 1_000_000.0
-
-
-def call_openai(model, render_png, prompt, quality="high", size="1024x1024", retries=6, timeout=600, deadline=None, style_ref_png=None):
+def call_openai(model, render_png, prompt, quality="high", size="1024x1024", retries=6, timeout=600, deadline=None):
     """deadline: epoch seconds; no wait or request is started that could run past it."""
-    full_prompt = prompt + STYLE_REF_NOTE if style_ref_png else prompt
-    data = {"model": model, "prompt": full_prompt, "size": size, "quality": quality, "n": "1",
+    data = {"model": model, "prompt": prompt, "size": size, "quality": quality, "n": "1",
             "input_fidelity": "high", "output_format": "png"}
-    if style_ref_png:
-        files = [
-            ("image[]", ("render.png", render_png, "image/png")),
-            ("image[]", ("style.png", style_ref_png, "image/png")),
-        ]
-    else:
-        files = {"image": ("render.png", render_png, "image/png")}
+    files = {"image": ("render.png", render_png, "image/png")}
     r = None
     for attempt in range(retries):
         left = (deadline - time.time()) if deadline else timeout
