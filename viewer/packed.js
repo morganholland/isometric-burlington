@@ -29,6 +29,7 @@ export function fromText(s) {
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i), d = c < 128 ? DIGIT[c] : -1;
     if (d < 0) throw new Error('packed: a character that does not belong in the text');
+    if (m > 2 ** 42) throw new Error('packed: a number too long to be one of ours');
     if (d >= 46) { u += (d - 46) * m; m *= 46; } else { u += d * m; out.push(u % 2 ? -(u + 1) / 2 : u / 2); u = 0; m = 1; }
   }
   if (m !== 1) throw new Error('packed: the text is cut short');

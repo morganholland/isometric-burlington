@@ -99,6 +99,7 @@ Streets and night lights travel packed (PR 65)
 20. The served street network and night lights (site/roads.json and site/glow.json, packed by build_site.sh)
     unpack to exactly viewer/streets.json and viewer/lights.json, which stay as they are for the pipeline and
     are still served under their old names for pages left open from before. The viewer reads either form.
-21. Numbers or shapes the packed form cannot hold exactly fail the build. A damaged packed file (a character
-    that does not belong, a number or a list cut short) stops the unpacking: no cars or no lights, and the
-    rest of the map carries on.
+21. Numbers or shapes the packed form cannot hold exactly fail the build. A packed file that is cut short or holds a character or number
+    that cannot be ours stops the unpacking: no cars or no lights, and the rest of the map carries on. (A
+    changed character that is still a valid one is not detected, as a changed digit in the old files was not.)
+22. The build still serves streets.json and lights.json unchanged beside the packed files.

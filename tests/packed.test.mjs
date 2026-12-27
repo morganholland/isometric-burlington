@@ -50,3 +50,21 @@ test('a damaged file stops the unpacking: a character that is not ours, a number
   const glow = viaJson(packLights(read('viewer/lights.json'))); glow.windows[1] = half(glow.windows[1]);
   assert.throws(() => unpackLights(glow), /packed/);
 });
+test('a list cut short on a number boundary, or a number longer than any we write, stops the unpacking', () => {
+  const glow = viaJson(packLights(read('viewer/lights.json')));
+  glow.lamps[2] = toText(fromText(glow.lamps[2]).slice(0, -1));
+  assert.throws(() => unpackLights(glow), /packed/);
+  const three = viaJson(packLights(read('viewer/lights.json'))); three.field = three.field.slice(0, 3);
+  assert.throws(() => unpackLights(three), /packed/);
+  for (const k of ['ny', 'nz', 'b', 'cls', 'oneway', 'inner', 'iz', 'hidden', 'at']) {
+    const roads = viaJson(packStreets(read('viewer/streets.json'))); roads[k] = toText(fromText(roads[k]).slice(0, -1));
+    assert.throws(() => unpackStreets(roads), /packed/, k);
+  }
+  assert.throws(() => fromText('~'.repeat(12) + '!'), /packed/);
+  assert.deepEqual(fromText(toText([2 ** 40, -(2 ** 40)])), [2 ** 40, -(2 ** 40)]);
+});
+test('the build serves the packed files and still serves the old ones', { skip: !fs.existsSync('site/index.html') }, () => {
+  for (const f of ['roads.json', 'glow.json', 'streets.json', 'lights.json']) assert.ok(fs.existsSync(`site/${f}`), f);
+  assert.equal(fs.readFileSync('site/streets.json', 'utf8'), fs.readFileSync('viewer/streets.json', 'utf8'));
+  assert.equal(fs.readFileSync('site/lights.json', 'utf8'), fs.readFileSync('viewer/lights.json', 'utf8'));
+});
