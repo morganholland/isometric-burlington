@@ -1,5 +1,5 @@
 """The drawing model itself: Qwen-Image-2.1-Turbo plus our trained LoRA, and the per-window call the
-joint sampler makes. Shared by draw.py (rented GPUs) and colab_draw.py (Google Colab). Needs a GPU and
+joint sampler makes. Shared by colab_run.py and colab_draw.py (Google Colab). Needs a GPU and
 ai-toolkit on sys.path (AITK), so nothing here is imported by the CPU tests."""
 import numpy as np
 import torch

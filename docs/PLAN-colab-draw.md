@@ -38,7 +38,7 @@ Requirements, each with its test in `tests/test_colab_draw.py`:
 
 Files: `notebooks/colab_draw_test.ipynb` (thin: three cells), `pipeline/remote/colab_setup.sh` (environment),
 `pipeline/remote/colab_draw.py` (the drawing), `pipeline/remote/qwen.py` (model code moved out of `draw.py`
-unchanged, so both paths share it), `pipeline/caption.py` (the caption, moved out of `job.py`).
+unchanged; `draw.py` is since removed), `pipeline/caption.py` (the caption, moved out of `job.py`).
 
 ### Checked without a GPU
 - `colab_draw.py --fake` end to end against the real public R2 files (render, live tiles, OpenAI trial picture).

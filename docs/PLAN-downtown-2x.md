@@ -3,11 +3,11 @@
 ## Status (2026-12-18)
 - **Drawn.** Morgan said yes to all four decisions (2026-12-16) and put the R2 key in Colab Secrets (2026-12-17).
 - **Colab run `x2-downtown-1` finished 2026-12-17:** 6 blocks on an L4, about 23.5 minutes each, 2.33 hours of drawing, whole-block decode fit in 22 GB. Checked by eye: sharp, no visible seams where four blocks meet, lake and marina drawn as water. A few small blue patches sit among trees in the north-east block.
-- **All code merged** (PRs 13 and 14): `pipeline/x2.py`, `render_blocks` and `tiles` jobs with `"area"`, `pipeline/remote/blockdraw.py` (shared by `draw.py` and Colab), `pipeline/remote/colab_run.py`, `notebooks/colab_run.ipynb`, viewer layer in `viewer/app.js`.
+- **All code merged** (PRs 13 and 14): `pipeline/x2.py`, `render_blocks` and `tiles` jobs with `"area"`, `pipeline/remote/blockdraw.py` (used by `colab_run.py`), `pipeline/remote/colab_run.py`, `notebooks/colab_run.ipynb`, viewer layer in `viewer/app.js`.
 - **How it is shown:** the tiles job cuts zoom-1 tiles to `<kind>/a0/1/` (kind = the run's name, so a redraw never meets cached tiles) and records the area in `manifest.json` under `x2_preview` (`x2` once the job says `"live": true`). The viewer shows `x2` to everyone and `x2_preview` only at an address with `?x2`. The site copies the manifest at build time, so a deploy must follow the tiles job.
 - **Live since 2026-12-18.** Morgan chose "Make it live"; job `tiles-x2-downtown-a0-live` moved the manifest entry from `x2_preview` to `x2`, so every visitor who zooms past the old limit over downtown sees it.
 - **Known flaw:** the small blue patches among trees in the north-east block are still there.
-- **Not verified:** `draw.py` (rented GPUs) since it began delegating to `blockdraw.py`: tests with a fake model only. The other three views are not drawn at double detail.
+- `draw.py` (rented GPUs) was removed on 2026-12-26 with the rest of the rented-GPU path. The other three views are not drawn at double detail.
 - **Stubbed:** nothing.
 
 ## What it is
@@ -40,7 +40,7 @@ Each requirement has a test at the boundary named.
 ### Slice 2: the Colab run
 - R3 Blocks are drawn in raster order, skipping blocks whose latents are already saved, so a dropped session
   resumes where it stopped. `tests/test_colab_run.py` (stand-in model, in-memory storage)
-- R4 A block is pinned to finished neighbours exactly as in `draw.py` (same sampler, margin and strip).
+- R4 A block is pinned to finished neighbours exactly as in the earlier rented-GPU drawing, since removed (same sampler, margin and strip).
 - R5 Open lake is pinned at 2x: `water.py` given the pixel size returns the same lake mask for the same ground at
   both scales. `tests/test_water.py`
 - R6 Keys come only from Colab Secrets; the notebook and logs never print them. `tests/test_colab_run.py`
@@ -57,5 +57,5 @@ Each requirement has a test at the boundary named.
 - R12 The run finishes or stops at the 10 hour mark; the preview is checked in a real browser; Morgan looks.
 
 ## Shared files this touches
-`pipeline/job.py` (new job types), `pipeline/remote/water.py` (pixel size argument), `pipeline/remote/draw.py`
+`pipeline/job.py` (new job types), `pipeline/remote/water.py` (pixel size argument), `pipeline/remote/draw.py` (since removed)
 (parameters for prefix and scale, behaviour unchanged at 1x), `pipeline/tiles.py`, `viewer/app.js`, manifest.

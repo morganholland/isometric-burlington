@@ -2,7 +2,7 @@
 (--grid x2, the default) or new ground added to the map at normal detail (--grid ext, see ext.py).
 
 Resumable: a block whose latents are already saved is skipped, so a dropped session picks up at the
-next block. Blocks are drawn in raster order and pinned to finished neighbours, as in draw.py.
+next block. Blocks are drawn in raster order and pinned to finished neighbours.
 Needs R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY in the environment (the notebook fills them
 from Colab Secrets; nothing here prints them). Plan: docs/PLAN-downtown-2x.md.
 

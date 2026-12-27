@@ -1,5 +1,5 @@
 """Draw one block of the map: its render canvas, pinning to finished neighbours and to open lake, joint
-sampling, decoding, saving. Shared by draw.py (rented GPUs) and colab_run.py (Google Colab).
+sampling, decoding, saving. Used by colab_run.py (Google Colab).
 
 `store` is anything with get(key) -> bytes or None and put(key, bytes, content_type). `prefix` goes in
 front of every key ("x2/" for double-detail blocks) and `pixel_m` is the size of a map pixel on the

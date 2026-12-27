@@ -128,8 +128,6 @@ def test_r8_same_caption_everywhere():
     sys.path.insert(0, str(ROOT / "pipeline"))
     import caption
     assert CD.CAPTION == caption.CAPTION and "Burlington city-builder style" in caption.CAPTION
-    import job
-    assert job.CAPTION == caption.CAPTION
 
 
 def test_r9_small_gpu_plan_names_every_window_before_drawing_starts():

@@ -2,7 +2,7 @@
 
 Everything it reads is public (the 3D render and our trained LoRA in the public R2 bucket, the model
 on Hugging Face). Everything it writes stays in the output folder, for the notebook to show and
-download. Same model, caption, sampler and seed as pipeline/remote/draw.py; a patch is drawn alone
+download. Same model, caption, sampler and seed as the map drawing (colab_run.py); a patch is drawn alone
 (no finished neighbours to pin to, its margin mirrored) and has no lake pinning, so pick a spot
 without open water.
 
@@ -139,7 +139,7 @@ def fake_denoise(canvas):
 
 
 def block_calls(stride=48, block=4096):
-    """Model calls one full map block takes in draw.py: every window of its canvas, on each of the 8 steps."""
+    """Model calls one full map block takes: every window of its canvas, on each of the 8 steps."""
     side = block // LAT + 2 * MARGIN
     return sum(len(S.window_starts(side, S.WIN, stride, stride // 2 if k % 2 else 0)) ** 2 for k in range(len(S.TURBO_SIGMAS) - 1))
 
