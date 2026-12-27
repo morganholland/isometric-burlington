@@ -37,9 +37,14 @@ test('no bus before or after the trip, or on another day', () => {
 
 test('a holiday takes only its own service off, and a special date adds one', () => {
   assert.equal(busesAt(mk(), { ymd: '20261130', wd: 0, s: 8 * 3600 + 300 }).length, 0);
-  assert.equal(busesAt(mk(), { ymd: '20261201', wd: 1, s: 900 }).length, 1, 'the Monday-night trip of the other service still runs: a trip after midnight belongs to the day before');
+  assert.equal(busesAt(mk(), { ymd: '20261201', wd: 1, s: 900 }).length, 1, 'Monday-night trip of the other service still runs');
   assert.equal(busesAt(mk(), { ymd: '20261201', wd: 1, s: 12 * 3600 + 300 }).length, 1);
   assert.equal(busesAt(mk(), { ymd: '20261202', wd: 2, s: 12 * 3600 + 300 }).length, 0);
+});
+
+test("a trip after midnight belongs to the day before", () => {
+  const b = busesAt(mk(), { ymd: '20261110', wd: 1, s: 900 });
+  assert.equal(b.length, 1);
 });
 
 test('the Burlington clock is in New York time', () => {

@@ -193,3 +193,18 @@ test('the handler refuses points off the map, caches answers for a week and fail
     assert.equal(down.code, 503); assert.equal(down.headers['Cache-Control'], 's-maxage=60'); assert.equal(down.body.found, false);
   } finally { globalThis.fetch = real; }
 });
+
+// other tests use insideRing as their yardstick, so its own answers are pinned here by hand
+test('insideRing tells inside from outside, also in a notch and for either winding', () => {
+  const sq = [[0, 0], [4, 0], [4, 4], [0, 4]];
+  const ell = [[0, 0], [4, 0], [4, 1], [1, 1], [1, 4], [0, 4]];
+  for (const ring of [sq, [...sq].reverse()]) {
+    assert.equal(insideRing(ring, 2, 2), true);
+    assert.equal(insideRing(ring, 5, 2), false);
+    assert.equal(insideRing(ring, 2, -0.5), false);
+    assert.equal(insideRing(ring, -0.5, 2), false);
+  }
+  assert.equal(insideRing(ell, 0.5, 3), true);
+  assert.equal(insideRing(ell, 3, 0.5), true);
+  assert.equal(insideRing(ell, 3, 3), false);
+});

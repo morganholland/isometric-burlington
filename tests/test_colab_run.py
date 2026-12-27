@@ -90,6 +90,7 @@ def test_r4_blocks_are_pinned_to_finished_neighbours_as_in_the_rented_gpu_run(wo
     assert log[(0, 0)]["pinned"] == []
     assert log[(B, 0)]["pinned"] == ["w"]
     assert sorted(log[(B, B)]["pinned"]) == ["n", "nw", "w"]
+    assert all(r["evals"] > 0 for r in log.values())                # every block was really drawn
 
 
 def test_r5_lake_level_is_the_same_for_the_same_ground_at_both_scales():

@@ -3,6 +3,7 @@ import io, json, sys, types
 from pathlib import Path
 import numpy as np
 import pytest
+from botocore.exceptions import ClientError
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -199,7 +200,7 @@ def test_cut_frames_spans_blocks_and_leaves_missing_blocks_clear(monkeypatch, tm
 
     def get(k):
         if k not in blocks:
-            raise KeyError("NoSuchKey")
+            raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "The specified key does not exist."}}, "GetObject")
         return blocks[k]
     monkeypatch.setattr(job, "r2", types.SimpleNamespace(get_bytes=get))
     x, y = B - 512, B - 256                                       # straddles all four blocks

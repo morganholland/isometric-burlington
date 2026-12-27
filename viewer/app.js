@@ -11,7 +11,7 @@ import { LabelLayer } from './labels.js';
 import { CarLayer } from './traffic.js';
 import { LightLayer, litShare } from './lights.js';
 import { correction } from './fix.js';
-import { groundU, indexBuildings, hitBuilding, lookupPoint, describeBuilding, insideRing } from './buildings.js';
+import { groundU, indexBuildings, hitBuilding, lookupPoint, describeBuilding } from './buildings.js';
 import { encodeList, decodeList, LINK_MAX, LIMITS } from './lists.js';
 import { viewHash, readViewHash, readList, listAngle, readMoment, shareLink, snapshot, deliver } from './share.js';
 import { MomentLayer, groundSnow, fetchSnowDepth, FW_SITE, CHAMP_SPOTS } from './moments.js';
@@ -464,14 +464,14 @@ const fx = new WeatherFX($('#fx'));
 function inRegion(a, x, y) {           // the map's own drawn ground
   const g = grid.angles[a];
   if (x < g.x0 || x > g.x1 || y < g.y0 || y > g.y1) return false;
-  return insideRing(g.region, x, y);
+  return inPoly(g.region, x, y);
 }
 // drawn ground this visitor sees in this view: the map's own, or a new piece beside it (ext-lite.json has each
 // piece's ground outline). Names, buses, cars, lights, pins and building taps all stop at its edge, so new
 // ground still being checked gets them only on a link with ?ext.
 function onMap(a, x, y) {
   if (inRegion(a, x, y)) return true;
-  return extFor(a).some(({ area, bounds: b }) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && extGrid[area] && insideRing(extGrid[area][a], x, y));
+  return extFor(a).some(({ area, bounds: b }) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && extGrid[area] && inPoly(extGrid[area][a], x, y));
 }
 const labels = new LabelLayer($('#labels'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
 labels.reserved = placeBoxes;
