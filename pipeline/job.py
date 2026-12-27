@@ -228,7 +228,9 @@ def run_tiles(job, out, log):
         return {"angle": a, "kind": kind, "ext": piece, "files": n, "native_tiles": len(t0), "missing": len(missing), "manifest": man}
     try:
         man = json.loads(r2.get_bytes(f"{pre}manifest.json"))
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        if "NoSuchKey" not in str(e) and "404" not in str(e):   # only a missing index starts a new one
+            raise
         man = {"minZoom": job.get("min_zoom", -7), "maxZoom": 0, "angles": [None] * 4}
     if man["angles"][a] != kind:                 # a new drawing of this view: double detail cut from the old one no longer fits
         for k in ("x2", "x2_preview"):

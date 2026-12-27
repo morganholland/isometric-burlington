@@ -167,3 +167,19 @@ def test_r9_new_ground_never_writes_over_tiles_that_belong_to_something_else(mon
             job.run_tiles({"angle": 1, "kind": kind, "ext": "newtown", "run": "map2", "min_zoom": -2},
                           tmp_path, open(tmp_path / "log", "w"))
     assert puts == {}
+
+
+def test_a_failed_read_of_the_tile_index_stops_the_job_and_leaves_it_alone(monkeypatch, tmp_path):
+    job, store, puts = setup(monkeypatch, tmp_path, [(0, 0), (4096, 0)])
+    before = json.dumps({"minZoom": -2, "maxZoom": 0, "angles": ["map-v1", "map-v1", "map-v1", "map-v1"]}).encode()
+    store["manifest.json"] = before
+    real_get = job.r2.get_bytes
+
+    def flaky(k):
+        if k == "manifest.json":
+            raise RuntimeError("Connect timeout on endpoint URL")
+        return real_get(k)
+    job.r2.get_bytes = flaky
+    with pytest.raises(RuntimeError, match="Connect timeout"):
+        job.run_tiles({"angle": 1, "kind": "map-v2", "min_zoom": -1}, tmp_path, open(tmp_path / "log", "w"))
+    assert store["manifest.json"] == before
