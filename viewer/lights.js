@@ -2,6 +2,7 @@
 // runway and taxiway lights, and the blinking lights on the breakwater. Data: viewer/lights.json
 // (pipeline/streetlife.py). Drawn on one canvas that sits just over the night tint, under the names.
 import { llaToEnuInto, pxProjector } from './geo.js';
+import { unpackLights } from './packed.js';
 
 const LAMP_MIN = -4.75, WINDOW_MIN = -3.25, CELL = 512;
 const LAMP_H = 8, POOL_M = 12;
@@ -97,9 +98,9 @@ export class LightLayer {
     this.loading = true;
     try {
       await this.wait;   // the page may hold this back until the drawing and the names are in
-      const r = await fetch('lights.json');
+      const r = await fetch('glow.json');
       if (!r.ok) throw new Error(`lights ${r.status}`);
-      const d = await r.json();
+      const d = unpackLights(await r.json());
       this.data = Object.fromEntries(['lamps', 'windows', 'field', 'beacons'].map(k => [k, new Points(d[k] || [], d.origin)]));
       this.draw();
     } catch { setTimeout(() => { this.loading = false; }, 60000); /* a dark night, then; ask again in a minute */ }

@@ -794,7 +794,7 @@ test('places: dragging the map from a pin does not open it; the note takes and r
 test('cars drive the streets when you are close, more at rush hour, and can be switched off', async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1400, height: 880 } });
   const reqs = [];
-  page.on('request', r => { if (/streets\.json/.test(r.url())) reqs.push(r.url()); });
+  page.on('request', r => { if (/(streets|roads)\.json/.test(r.url())) reqs.push(r.url()); });
   // from far away there is nothing to see, so the streets are not even downloaded
   await page.evaluate(() => window.__iso.map.setZoom(-5, { animate: false }));
   await page.waitForTimeout(500);
@@ -828,7 +828,7 @@ test('cars drive the streets when you are close, more at rush hour, and can be s
   await page.waitForTimeout(200);
   assert.equal(await page.evaluate(() => window.__iso.cars.shown), 0);
   assert.equal(await page.evaluate(() => window.__iso.cars.sim.cars.length), 0);
-  assert.equal(reqs.length, 1, 'streets.json is downloaded once');
+  assert.equal(reqs.length, 1, 'the street network is downloaded once');
   assert.match(await page.textContent('#about'), /cars are simulated, not tracked/);
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -941,7 +941,7 @@ test('night: lamps, windows and the airfield light up; by day nothing glows or d
   const page = await ctx.newPage();
   const errors = [], reqs = [];
   page.on('pageerror', e => errors.push(e.message));
-  page.on('request', r => { if (/lights\.json/.test(r.url())) reqs.push(r.url()); });
+  page.on('request', r => { if (/(lights|glow)\.json/.test(r.url())) reqs.push(r.url()); });
   await page.route('**/api/flights', r => r.fulfill({ json: { now: Date.now(), ac: [] } }));
   await page.clock.setFixedTime(new Date('2026-06-15T16:00:00Z'));       // noon in Burlington
   await page.goto(URL0);
@@ -971,7 +971,7 @@ test('night: lamps, windows and the airfield light up; by day nothing glows or d
   await page.check('input[name=time][value=day]');
   await page.waitForTimeout(200);
   assert.equal(await page.evaluate(() => +document.querySelector('#lights').style.opacity), 0);
-  assert.equal(reqs.length, 1, 'lights.json is downloaded once');
+  assert.equal(reqs.length, 1, 'the lights file is downloaded once');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -1019,7 +1019,8 @@ test('the map still works when the street and lights files cannot be had; a pict
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/api/flights', r => r.fulfill({ json: { now: Date.now(), ac: [] } }));
-  await page.route(/(streets|lights)\.json/, r => r.fulfill({ status: 404, body: 'gone' }));
+  const refused = [];
+  await page.route(/(streets|roads|lights|glow)\.json/, r => { refused.push(r.request().url().split('/').pop()); r.fulfill({ status: 404, body: 'gone' }); });
   await page.goto(URL0);
   await page.waitForFunction(() => window.__iso && window.__iso.map._loaded);
   await page.evaluate(() => window.__iso.goTo(44.4766, -73.2125, 'Downtown'));
@@ -1028,6 +1029,9 @@ test('the map still works when the street and lights files cannot be had; a pict
   await page.click('#layers-btn');
   await page.waitForTimeout(1500);
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--night').trim()), '1.000');
+  // both files were asked for and refused, so there are no cars and no lights, and nothing broke
+  assert.deepEqual(refused.sort(), ['glow.json', 'roads.json']);
+  assert.deepEqual(await page.evaluate(() => [window.__iso.cars.sim, window.__iso.lights.data]), [null, null]);
   await page.click('#rot-right');
   await page.waitForFunction(() => window.__iso.state.angle === 1);
   // a tile that cannot be fetched: no picture rather than an empty one

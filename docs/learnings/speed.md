@@ -76,3 +76,21 @@ What was learned in the December 2026 speed hunt (plan and numbers: `docs/PLAN-s
   after the lamps. Treat any test edit in a speed patch as a claim to attack first.
 - Pieces that depend on an index from another file (offsets, running totals) break for a page left open across
   a deploy. Each piece must stand alone.
+
+## Rounds 4 and 5
+- Packing numbers as text characters (viewer/packed.js) beats digits-and-commas JSON on the wire by a third to
+  a half after the server's compression, but it moves cost to the phone's processor: unpacking took 40% longer
+  than JSON.parse. It only pays on files fetched on the way to something visible on a slow connection. A file
+  fetched on a tap (buildings.json) got slower end to end on a fast connection and was left as it is.
+- A decoder for a packed file must refuse rubbish. The first version turned a stray character into numbers and
+  would have drawn lights from them; the second agent found it by cutting a list in half. Test with a damaged
+  file, not only with a missing one.
+- Python writes `-0.0` for small negative heights; a packer that insists on whole numbers must treat it as 0.
+- A hot loop that returns a fresh `[x, y]` list per point is worth rewriting to write into a typed array:
+  placing 194,674 night lights went from 728 ms to 414 ms of script on a slowed phone, same bits. Keep the old
+  plain functions and test the quick ones against them bit for bit (`Object.is`), and test the class that calls
+  them too: a reviewer's deliberate fault in the caller passed every test until the caller itself was checked.
+- When to stop: each round's best win was about a tenth of the one before (seconds, then tenths, then
+  hundredths). That shrinking, not an empty round, was the signal that the hunt was done.
+- Merging from a thread works with `gh api -X PUT .../pulls/N/merge -f merge_method=squash -f sha=<head>` after
+  `.../pulls/N/ccr/ready_for_review`; production deploys by itself about a minute later.
