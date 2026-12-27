@@ -7,3 +7,8 @@ One line per thing only Morgan can do. Delete the line when it is done.
 - **Wake the Mac and keep Chrome open** (asked 2026-12-25): Charlotte cannot start drawing until Claude can reach
   Chrome on the Mac again. Wake it, open Chrome, check the Claude extension is signed in, then reply "awake" in the
   thread "Add Shelburne village and Farms". It needs to stay awake for about 4.5 days of drawing.
+- **Optional speed decisions** (asked 2026-12-27, nothing waits on them): five choices only Morgan can make, listed
+  under "Left for Morgan" in docs/PLAN-speed.md: planes drawn where they are now, a proper address for the tile
+  bucket (needs the domain's DNS at Cloudflare), faster "save a picture" (a setting on the bucket at Cloudflare),
+  loading the visit counter later, and night windows arriving in strips. Reply in the thread "Speed up the
+  Burlington map" with the ones to build.
