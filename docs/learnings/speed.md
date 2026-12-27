@@ -65,3 +65,14 @@ What was learned in the December 2026 speed hunt (plan and numbers: `docs/PLAN-s
   hand-picked points from two agents, then the committed property test found a crash on its second full run
   (an outline 5e-324 tall made the band arithmetic give NaN). Not reachable with real outlines, but the
   red test was right.
+
+## Round 3
+- The delta-packing recipe (viewer/timetable.js, viewer/names.js) is the cheapest reliable win for any JSON of
+  coordinates: whole-number steps, each kind of number in its own list, exact round trip enforced at build,
+  served under a new file name so pages left open keep the old one. streets.json is the next candidate
+  (estimated 158 to 95 KB, not built).
+- Splitting a file into pieces fetched on demand trades bytes for pop-in. The proposer's own test edit ("one
+  test needed a longer wait") was the tell: with the original wait the test was red, because windows arrived
+  after the lamps. Treat any test edit in a speed patch as a claim to attack first.
+- Pieces that depend on an index from another file (offsets, running totals) break for a page left open across
+  a deploy. Each piece must stand alone.

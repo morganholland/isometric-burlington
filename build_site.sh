@@ -9,6 +9,9 @@ cp viewer/style.css viewer/transit.json viewer/amtrak.json viewer/labels.json vi
 # the bus timetable travels packed (a quarter of the size on the wire) as timetable.json; the viewer unpacks
 # it. transit.json is still served as it is, for a page left open from before the packed one existed.
 node scripts/pack-transit.mjs viewer/transit.json site/timetable.json
+# the street names travel packed too (names.json, 40% smaller on the wire); labels.json is still served as it
+# is, for a page left open from before.
+node scripts/pack-names.mjs viewer/labels.json site/names.json
 if [ -n "${TILE_BASE:-}" ]; then scripts/fetch-manifest.sh "$TILE_BASE" site/manifest.json; fi
 # the manifest also goes into the page itself, so the first tiles do not wait for a second request
 TILE_BASE="${TILE_BASE:-}" node -e '

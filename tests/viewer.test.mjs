@@ -758,9 +758,9 @@ test('the About page loads, links back, serves 2x pictures, tracks tips, and is 
 test('places: dragging the map from a pin does not open it; the note takes and returns focus', async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1400, height: 880 } });
   const reqs = [];
-  page.on('request', r => { if (/labels\.json/.test(r.url())) reqs.push(r.url()); });
+  page.on('request', r => { if (/names\.json/.test(r.url())) reqs.push(r.url()); });
   await page.reload(); await page.waitForFunction(() => window.__iso && window.__iso.places.list.length);
-  assert.equal(reqs.length, 1, 'labels.json is downloaded once');
+  assert.equal(reqs.length, 1, 'the names file is downloaded once');
   await page.evaluate(() => { const p = window.__iso.places.list.find(p => p.name === 'Battery Park'); window.__iso.goTo(p.lat, p.lon, 'x'); });
   await page.waitForTimeout(1500);
   await page.evaluate(() => window.__iso.map.setZoom(-1, { animate: false }));
@@ -1170,7 +1170,7 @@ async function openWithTiles(manifest, search = '', { inline = false, tileDelay 
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==', 'base64');
   const seen = new Set();
   const drop = r => { const u = r.request().url(); if (!failFirst || seen.has(u)) return false; seen.add(u); r.abort('internetdisconnected'); return true; };
-  if (failFirst) await page.route('**/labels.json', r => { if (!drop(r)) r.fallback(); });
+  if (failFirst) await page.route('**/names.json', r => { if (!drop(r)) r.fallback(); });
   await page.route('http://tiles.test/**', async r => {
     asked.push(new URL(r.request().url()).pathname);
     if (drop(r)) return;
@@ -1225,9 +1225,9 @@ test('first load: the drawing comes first, then the names, then buses and the re
   const at = name => asked.indexOf(name);
   assert.ok(at('tile done') > 0, 'tiles arrived');
   // every tile asked for before the names had also arrived before them: the names waited for the whole screen
-  const before = asked.slice(0, at('/labels.json'));
-  assert.ok(at('/labels.json') > 0 && before.filter(p => p.endsWith('.webp')).length === before.filter(p => p === 'tile done').length, `names after the first screen of tiles: ${asked.join(' ')}`);
-  assert.ok(at('/timetable.json') > at('/labels.json'), `buses after the names: ${asked.join(' ')}`);
+  const before = asked.slice(0, at('/names.json'));
+  assert.ok(at('/names.json') > 0 && before.filter(p => p.endsWith('.webp')).length === before.filter(p => p === 'tile done').length, `names after the first screen of tiles: ${asked.join(' ')}`);
+  assert.ok(at('/timetable.json') > at('/names.json'), `buses after the names: ${asked.join(' ')}`);
   assert.ok(await page.evaluate(() => window.__iso.labels.data != null), 'the names did arrive');
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -1314,7 +1314,7 @@ test('background work: planes are asked for at once when the connection or the p
     return down ? r.abort('internetdisconnected') : r.fulfill({ json: { now: Date.now(), ac: [] } });
   });
   let freeNames; const namesHeld = new Promise(r => { freeNames = r; });
-  await page.route('**/labels.json', async r => { await namesHeld; r.continue(); });
+  await page.route('**/names.json', async r => { await namesHeld; r.continue(); });
   const settle = () => page.waitForTimeout(200);
   await page.clock.install();
   await page.goto(URL0);
@@ -1430,12 +1430,27 @@ test('the bus timetable is served packed, and the buses run from it', async () =
   await ctx.close();
 });
 
+test('the street names are served packed, and the same names are on the map', async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1000, height: 700 } });
+  const served = await page.evaluate(() => fetch('names.json').then(r => r.json()));
+  assert.equal(served.v, 2, 'the served copy is the packed one');
+  await page.waitForFunction(() => window.__iso.labels.data != null, null, { timeout: 8000 });
+  // (through JSON once more: seven heights in the file are written -0.0, which JSON hands on as plain 0)
+  const plain = JSON.parse(JSON.stringify(JSON.parse(fs.readFileSync('viewer/labels.json', 'utf8'))));
+  // unpacked on the way in: every street, with its name, rank, points and hidden stretches, as the plain file has it
+  const got = await page.evaluate(() => window.__iso.labels.data.streets.map(st => [st[0], st[1], st[2].map(p => p.slice(0, 3)), st[3]]));
+  assert.deepEqual(got, plain.streets.map(st => [st[0], st[1], st[2].map(p => p.slice(0, 3)), st[3]]));
+  for (const k of Object.keys(plain)) if (k !== 'streets') assert.deepEqual(await page.evaluate(k => window.__iso.labels.data[k], k), plain[k], k);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('first load: a names file that never answers does not hold back the buses for good', async () => {
   const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 } });
   const page = await ctx.newPage();
   await page.route('**/api/flights', r => r.fulfill({ json: { now: Date.now(), ac: [] } }));
   await page.route('**/api.open-meteo.com/**', r => r.fulfill({ json: { current: { snow_depth: 0 } } }));
-  await page.route('**/labels.json', () => {});   // never answered
+  await page.route('**/names.json', () => {});   // never answered
   await page.clock.install();
   await page.goto(URL0);
   await page.waitForFunction(() => window.__iso);
@@ -1450,7 +1465,7 @@ test('first load: with nothing drawn in view there is nothing to wait for, and t
   // only the turned views are drawn here: the opening view has no tile layer at all
   const { ctx, page, errors, asked } = await openWithTiles({ ...BASE_MAN, angles: [null, 'map-v1', 'map-v1', 'map-v1'] }, '', { inline: true, tileDelay: 900 });
   await page.waitForFunction(() => window.__iso.labels.data != null, null, { timeout: 3000 });
-  assert.ok(asked.includes('/labels.json'));
+  assert.ok(asked.includes('/names.json'));
   assert.deepEqual(errors, []);
   await ctx.close();
 });
