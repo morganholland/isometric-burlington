@@ -1,4 +1,5 @@
 import L from 'leaflet';
+import { inPoly } from './inpoly.js';
 import grid from './grid-lite.json';
 import extGrid from './ext-lite.json';
 import { latLonToPx, llaToEnu, pxToEnu, enuToPx, enuToLla, GRID, GROUND_U } from './geo.js';
@@ -477,14 +478,6 @@ $('#mk-link').addEventListener('click', async () => {
 const fx = new WeatherFX($('#fx'));
 
 // ---------- buses (GMT timetable) ----------
-function inPoly(poly, x, y) {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i], [xj, yj] = poly[j];
-    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
 function inRegion(a, x, y) {           // the map's own drawn ground
   const g = grid.angles[a];
   if (x < g.x0 || x > g.x1 || y < g.y0 || y > g.y1) return false;

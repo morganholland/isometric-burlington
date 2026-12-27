@@ -268,13 +268,13 @@ export class CarLayer {
     const E = enuToPx(a, 1, 0, 0), N = enuToPx(a, 0, 1, 0), U = enuToPx(a, 0, 0, 1);
     const P = (e, n, u) => [o.x + s * (E[0] * e + N[0] * n + U[0] * u), o.y + s * (E[1] * e + N[1] * n + U[1] * u)];
     const scale = s / 0.23;
-    const todo = [];
+    const todo = [], W = innerWidth, H = innerHeight;   // asked once a frame, not once a car
     for (const car of this.sim.cars) {
       if (isHidden(car.lane, a, car.s + 1.5) || isHidden(car.lane, a, car.s - car.len - 1.5)) continue;   // nose or tail behind a building
       const p = laneAt(car.lane, car.s - car.len / 2);     // s is the car's nose
       const e = p.e + p.dir[1] * car.lane.off, n = p.n - p.dir[0] * car.lane.off;
       const [x, y] = P(e, n, p.u);
-      if (x < -40 || y < -40 || x > innerWidth + 40 || y > innerHeight + 40) continue;
+      if (x < -40 || y < -40 || x > W + 40 || y > H + 40) continue;
       if (!this.inRegion((x - o.x) / s, (y - o.y) / s)) continue;
       todo.push({ car, e, n, u: p.u, dir: p.dir, y });
     }
@@ -287,9 +287,17 @@ export class CarLayer {
     const grow = Math.max(1, 4.5 / (car.len * scale));       // never smaller than a few pixels
     const [fe, fn] = dir, se = fn, sn = -fe;
     const dim = 1 - this.night * 0.5;
+    // a handful of paints in a handful of shades: each is worked out once for the light it is in
+    if (this.shadeDim !== dim) { this.shadeDim = dim; this.shades = new Map(); }
     const shade = (hex, k) => {
-      const v = parseInt(hex.slice(1), 16), f = x => Math.round(Math.min(255, x * k * dim));
-      return `rgb(${f(v >> 16 & 255)},${f(v >> 8 & 255)},${f(v & 255)})`;
+      let byK = this.shades.get(hex);
+      if (!byK) this.shades.set(hex, byK = new Map());
+      let c = byK.get(k);
+      if (c === undefined) {
+        const v = parseInt(hex.slice(1), 16), f = x => Math.round(Math.min(255, x * k * dim));
+        byK.set(k, c = `rgb(${f(v >> 16 & 255)},${f(v >> 8 & 255)},${f(v & 255)})`);
+      }
+      return c;
     };
     // a rounded outline (front f1, back f0, half-width w) at height h, as screen points
     const ring = (f0, f1, w, h, r = 0.3) => {

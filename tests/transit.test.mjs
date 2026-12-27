@@ -66,7 +66,11 @@ test('the Burlington clock gives the same answer whatever it was asked before, c
   // the hours around the spring and autumn clock changes of 2026 and 2027
   const nearChange = fc.tuple(fc.constantFrom('2026-03-08T07:00:00Z', '2026-11-01T06:00:00Z', '2027-03-14T07:00:00Z', '2027-11-07T06:00:00Z'),
     fc.integer({ min: -3 * 3600e3, max: 3 * 3600e3 })).map(([t, d]) => new Date(Date.parse(t) + d));
-  fc.assert(fc.property(fc.array(fc.oneof(anyTime, nearChange), { minLength: 1, maxLength: 20 }), dates => {
+  // long ago, before railway time, when Burlington's clock was not a whole number of minutes from Greenwich
+  const longAgo = fc.date({ min: new Date('1850-01-01T00:00:00Z'), max: new Date('1900-01-01T00:00:00Z'), noInvalidDate: true });
+  // the turn of an hour, to the millisecond
+  const nearHour = fc.tuple(anyTime, fc.integer({ min: -2, max: 2 })).map(([d, ms]) => new Date(Math.floor(d.getTime() / 3600e3) * 3600e3 + ms));
+  fc.assert(fc.property(fc.array(fc.oneof(anyTime, nearChange, nearHour, longAgo), { minLength: 1, maxLength: 20 }), dates => {
     for (const d of dates) assert.deepEqual(burlingtonClock(d), fresh(d));
   }), { numRuns: 300 });
 });

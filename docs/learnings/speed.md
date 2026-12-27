@@ -50,3 +50,14 @@ What was learned in the December 2026 speed hunt (plan and numbers: `docs/PLAN-s
 - Two branches that each add a test before the same line conflict on cherry-pick, and joining both sides by
   hand can drop the closing lines of one test: run `node --check` on the test file after resolving.
 - Merging a pull request into main deploys production on Vercel by itself, about half a minute later.
+
+## Per-frame work (round 2)
+- Profile before guessing: the biggest single cost per frame was not drawing at all but a point-in-outline
+  test walking a 200-point outline for every car. Sorting the outline's edges into bands once made it 14x
+  quicker with the same answers. Look for "small" helpers that are called once per moving thing per frame.
+- A proposer's numbers depend on the hour it measured at (more cars at rush hour). The second agent, at a
+  quieter hour, saw half the gain. Quote the range and say what the scene was.
+- A speedup that keeps a copy of something (a spare canvas, a cache) needs a rule for when the copy is thrown
+  away, and a test that breaks the rule on purpose. The night-lights copy was parked for that reason.
+- To prove "same pixels" without the old build in the test suite, record what the layer asks the canvas to do
+  (wrap its context in a Proxy) and compare with the values worked out from scratch.

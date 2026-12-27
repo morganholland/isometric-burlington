@@ -20,11 +20,12 @@ frames drawn) are the evidence.
 | 4. One clock formatter, not one per call | live (PR 54) | 75 µs a call in Chromium (50 in Node), 2.5 calls a frame | 12 µs (4 in Node) |
 | 5. Planes and weather wake with the tab | live (PR 55) | planes up to 70 s late after an outage (120 s at worst); 12 weather requests an hour from every hidden tab | at once; none |
 | 6. Smaller bus timetable file | live (PR 56) | 119 KB on the wire (556 KB to read) | 32 KB (334 KB), the same timetable |
-| 7. A turn fetches only what ends up on screen (round 2) | PR open | slow phone, one turn: 11 tiles, 1137 KB, 3 of them off screen; screen complete in 7.2 s | 8 tiles, 769 KB, 5.1 s |
+| 7. A turn fetches only what ends up on screen (round 2) | live (PR 57) | slow phone, one turn: 11 tiles, 1137 KB, 3 of them off screen; screen complete in 7.2 s | 8 tiles, 769 KB, 5.1 s (live: 11 tiles, 1106 KB to 8 tiles, 749 KB) |
+| 8. Less work every frame: cars, the region test, the clock (round 2) | PR open | script time a frame, map at rest, processor at full speed: day 1.72 ms, night 2.26 to 2.58 ms (slowed 4x: day 5.5 to 7.8, night 8.9 to 13.8) | day 1.26 to 1.41 ms, night 1.71 to 1.94 ms (slowed 4x: 4.1 to 5.5, 6.3 to 7.3); same pixels |
 
 Dropped after checking: cloud shadows at quarter size (changes 74% of pixels, no gain), preloading tiles from
 the page head (no gain, later first paint), long cache lifetimes for the site's files (within noise), skipping
-bus redraws (only helps in a state few visitors are in). Round 2 also measured and dropped: serving the site's files compressed harder (Vercel compresses them itself), loading fonts later (a visible flash), taking the `?ext` outline out of the script (0.07 s). Survived checking but not built: cutting buildings.json into small squares so the first building tap answers 2 s sooner; about 9 of 117 visits a month tap a building, and it adds 240 files to every deploy. The patch is described in the round 2 notes of the thread. Left for Morgan: the tile address (r2.dev is the
+bus redraws (only helps in a state few visitors are in). Round 2 also measured and dropped: serving the site's files compressed harder (Vercel compresses them itself), loading fonts later (a visible flash), taking the `?ext` outline out of the script (0.07 s). Survived checking but not built: cutting buildings.json into small squares so the first building tap answers 2 s sooner; about 9 of 117 visits a month tap a building, and it adds 240 files to every deploy. The patch is described in the round 2 notes of the thread. Also survived but not built: keeping the still night lights on a spare canvas so a blinking beacon does not repaint them all (saves about 0.4% of one processor core at night, costs 5 to 21 MB of memory and a cache that can go stale). Round 2 found no memory leak (11 minutes and 552 moves: 22.9 MB to 23.0 MB). Left for Morgan: the tile address (r2.dev is the
 bucket's development address, with no cache and a rate limit; a proper one needs the domain's DNS at
 Cloudflare), and whether planes should be drawn where they are now rather than up to 15 s behind.
 
@@ -71,3 +72,11 @@ Smaller bus timetable (PR 6)
 A turn fetches only what is on screen (PR 7)
 14. Turning the map asks for exactly the tiles of the new side that touch the screen: none around the place
     the old side was looking at.
+
+Less work every frame (PR 58)
+15. The test for "is this point on the drawn ground" (`viewer/inpoly.js`) gives the same answer as a plain
+    walk round the outline for every point and every outline, corners and edges included.
+16. The Burlington clock gives the same answer as a fresh reading of the time zone for any instant, asked in
+    any order, at the turn of the hour, across clock changes and before railway time.
+17. Every car body is painted in the shade for the light it is in: by day, after dark and back again, each
+    paint on the canvas is the one worked out from scratch for that light.
