@@ -1,7 +1,7 @@
 # Plan: a faster map
 
 ## Status (2026-12-27)
-Finished: eleven speed-ups, the last one (11) merging. Three agents measured the live site (first load, drawing, background work and cost), two more
+Finished: eleven speed-ups, all live. Three agents measured the live site (first load, drawing, background work and cost), two more
 tried to disprove every idea, and only the survivors are built, one small PR each with before and after numbers.
 Nothing here costs money or needs an account.
 
@@ -24,7 +24,7 @@ frames drawn) are the evidence.
 | 8. Less work every frame: cars, the region test, the clock (round 2) | live (PR 61) | script time a frame, map at rest, processor at full speed: day 1.72 ms, night 2.26 to 2.58 ms (slowed 4x: day 5.5 to 7.8, night 8.9 to 13.8) | day 1.26 to 1.41 ms, night 1.71 to 1.94 ms (slowed 4x: 4.1 to 5.5, 6.3 to 7.3); same pixels |
 | 9. Smaller street names file (round 3) | live (PR 63) | 158 KB on the wire; slow phone: names shown at 6.50 s [6.47 to 6.57] | 93 KB; 6.23 s [6.05 to 6.25], the same names |
 | 10. Night lights placed without a throwaway list per light (round 5) | live (PR 64) | phone, processor slowed 4x, first night view: 701 ms of script [559 to 765], the two longest stalls 375 and 319 ms; first turn at night, longest stall 361 ms | 394 ms [344 to 398], stalls 213 and 175 ms; 182 ms; the same pixels |
-| 11. Streets and night lights travel packed (round 4) | PR 65 open | on the wire: streets 157.6 KB, night lights 613.6 KB; slow phone: lights on at night after 10.10 s, first car by day about 0.4 s later than after | 79.1 KB, 452.6 KB; 8.98 s (6 runs each, no overlap); the same streets and lights. Costs: unpacking takes longer on the phone's processor (streets 31 to 46 ms, lights 103 to 144 ms, slowed 4x), and nothing is gained on a fast connection |
+| 11. Streets and night lights travel packed (round 4) | live (PR 65) | on the wire: streets 157.6 KB, night lights 613.6 KB; slow phone: lights on at night after 10.10 s, first car by day about 0.4 s later than after | 79.1 KB, 452.6 KB; 8.98 s (6 runs each, no overlap); the same streets and lights. Costs: unpacking takes longer on the phone's processor (streets 31 to 46 ms, lights 103 to 144 ms, slowed 4x), and nothing is gained on a fast connection |
 
 Dropped after checking: cloud shadows at quarter size (changes 74% of pixels, no gain), preloading tiles from
 the page head (no gain, later first paint), long cache lifetimes for the site's files (within noise), skipping
