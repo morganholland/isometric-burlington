@@ -19,11 +19,12 @@ frames drawn) are the evidence.
 | 3. No filter pass over the map by day | live (PR 53) | 28 render passes | 27, same pixels |
 | 4. One clock formatter, not one per call | live (PR 54) | 75 µs a call in Chromium (50 in Node), 2.5 calls a frame | 12 µs (4 in Node) |
 | 5. Planes and weather wake with the tab | live (PR 55) | planes up to 70 s late after an outage (120 s at worst); 12 weather requests an hour from every hidden tab | at once; none |
-| 6. Smaller bus timetable file | PR open | 119 KB on the wire (556 KB to read) | 32 KB (334 KB), the same timetable |
+| 6. Smaller bus timetable file | live (PR 56) | 119 KB on the wire (556 KB to read) | 32 KB (334 KB), the same timetable |
+| 7. A turn fetches only what ends up on screen (round 2) | PR open | slow phone, one turn: 11 tiles, 1137 KB, 3 of them off screen; screen complete in 7.2 s | 8 tiles, 769 KB, 5.1 s |
 
 Dropped after checking: cloud shadows at quarter size (changes 74% of pixels, no gain), preloading tiles from
 the page head (no gain, later first paint), long cache lifetimes for the site's files (within noise), skipping
-bus redraws (only helps in a state few visitors are in). Left for Morgan: the tile address (r2.dev is the
+bus redraws (only helps in a state few visitors are in). Round 2 also measured and dropped: serving the site's files compressed harder (Vercel compresses them itself), loading fonts later (a visible flash), taking the `?ext` outline out of the script (0.07 s). Survived checking but not built: cutting buildings.json into small squares so the first building tap answers 2 s sooner; about 9 of 117 visits a month tap a building, and it adds 240 files to every deploy. The patch is described in the round 2 notes of the thread. Left for Morgan: the tile address (r2.dev is the
 bucket's development address, with no cache and a rate limit; a proper one needs the domain's DNS at
 Cloudflare), and whether planes should be drawn where they are now rather than up to 15 s behind.
 
@@ -66,3 +67,7 @@ Smaller bus timetable (PR 6)
     pages left open from before. The viewer reads either form.
 13. A timetable the packed form cannot hold exactly (a sixth decimal, half a second, a new field in a trip)
     fails the build instead of being rounded.
+
+A turn fetches only what is on screen (PR 7)
+14. Turning the map asks for exactly the tiles of the new side that touch the screen: none around the place
+    the old side was looking at.

@@ -126,6 +126,10 @@ function showAngle(a, centerPx, zoom) {
   for (const l of state.ext || []) map.removeLayer(l);
   state.ext = [];
   if (state.outline) { map.removeLayer(state.outline); state.outline = null; }
+  // aim the map before the new side's tiles are asked for: a layer added first asks for the tiles around the
+  // old centre, which in the new side's coordinates is somewhere else, and those downloads are wasted
+  map.setMaxBounds(angleBounds(a).pad(0.6));
+  if (centerPx) map.setView(toLL(...centerPx), zoom ?? map.getZoom(), { animate: false });
   const ready = state.manifest && state.manifest.angles && state.manifest.angles[a];
   if (ready) {
     state.layer = tileLayerFor(a, state.manifest.angles[a]).addTo(map);
@@ -139,8 +143,6 @@ function showAngle(a, centerPx, zoom) {
       color: '#e7c48b', weight: 1.5, fillColor: '#e7c48b', fillOpacity: 0.08, interactive: false,
     }).addTo(map);
   }
-  map.setMaxBounds(angleBounds(a).pad(0.6));
-  if (centerPx) map.setView(toLL(...centerPx), zoom ?? map.getZoom(), { animate: false });
   $('#compass').style.setProperty('--north', `${-GRID.headings[a]}deg`);
   $('#compass').setAttribute('aria-label', `North is ${['to the left', 'down', 'to the right', 'up'][a]}`);
   if (state.marker) placeMarker(state.marker.lat, state.marker.lon, state.marker.label, false);

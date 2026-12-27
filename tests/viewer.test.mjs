@@ -1104,6 +1104,33 @@ async function openWithTiles(manifest, search = '', { inline = false, tileDelay 
 }
 const BASE_MAN = { minZoom: -7, maxZoom: 0, angles: ['map-v1', 'map-v1', 'map-v1', 'map-v1'] };
 
+test('turning the map asks only for tiles that end up on screen', async () => {
+  const { ctx, page, errors, asked } = await openWithTiles(BASE_MAN, '', { inline: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const z of [-2, -3]) {
+    await page.evaluate(z => window.__iso.map.setZoom(z, { animate: false }), z);
+    for (let turn = 0; turn < 4; turn++) {
+      await page.waitForFunction(() => !window.__iso.state.layer.isLoading());
+      const before = asked.length;
+      await page.click('#rot-right');
+      await page.waitForFunction(() => !window.__iso.state.layer.isLoading());
+      await page.waitForTimeout(150);
+      const fetched = asked.slice(before).filter(p => p.endsWith('.webp'));
+      // the tiles of the new side that touch the screen
+      const onScreen = await page.evaluate(() => [...document.querySelectorAll('.iso-tiles img.leaflet-tile')].filter(i => {
+        const r = i.getBoundingClientRect();
+        return r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+      }).map(i => new URL(i.src).pathname));
+      // the fourth turn comes back to a side the browser already holds: nothing to fetch
+      const on = new Set(onScreen);
+      assert.deepEqual(fetched.filter(p => !on.has(p)), [], `zoom ${z}, turn ${turn + 1}: every tile fetched is on screen`);
+      if (turn < 3) assert.deepEqual([...new Set(fetched)].sort(), [...on].sort(), `zoom ${z}, turn ${turn + 1}: the whole screen was fetched`);
+    }
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('first load: the page carries the manifest, so tiles are asked for without fetching it', async () => {
   const { ctx, page, errors, asked } = await openWithTiles(BASE_MAN, '', { inline: true });
   await page.waitForFunction(() => document.querySelectorAll('.iso-tiles img.leaflet-tile-loaded').length > 0);
