@@ -3,7 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
+import fs from 'node:fs';
 import { llaToEnu, enuToPx, llaToEnuInto, pxProjector } from '../viewer/geo.js';
+import { Points } from '../viewer/lights.js';
 
 const same = (a, b, what) => assert.ok(Object.is(a, b), `${what}: ${a} against ${b}`);
 
@@ -31,4 +33,38 @@ test('the same point as stored for the lights (32-bit) lands on the same map pix
       }
     }
   }), { numRuns: 3000 });
+});
+
+test("the lights' own list holds every real light where the plain functions put it, in all four views", () => {
+  const d = JSON.parse(fs.readFileSync('viewer/lights.json', 'utf8'));
+  // the lists of points in the file: flat runs of [east step, north step, height step, flag]
+  const lists = Object.entries(d).filter(([, v]) => Array.isArray(v) && v.length >= 4 && v.length % 4 === 0 && typeof v[0] === 'number');
+  assert.ok(lists.length >= 2, `lists of lights found: ${lists.map(l => l[0])}`);
+  let checked = 0;
+  for (const [name, flat] of lists) {
+    const pts = new Points(flat, d.origin), views = [0, 1, 2, 3].map(a => pts.view(a));
+    assert.equal(pts.n, flat.length / 4);
+    let x = 0, y = 0, h = 0;
+    for (let i = 0; i < pts.n; i++) {
+      x += flat[i * 4]; y += flat[i * 4 + 1]; h += flat[i * 4 + 2];
+      const enu = llaToEnu(d.origin[0] + y / 1e5, d.origin[1] + x / 1e5, h / 10).map(Math.fround);
+      for (let k = 0; k < 3; k++) if (!Object.is(pts.enu[i * 3 + k], enu[k])) assert.fail(`${name} ${i}: enu ${k}`);
+      if (pts.flag[i] !== flat[i * 4 + 3]) assert.fail(`${name} ${i}: flag`);
+      for (let a = 0; a < 4; a++) {
+        const [px, py] = enuToPx(a, enu[0], enu[1], enu[2]);
+        if (!Object.is(views[a].xy[i * 2], Math.fround(px)) || !Object.is(views[a].xy[i * 2 + 1], Math.fround(py))) assert.fail(`${name} ${i}: pixel in view ${a}`);
+      }
+      checked++;
+    }
+    // every point is filed under the grid square it falls in, once
+    for (let a = 0; a < 4; a++) {
+      let filed = 0;
+      for (const [key, list] of views[a].cells) for (const i of list) {
+        filed++;
+        if (key !== Math.floor(views[a].xy[i * 2] / 512) * 65536 + Math.floor(views[a].xy[i * 2 + 1] / 512)) assert.fail(`${name} ${i}: wrong square in view ${a}`);
+      }
+      assert.equal(filed, pts.n);
+    }
+  }
+  assert.ok(checked > 100000, `${checked} lights checked`);
 });

@@ -40,7 +40,7 @@ export function enuToPx(angle, e, n, u) {
 // The same sums as llaToEnu and enuToPx for a long run of points: nothing is allocated per point, and the
 // view's sines are worked out once. Each number comes out of the same operations in the same order, so the
 // answers are the same to the last bit.
-export function llaToEnuInto(out, k, lat, lon, h) {
+export function llaToEnuInto(out, k, lat, lon, h = 0) {
   const la = rad(lat), lo = rad(lon);
   const sla = Math.sin(la), cla = Math.cos(la), slo = Math.sin(lo), clo = Math.cos(lo);
   const n = A / Math.sqrt(1 - E2 * sla ** 2);

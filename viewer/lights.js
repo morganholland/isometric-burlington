@@ -25,7 +25,7 @@ function sprite(inner, outer) {
   return c;
 }
 
-class Points {
+export class Points {
   constructor(flat, origin) {
     this.n = flat.length / 4;
     this.enu = new Float32Array(this.n * 3); this.flag = new Uint8Array(this.n);
