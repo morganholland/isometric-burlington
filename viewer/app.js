@@ -478,7 +478,7 @@ const labels = new LabelLayer($('#labels'), map, toLL, () => state.angle, (x, y)
 labels.reserved = placeBoxes;
 // one download feeds the names and the places
 // a failed download is tried again (retry.js); the buses and the rest only wait for the first try
-afterTiles.then(() => again(() => fetch('names.json').then(r => r.ok ? r.json() : Promise.reject(new Error(`labels ${r.status}`))), { first: afterNames.open })).then(unpackNames).then(d => {
+afterTiles.then(() => again(() => fetch('names.json').then(r => r.ok ? r.json() : Promise.reject(new Error(`names ${r.status}`))), { first: afterNames.open })).then(unpackNames).then(d => {
   labels.skip = new Set((d.places || []).map(p => p[0]));
   labels.use(d);
   moments.useStreets(d.streets || []);

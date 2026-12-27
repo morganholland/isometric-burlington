@@ -3,4 +3,4 @@
 // the visit counter wait for the names. Each gate is a promise with an open() that anyone may call.
 function gate() { let open; const p = new Promise(r => { open = r; }); p.open = open; return p; }
 export const afterTiles = gate();   // the first screen of tiles is in (or there are none to wait for)
-export const afterNames = gate();   // labels.json has arrived, or failed
+export const afterNames = gate();   // the names file has arrived, or failed

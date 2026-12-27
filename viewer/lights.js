@@ -1,7 +1,7 @@
 // What glows after dark: street lamps and the pools of light under them, lit windows, the airport's
 // runway and taxiway lights, and the blinking lights on the breakwater. Data: viewer/lights.json
 // (pipeline/streetlife.py). Drawn on one canvas that sits just over the night tint, under the names.
-import { llaToEnu, enuToPx } from './geo.js';
+import { llaToEnuInto, pxProjector } from './geo.js';
 
 const LAMP_MIN = -4.75, WINDOW_MIN = -3.25, CELL = 512;
 const LAMP_H = 8, POOL_M = 12;
@@ -25,24 +25,24 @@ function sprite(inner, outer) {
   return c;
 }
 
-class Points {
+export class Points {
   constructor(flat, origin) {
     this.n = flat.length / 4;
     this.enu = new Float32Array(this.n * 3); this.flag = new Uint8Array(this.n);
     let x = 0, y = 0, h = 0;                              // stored as differences from the point before
     for (let i = 0; i < this.n; i++) {
       x += flat[i * 4]; y += flat[i * 4 + 1]; h += flat[i * 4 + 2];
-      const [e, n, u] = llaToEnu(origin[0] + y / 1e5, origin[1] + x / 1e5, h / 10);
-      this.enu.set([e, n, u], i * 3); this.flag[i] = flat[i * 4 + 3];
+      llaToEnuInto(this.enu, i * 3, origin[0] + y / 1e5, origin[1] + x / 1e5, h / 10);
+      this.flag[i] = flat[i * 4 + 3];
     }
     this.views = [];
   }
   // map pixels in view a, bucketed in a grid, worked out the first time that view is shown
   view(a) {
     if (!this.views[a]) {
-      const xy = new Float32Array(this.n * 2), cells = new Map();
+      const xy = new Float32Array(this.n * 2), cells = new Map(), p = pxProjector(a), enu = this.enu;
       for (let i = 0; i < this.n; i++) {
-        const [x, y] = enuToPx(a, this.enu[i * 3], this.enu[i * 3 + 1], this.enu[i * 3 + 2]);
+        const x = p.x(enu[i * 3], enu[i * 3 + 1]), y = p.y(enu[i * 3], enu[i * 3 + 1], enu[i * 3 + 2]);
         xy[i * 2] = x; xy[i * 2 + 1] = y;
         const k = Math.floor(x / CELL) * 65536 + Math.floor(y / CELL);
         let l = cells.get(k); if (!l) cells.set(k, l = []); l.push(i);

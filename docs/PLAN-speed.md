@@ -22,7 +22,8 @@ frames drawn) are the evidence.
 | 6. Smaller bus timetable file | live (PR 56) | 119 KB on the wire (556 KB to read) | 32 KB (334 KB), the same timetable |
 | 7. A turn fetches only what ends up on screen (round 2) | live (PR 57) | slow phone, one turn: 11 tiles, 1137 KB, 3 of them off screen; screen complete in 7.2 s | 8 tiles, 769 KB, 5.1 s (live: 11 tiles, 1106 KB to 8 tiles, 749 KB) |
 | 8. Less work every frame: cars, the region test, the clock (round 2) | live (PR 61) | script time a frame, map at rest, processor at full speed: day 1.72 ms, night 2.26 to 2.58 ms (slowed 4x: day 5.5 to 7.8, night 8.9 to 13.8) | day 1.26 to 1.41 ms, night 1.71 to 1.94 ms (slowed 4x: 4.1 to 5.5, 6.3 to 7.3); same pixels |
-| 9. Smaller street names file (round 3) | PR 63 open | 158 KB on the wire; slow phone: names shown at 6.50 s [6.47 to 6.57] | 93 KB; 6.23 s [6.05 to 6.25], the same names |
+| 9. Smaller street names file (round 3) | live (PR 63) | 158 KB on the wire; slow phone: names shown at 6.50 s [6.47 to 6.57] | 93 KB; 6.23 s [6.05 to 6.25], the same names |
+| 10. Night lights placed without a throwaway list per light (round 5) | PR 64 open | phone, processor slowed 4x, first night view: 701 ms of script [559 to 765], the two longest stalls 375 and 319 ms; first turn at night, longest stall 361 ms | 394 ms [344 to 398], stalls 213 and 175 ms; 182 ms; the same pixels |
 
 Dropped after checking: cloud shadows at quarter size (changes 74% of pixels, no gain), preloading tiles from
 the page head (no gain, later first paint), long cache lifetimes for the site's files (within noise), skipping
@@ -86,4 +87,9 @@ Smaller street names file (PR 63)
 18. The served names (site/names.json, packed by build_site.sh) unpack to exactly viewer/labels.json, which
     stays as it is for the pipeline and is still served under its old name for pages left open from before.
     The viewer reads either form. Names the packed form cannot hold exactly fail the build.
+
+Night lights placed quickly (PR 64)
+19. The quick projection of a run of points (`llaToEnuInto`, `pxProjector` in viewer/geo.js) gives the same
+    numbers to the last bit as `llaToEnu` and `enuToPx`, in all four views, and the lights' own list of points
+    (`Points` in viewer/lights.js) holds exactly what the plain functions give for the real lights file.
 
