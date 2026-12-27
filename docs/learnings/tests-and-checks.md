@@ -26,3 +26,12 @@ What was learned speeding up the checks in December 2026.
 - The fixed sleeps after `goTo()` in `tests/viewer.test.mjs` (1.5 s each, about ten of them) wait out a 1.1 s fly animation. The night test's `jump` helper already avoids this with `map.stop()` and `setView(..., { animate: false })`.
 - `tests/test_tiles_job.py` encodes fresh 4096 x 4096 PNGs for every test; caching the encoded bytes would cut most of the Python time.
 - The search tests answer the Nominatim service themselves with `page.route` (since 2026-12-27). Before that the one search test called the live service and passed with a warning when it was unreachable, so a broken search could not fail it.
+
+## Cleaning up without changing anything (Dec 2026)
+
+- Prove a pipeline clean-up by running old against new, not by reading. `geo.build()` reproduces the committed `data/grid.json` byte for byte offline, so `pipeline/geo.py` is safe to refactor. `pipeline/amtrak.py` can be compared on the same day's feed before and after. For pure functions such as `pipeline/water.py`, load the old file from git beside the new one and compare outputs on random inputs.
+- `pipeline/labels.py`, `streetlife.py` and `buildings.py` cannot be re-run offline: their download cache (`runs/labels-cache`) is not in the repo, and a fresh download would not reproduce the committed files. Leave their repeated code alone until a copy of that cache is kept somewhere.
+- "Is this file missing?" must be asked of the error's code (`_missing(e)` in `pipeline/job.py`), never by looking for "404" in its text: a dropped connection can carry "404" in a byte count or a host name, and the job then treats a real failure as "not drawn yet".
+- Browser tests run at device pixel ratio 1 and do not look at focus outlines, so a canvas-scale or CSS-order change cannot turn a test red. Do not merge code there on the strength of a green run.
+- A test that imports the code's own helper as its yardstick proves nothing about that helper. When tests share a helper with the code, pin the helper with a few known answers first.
+- `rg` skips `.github` unless given `--hidden`: use it when checking who still calls something.

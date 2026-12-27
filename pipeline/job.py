@@ -266,7 +266,7 @@ def run_tiles_x2(job, out, log):
             d = Image.open(io.BytesIO(r2.get_bytes(f"{x2.PREFIX}drawn/{run}/a{a}/{bx}_{by}.png")))
             r = Image.open(io.BytesIO(r2.get_bytes(f"{x2.PREFIX}renders/a{a}/{bx}_{by}.png")))
         except Exception as e:  # noqa: BLE001
-            if "NoSuchKey" not in str(e) and "404" not in str(e):
+            if not _missing(e):
                 raise
             missing.append(f"{bx}_{by}"); continue
         t1 |= tiles.cut_block(tiles.with_render_alpha(d, r), bx, by, tdir, job.get("quality", 84))
@@ -310,7 +310,7 @@ def cut_frames(a, frames, outdir, size, log):
                 h = Image.open(io.BytesIO(r2.get_bytes(f"renders/a{a}/{bx}_{by}.h.png"))); h.load()
                 ims = (c.convert("RGBA"), h.convert("RGBA")); break
             except Exception as e:  # noqa: BLE001
-                if "NoSuchKey" in str(e) or "404" in str(e):
+                if _missing(e):
                     break
                 log.write(f"block {bx},{by} download failed: {e}\n"); time.sleep(5 * (i + 1))
         cache[k] = ims
