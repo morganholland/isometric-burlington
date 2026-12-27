@@ -10,11 +10,8 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 
-export async function openRenderer({ token, gpu = process.env.RENDER_GPU === '1', errorTarget, warmup = true, pixelM } = {}) {
-  const args = gpu
-    ? ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--enable-gpu-rasterization']
-    : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
-  const browser = await chromium.launch({ args: [...args, '--disable-web-security'] });
+export async function openRenderer({ token, warmup = true, pixelM } = {}) {
+  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-web-security'] });
   const page = await browser.newPage();
   page.on('console', m => { if (m.type() === 'error' || process.env.DEBUG) console.error('[page]', m.text()); });
   page.on('pageerror', e => console.error('[pageerror]', e.message));
@@ -29,7 +26,7 @@ export async function openRenderer({ token, gpu = process.env.RENDER_GPU === '1'
   const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/grid.json')));
   delete cfg.angles; // the page only needs the camera constants
   if (pixelM) cfg.pixel_m = Number(pixelM);
-  await page.evaluate(([c, t, o]) => window.setup(c, t, o), [cfg, token, { errorTarget, warmup }]);
+  await page.evaluate(([c, t, o]) => window.setup(c, t, o), [cfg, token, { warmup }]);
   return { browser, page };
 }
 
@@ -47,7 +44,7 @@ async function main() {
   const pixelM = argv.pixelM ? Number(argv.pixelM) : undefined;
   const frames = JSON.parse(fs.readFileSync(argv.frames));
   const out = argv.out; fs.mkdirSync(out, { recursive: true });
-  const { browser, page } = await openRenderer({ token, errorTarget: argv.errorTarget ? Number(argv.errorTarget) : undefined, pixelM });
+  const { browser, page } = await openRenderer({ token, pixelM });
   // one pass over every frame, then one retry pass over frames that did not fully load
   let todo = frames;
   for (let pass = 0; pass < 2 && todo.length; pass++) {

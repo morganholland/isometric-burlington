@@ -8,14 +8,13 @@ ROOT = Path(__file__).resolve().parent.parent
 SIZE = 1024
 
 
-def frames(angle, n, seed=1, shore_share=0.15, avoid=()):
+def frames(angle, n, seed=1):
     g = json.loads((ROOT / "data/grid.json").read_text())["angles"][angle]
     region = shape(g["region_px"])
     shore = region.boundary.buffer(1500).intersection(region)
     inner = region.buffer(-SIZE / 2)
     rng = random.Random(seed * 1000 + angle)
-    taken = [box(x, y, x + SIZE, y + SIZE) for x, y in avoid]
-    out = []
+    taken, out = [], []
 
     def pick(area, k):
         minx, miny, maxx, maxy = area.bounds
@@ -32,12 +31,6 @@ def frames(angle, n, seed=1, shore_share=0.15, avoid=()):
                 continue
             taken.append(b); out.append([x, y]); k -= 1
 
-    pick(shore, round(n * shore_share))
+    pick(shore, round(n * 0.15))        # the share along the shore
     pick(region, n - len(out))
     return out
-
-
-if __name__ == "__main__":
-    for a in range(4):
-        f = frames(a, 105)
-        print(a, len(f), f[:3])

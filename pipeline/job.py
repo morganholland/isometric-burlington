@@ -27,8 +27,6 @@ def run_render(job, out, log):
     (out / "frames.json").write_text(json.dumps(frames))
     cmd = ["node", "pipeline/render/render.mjs", "--angle", str(job["angle"]), "--frames", str(out / "frames.json"),
            "--out", str(out / "frames"), "--size", str(job.get("size", 1024))]
-    if job.get("errorTarget"):
-        cmd += ["--errorTarget", str(job["errorTarget"])]
     p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=job.get("timeout", 3 * 3600))
     log.write(p.stdout + p.stderr)
     if p.returncode:
@@ -297,7 +295,6 @@ def cut_frames(a, frames, outdir, size, log):
     A frame can straddle up to four blocks; a block that does not exist stays transparent."""
     from collections import OrderedDict
     from PIL import Image
-    import io
     B = geo.BLOCK
     outdir.mkdir(parents=True, exist_ok=True)
     cache = OrderedDict()
@@ -342,8 +339,7 @@ def run_teacher_set(job, out, log):
     `tries` attempts, until a drawing passes every check. Passing pairs go to R2 train/<set>/."""
     from concurrent.futures import ThreadPoolExecutor
     from PIL import Image
-    import io, threading
-    import numpy as np
+    import threading
     import sample, teacher
     a, size = job["angle"], 1024
     fr = sample.frames(a, job["frames"], seed=job.get("seed", 1))

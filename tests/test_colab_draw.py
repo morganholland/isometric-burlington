@@ -37,7 +37,7 @@ def test_r1_draws_the_patch_registered_to_its_render():
 def test_r2_out_of_memory_falls_back_to_tiles_with_the_same_picture():
     # R2: a GPU too small to decode the patch at once still produces the same picture
     lat = torch.rand(3, 72, 72)
-    whole, how = CD.decode(CD.FakeModel(), lat)
+    whole, how = CD.S.decode(CD.FakeModel(), lat)
     assert how == "whole"
 
     class Small(CD.FakeModel):
@@ -45,7 +45,7 @@ def test_r2_out_of_memory_falls_back_to_tiles_with_the_same_picture():
             if x.shape[-1] > 40:
                 raise torch.OutOfMemoryError("too big")
             return super().decode_to_images(x)
-    tiled, how = CD.decode(Small(), lat, tile=32, ctx=4)
+    tiled, how = CD.S.decode(Small(), lat, tile=32, ctx=4)
     assert how == "tiled" and np.array_equal(np.asarray(tiled), np.asarray(whole))
 
 
@@ -93,14 +93,14 @@ def test_r2b_other_errors_are_not_swallowed_and_cudnn_out_of_memory_is_handled()
         def decode_to_images(self, x):
             raise RuntimeError("shape mismatch")
     with pytest.raises(RuntimeError, match="shape mismatch"):
-        CD.decode(Broken(), torch.rand(3, 72, 72))
+        CD.S.decode(Broken(), torch.rand(3, 72, 72))
 
     class Cudnn(CD.FakeModel):
         def decode_to_images(self, x):
             if x.shape[-1] > 40:
                 raise RuntimeError("cuDNN error: CUDNN_STATUS_ALLOC_FAILED: CUDA out of memory")
             return super().decode_to_images(x)
-    assert CD.decode(Cudnn(), torch.rand(3, 72, 72), tile=32)[1] == "tiled"
+    assert CD.S.decode(Cudnn(), torch.rand(3, 72, 72), tile=32)[1] == "tiled"
 
 
 def test_r6_block_estimate_counts_the_windows_a_real_block_takes():

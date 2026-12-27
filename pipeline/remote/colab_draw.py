@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import sampler as S  # noqa: E402
 import canvas as Cv  # noqa: E402
+from blockdraw import MARGIN, SEED  # noqa: E402  (the same margin and noise seed as the map's blocks)
 from caption import CAPTION  # noqa: E402
 
 PUBLIC = "https://pub-9c551c98dab048f484c2c7e896e92cc0.r2.dev"
@@ -27,7 +28,7 @@ LORA_KEY = "runs/train-lora3/out/train-lora3/train-lora3.safetensors"
 # The Church Street render of the high-res trial: 2048 px at 11.5 cm/px (today's map is 23 cm/px).
 DEFAULT = {"render": "runs/hires-trial-1/renders/-3072_-1088.png", "frame": [-3072, -1088], "scale": 2.0, "angle": 0,
            "other": "runs/hires-trial-1/web/church-st_2880x2880.webp"}
-LAT, MARGIN, SEED, TILE = 16, 16, 20261109, 512
+LAT, TILE = 16, 512
 PAPER = (243, 245, 244)
 
 
@@ -87,9 +88,6 @@ def patch_canvas(render_rgba):
     return Image.fromarray(Cv.pushpull_fill(arr[..., :3], arr[..., 3]), "RGB")
 
 
-decode = S.decode
-
-
 def draw_patch(model, denoise, frame, size, angle=0, stride=48, before_decode=None):
     """Joint-sample one square patch. `denoise(x_win, sigma, (y, x)) -> velocity` over the patch's canvas.
     `before_decode()` runs between sampling and decoding (a small GPU swaps model parts there).
@@ -107,7 +105,7 @@ def draw_patch(model, denoise, frame, size, angle=0, stride=48, before_decode=No
     if before_decode:
         before_decode()
     ctx = 4
-    img, how = decode(model, x[:, MARGIN - ctx:H - MARGIN + ctx, MARGIN - ctx:W - MARGIN + ctx])
+    img, how = S.decode(model, x[:, MARGIN - ctx:H - MARGIN + ctx, MARGIN - ctx:W - MARGIN + ctx])
     img = img.convert("RGB").crop((ctx * LAT, ctx * LAT, ctx * LAT + size, ctx * LAT + size))
     return img, {"evals": evals, "sample_seconds": round(t1 - t0, 1), "decode_seconds": round(time.time() - t1, 1), "decode": how}
 

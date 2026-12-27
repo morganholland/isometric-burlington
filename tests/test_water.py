@@ -45,7 +45,7 @@ def test_shore_stays_free_and_open_lake_is_pinned():
     H = Wd = 64
     px = np.zeros((H * W.LAT, Wd * W.LAT), bool)
     px[:, 20 * W.LAT:] = True                         # land: columns 0..19, lake: 20..
-    w = W.pin_weights(px).numpy()
+    w = W.plan(px)[0].numpy()
     assert (w[:, :20] == 0).all()                     # land never pinned
     assert (w[:, 20:20 + W.SHORE_FREE] == 0).all()    # shore band drawn by the model
     assert (w[:, 20 + W.SHORE_FREE:20 + W.SHORE_FREE + W.RAMP] > 0).all()
@@ -55,9 +55,9 @@ def test_shore_stays_free_and_open_lake_is_pinned():
 
 
 def test_all_lake_canvas_is_fully_pinned_and_small_ponds_are_not():
-    assert (W.pin_weights(np.ones((48 * W.LAT, 48 * W.LAT), bool)).numpy() == 1).all()
+    assert (W.plan(np.ones((48 * W.LAT, 48 * W.LAT), bool))[0].numpy() == 1).all()
     pond = np.zeros((48 * W.LAT, 48 * W.LAT), bool); pond[16 * W.LAT:24 * W.LAT, 16 * W.LAT:24 * W.LAT] = True
-    assert W.pin_weights(pond).max() == 0             # 8 cells across: all shore, none pinned
+    assert W.plan(pond)[0].max() == 0             # 8 cells across: all shore, none pinned
 
 
 def test_boats_are_lake_but_a_breakwater_is_land():
@@ -65,10 +65,10 @@ def test_boats_are_lake_but_a_breakwater_is_land():
     px = np.ones((n * W.LAT, n * W.LAT), bool)
     for y, x in ((10, 10), (12, 40), (50, 20)):        # boats: 2x2-cell dry specks
         px[y * W.LAT:(y + 2) * W.LAT, x * W.LAT:(x + 2) * W.LAT] = False
-    w = W.pin_weights(px).numpy()
+    w = W.plan(px)[0].numpy()
     assert (w == 1).all()                              # specks do not punch holes in the pin
     px[30 * W.LAT:31 * W.LAT, 5 * W.LAT:60 * W.LAT] = False   # a breakwater: 1 cell wide, 55 long
-    w = W.pin_weights(px).numpy()
+    w = W.plan(px)[0].numpy()
     assert (w[28:33, 10:55] == 0).all() and w[2, 32] == 1
 
 

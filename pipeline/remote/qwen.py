@@ -64,8 +64,7 @@ def place(model, on_gpu):
 
 
 def to_tensor(img):
-    a = torch.from_numpy(np.asarray(img.convert("RGB"), dtype=np.float32) / 255.0).permute(2, 0, 1)[None]
-    return a
+    return torch.from_numpy(np.asarray(img.convert("RGB"), dtype=np.float32) / 255.0).permute(2, 0, 1)[None]
 
 
 class WindowModel:
