@@ -828,12 +828,15 @@ test('cars are painted in the shade for the light they are in, by day and after 
     const body = [...seen].filter(c => /^rgb\(\d+,\d+,\d+\)$/.test(c) && !glass.includes(c));
     return { still, body: body.length, wrong: body.filter(c => !want.has(c)) };
   }, night);
+  let looks = 0;
   for (const night of [0, 0.8, 0.4, 0]) {
     const got = await fills(night);
     if (!got.still) continue;                       // the sky moved on by itself mid-look: that look proves nothing
+    looks++;
     assert.ok(got.body >= 4, `${got.body} body paints seen at night ${night}`);
     assert.deepEqual(got.wrong, [], `paints at night ${night} that are not the shade for that light`);
   }
+  assert.ok(looks >= 3, `${looks} of 4 looks counted`);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

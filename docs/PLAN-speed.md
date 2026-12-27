@@ -21,7 +21,7 @@ frames drawn) are the evidence.
 | 5. Planes and weather wake with the tab | live (PR 55) | planes up to 70 s late after an outage (120 s at worst); 12 weather requests an hour from every hidden tab | at once; none |
 | 6. Smaller bus timetable file | live (PR 56) | 119 KB on the wire (556 KB to read) | 32 KB (334 KB), the same timetable |
 | 7. A turn fetches only what ends up on screen (round 2) | live (PR 57) | slow phone, one turn: 11 tiles, 1137 KB, 3 of them off screen; screen complete in 7.2 s | 8 tiles, 769 KB, 5.1 s (live: 11 tiles, 1106 KB to 8 tiles, 749 KB) |
-| 8. Less work every frame: cars, the region test, the clock (round 2) | PR open | script time a frame, map at rest, processor at full speed: day 1.72 ms, night 2.26 to 2.58 ms (slowed 4x: day 5.5 to 7.8, night 8.9 to 13.8) | day 1.26 to 1.41 ms, night 1.71 to 1.94 ms (slowed 4x: 4.1 to 5.5, 6.3 to 7.3); same pixels |
+| 8. Less work every frame: cars, the region test, the clock (round 2) | PR 61 open | script time a frame, map at rest, processor at full speed: day 1.72 ms, night 2.26 to 2.58 ms (slowed 4x: day 5.5 to 7.8, night 8.9 to 13.8) | day 1.26 to 1.41 ms, night 1.71 to 1.94 ms (slowed 4x: 4.1 to 5.5, 6.3 to 7.3); same pixels |
 
 Dropped after checking: cloud shadows at quarter size (changes 74% of pixels, no gain), preloading tiles from
 the page head (no gain, later first paint), long cache lifetimes for the site's files (within noise), skipping
@@ -73,7 +73,7 @@ A turn fetches only what is on screen (PR 7)
 14. Turning the map asks for exactly the tiles of the new side that touch the screen: none around the place
     the old side was looking at.
 
-Less work every frame (PR 58)
+Less work every frame (PR 61)
 15. The test for "is this point on the drawn ground" (`viewer/inpoly.js`) gives the same answer as a plain
     walk round the outline for every point and every outline, corners and edges included.
 16. The Burlington clock gives the same answer as a fresh reading of the time zone for any instant, asked in
