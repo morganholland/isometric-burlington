@@ -37,6 +37,24 @@ export function enuToPx(angle, e, n, u) {
   return [r / GRID.pixelM, -(f * Math.sin(el) + u * Math.cos(el)) / GRID.pixelM];
 }
 
+// The same sums as llaToEnu and enuToPx for a long run of points: nothing is allocated per point, and the
+// view's sines are worked out once. Each number comes out of the same operations in the same order, so the
+// answers are the same to the last bit.
+export function llaToEnuInto(out, k, lat, lon, h) {
+  const la = rad(lat), lo = rad(lon);
+  const sla = Math.sin(la), cla = Math.cos(la), slo = Math.sin(lo), clo = Math.cos(lo);
+  const n = A / Math.sqrt(1 - E2 * sla ** 2);
+  const d0 = (n + h) * cla * clo - O[0], d1 = (n + h) * cla * slo - O[1], d2 = (n * (1 - E2) + h) * sla - O[2];
+  out[k] = d0 * BE[0] + d1 * BE[1] + d2 * BE[2];
+  out[k + 1] = d0 * BN[0] + d1 * BN[1] + d2 * BN[2];
+  out[k + 2] = d0 * BU[0] + d1 * BU[1] + d2 * BU[2];
+}
+export function pxProjector(angle) {
+  const h = rad(GRID.headings[angle]), el = rad(GRID.elevDeg);
+  const sh = Math.sin(h), ch = Math.cos(h), nsh = -Math.sin(h), se = Math.sin(el), ce = Math.cos(el), m = GRID.pixelM;
+  return { x: (e, n) => (e * ch + n * nsh) / m, y: (e, n, u) => -((e * sh + n * ch) * se + u * ce) / m };
+}
+
 // Ground point under a map pixel, given its height u (metres, ENU up).
 export function pxToEnu(angle, px, py, u = 0) {
   const h = rad(GRID.headings[angle]), el = rad(GRID.elevDeg);
