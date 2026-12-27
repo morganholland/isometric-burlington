@@ -10,9 +10,11 @@ Tiny London; imagery Google Photorealistic 3D Tiles via Cesium ion; drawn with Q
 2. `pipeline/render/` – headless Chromium + three.js + 3d-tiles-renderer renders pixel-registered
    colour + height frames. A frame is dropped if any tile failed to load.
 3. Teacher set (GPT Image) with automatic checks → ~400 pairs.
-4. LoRA on Qwen-Image-2.1-Turbo (edit mode) with ostris' turbo training adapter, one H100.
-5. Joint sampling per angle with pinned blocks on rented H100s (Vast.ai, prepaid cap).
-   Since 2026-12 no GPUs are rented. A keyless Colab test of the same drawing is in
+4. LoRA on Qwen-Image-2.1-Turbo (edit mode) with ostris' turbo training adapter, trained once on a
+   rented H100 in 2026-11. The trained LoRA is in the bucket; the training code was removed in 2026-12
+   (git history has it: `pipeline/vast.py`, `pipeline/remote/train.sh`).
+5. Joint sampling per angle with pinned blocks, on Google Colab (`notebooks/colab_extend.ipynb`,
+   `pipeline/remote/colab_run.py`). No GPUs are rented. A keyless Colab test of the same drawing is in
    `notebooks/colab_draw_test.ipynb`; plan and status: `docs/PLAN-colab-draw.md`.
 6. `pipeline/tiles.py` – WebP pyramid (absolute tile indices) → R2 bucket `iso-burlington`.
 7. `viewer/` – Leaflet CRS.Simple viewer, 4-angle rotate, search, night + NWS weather.

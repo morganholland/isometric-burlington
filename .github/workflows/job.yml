@@ -41,15 +41,7 @@ jobs:
         env:
           CESIUM_ION_TOKEN: ${{ secrets.CESIUM_ION_TOKEN }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: exec python3 pipeline/job.py "${{ matrix.file }}"
-      - name: Delete any GPU machine this job left behind
-        if: always()
-        env:
-          VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
-        run: |
-          name=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['name'])" "${{ matrix.file }}")
-          python3 -c "import sys;sys.path.insert(0,'pipeline');import vast;print('deleted', vast.destroy_labelled(prefix='iso-'+sys.argv[1]+'-dl'))" "$name"

@@ -7,7 +7,7 @@
 - **How it is shown:** the tiles job cuts zoom-1 tiles to `<kind>/a0/1/` (kind = the run's name, so a redraw never meets cached tiles) and records the area in `manifest.json` under `x2_preview` (`x2` once the job says `"live": true`). The viewer shows `x2` to everyone and `x2_preview` only at an address with `?x2`. The site copies the manifest at build time, so a deploy must follow the tiles job.
 - **Live since 2026-12-18.** Morgan chose "Make it live"; job `tiles-x2-downtown-a0-live` moved the manifest entry from `x2_preview` to `x2`, so every visitor who zooms past the old limit over downtown sees it.
 - **Known flaw:** the small blue patches among trees in the north-east block are still there.
-- **Not verified:** `draw.py` (rented GPUs) since it began delegating to `blockdraw.py`: tests with a fake model only. The other three views are not drawn at double detail.
+- `draw.py` (rented GPUs) was removed on 2026-12-26 with the rest of the rented-GPU path. The other three views are not drawn at double detail.
 - **Stubbed:** nothing.
 
 ## What it is

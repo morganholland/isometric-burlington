@@ -2,7 +2,7 @@
 
 {"type": "render", "name": "render-test-1", "angle": 0, "centers": [[44.4759, -73.2121]], "n": 2, "size": 1024}
 """
-import base64, io, json, os, random, subprocess, sys, time, traceback
+import io, json, os, random, subprocess, sys, time, traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -10,7 +10,6 @@ import geo, r2  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 JOB_START = time.time()
-ACTIVE_LABELS = set()
 
 
 def frames_around(angle, lat, lon, n, size, h=35.0):
@@ -64,13 +63,7 @@ def run_ls(job, out, log):
             break
         tok = r["NextContinuationToken"]
     (out / "keys.json").write_text(json.dumps(keys))
-    res = {"prefix": job["prefix"], "count": len(keys)}
-    try:
-        import vast
-        res["vast_credit"] = vast.credit()
-    except Exception as e:  # noqa: BLE001
-        res["vast_credit"] = f"unavailable: {e}"[:200]
-    return res
+    return {"prefix": job["prefix"], "count": len(keys)}
 
 
 def run_scan_renders(job, out, log):
@@ -560,198 +553,6 @@ def run_render_blocks(job, out, log):
     return {"blocks": len(blocks), "done": done}
 
 
-from caption import CAPTION  # noqa: E402
-AITK_COMMIT = "beb9482"
-
-
-def train_yaml(name, steps, rank, val_ids):
-    if not val_ids:
-        raise RuntimeError("no validation frames: ai-toolkit needs at least one sample image")
-    samples = "\n".join(f'          - prompt: "{CAPTION}"\n            ctrl_img: "/root/data/val/{v}.png"' for v in val_ids)
-    return f"""job: extension
-config:
-  name: "{name}"
-  process:
-    - type: diffusion_trainer
-      training_folder: /root/output
-      device: cuda:0
-      network: {{type: lora, linear: {rank}, linear_alpha: {rank}}}
-      save: {{dtype: bf16, save_every: 500, max_step_saves_to_keep: 12}}
-      datasets:
-        - folder_path: /root/data/target
-          control_path: /root/data/control
-          caption_ext: txt
-          caption_dropout_rate: 0.0
-          resolution: [1024]
-      train:
-        batch_size: 1
-        steps: {steps}
-        gradient_accumulation: 1
-        train_unet: true
-        train_text_encoder: false
-        gradient_checkpointing: true
-        noise_scheduler: flowmatch
-        timestep_type: shift
-        optimizer: adamw8bit
-        lr: 1e-4
-        dtype: bf16
-        cache_text_embeddings: true
-      model:
-        arch: qwen_image_2
-        name_or_path: Comfy-Org/Qwen-Image-2.1/diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors
-        quantize: true
-        qtype: convrot8
-        quantize_te: true
-        qtype_te: convrot8
-        assistant_lora_path: ostris/qwen_image_2_turbo_training_adapter/qwen_image_2_turbo_training_adapter_v1.safetensors
-        model_kwargs: {{turbo: true}}
-      sample:
-        sampler: flowmatch
-        sample_every: 500
-        width: 1024
-        height: 1024
-        samples:
-{samples}
-        seed: 7
-        walk_seed: false
-        guidance_scale: 1.0
-        sample_steps: 8
-meta: {{name: "{name}", version: "1"}}
-"""
-
-
-# how long a machine may sit in each state before we give up on it (minutes)
-STALL = {"starting": 25, "booted": 15, "downloading data": 30, "training": None}
-DRAW_STALL = {"starting": 25, "booted": 15, "loading model": 45, "drawing": 45}   # a block is ~5 min on a fast GPU
-
-
-def rent_and_run(job, log, name, script, env_extra, stall, max_hours):
-    """Rent a GPU, run pipeline/remote/<script> on it, follow its box.json, always delete it.
-    Returns (final box state, estimated $ spent)."""
-    import secrets
-    import vast
-    credit = vast.credit()
-    cutoff = JOB_START + 330 * 60          # stay well inside the 355-minute GitHub timeout
-    log.write(f"vast credit ${credit}\n"); log.flush()
-    sha = os.environ.get("GITHUB_SHA", "main")
-
-    def say(msg):
-        log.write(msg + "\n"); log.flush(); print(msg, flush=True)
-
-    tried, spent, result = [], 0.0, None
-    for attempt in range(job.get("max_machines", 2)):
-        offs = [o for o in vast.offers(job.get("max_dph", 3.2)) if o["id"] not in tried]
-        if not offs:
-            raise RuntimeError("no GPU offers under the price cap")
-        o = offs[0]; tried.append(o["id"])
-        deadline = int(min(time.time() + max_hours * 3600, cutoff))
-        if credit - spent < o["dph_total"] * (deadline - time.time()) / 3600:
-            raise RuntimeError(f"not enough Vast credit for this run at ${o['dph_total']:.2f}/h")
-        token = secrets.token_hex(6)
-        label = f"iso-{name}-dl{deadline}"
-        onstart = ("rm -rf /root/iso && cd /root && git clone -q https://github.com/morganholland/isometric-burlington iso && "
-                   f"cd iso && git checkout -q {sha} && cp pipeline/remote/sync.py /root/sync.py && "
-                   'echo "$CAPTION_B64" | base64 -d > /root/caption.txt && '
-                   '{ [ -z "${TRAIN_YAML_B64:-}" ] || echo "$TRAIN_YAML_B64" | base64 -d > /root/train.yaml; } && '
-                   f"nohup bash pipeline/remote/{script} > /root/onstart.log 2>&1 &")
-        env = {"RUN": name, "ATTEMPT": token, "AITK_OUTPUT": "/root/output",
-               "CAPTION_B64": base64.b64encode(CAPTION.encode()).decode(),
-               "R2_ENDPOINT": os.environ["R2_ENDPOINT"], "R2_ACCESS_KEY_ID": os.environ["R2_ACCESS_KEY_ID"],
-               "R2_SECRET_ACCESS_KEY": os.environ["R2_SECRET_ACCESS_KEY"], **env_extra}
-        t0 = time.time()
-        iid = None
-        state, since, reached_running, detail = "starting", time.time(), False, ""
-        try:
-            try:
-                iid = vast.create(o["id"], label, onstart, env)
-            except Exception as e:  # noqa: BLE001  the machine may exist even though the call failed
-                say(f"create failed ({e}); cleaning up anything labelled {label}")
-                time.sleep(30)
-                vast.destroy_labelled(label=label)
-                continue
-            ACTIVE_LABELS.add(label)
-            say(f"machine {iid} on offer {o['id']} ({o['gpu_name']}, ${o['dph_total']:.2f}/h, {o.get('geolocation')}), attempt {token}")
-            while time.time() < deadline:
-                time.sleep(60)
-                try:
-                    box = json.loads(r2.get_bytes(f"runs/{name}/box.json"))
-                except Exception:  # noqa: BLE001
-                    box = {}
-                if not reached_running:
-                    try:
-                        inst = vast.instance(iid) or {}
-                        reached_running = inst.get("actual_status") == "running"
-                    except Exception:  # noqa: BLE001
-                        pass
-                if box.get("attempt") == token and (box.get("state"), box.get("detail", "")) != (state, detail):
-                    if box.get("state") != state:
-                        since = time.time()
-                    elif stall.get(state) and box.get("detail", "") != detail:
-                        since = time.time()              # progress inside a state (a new block drawn) resets its clock
-                    state, detail = box.get("state"), box.get("detail", "")
-                    say(f"{int((time.time()-t0)/60)} min: {state} {detail}")
-                    try:
-                        r2.put_json(f"runs/{name}/status.json", {"name": name, "type": job["type"], "state": "running", "box": state,
-                                                                 "detail": detail, "machine": iid, "dph": o["dph_total"],
-                                                                 "minutes": round((time.time()-t0)/60, 1)})
-                    except Exception as e:  # noqa: BLE001
-                        say(f"status write failed: {e}")
-                if state in ("done", "failed", "refused"):
-                    break
-                limit = stall.get(state, 30)
-                if limit and time.time() - since > limit * 60:
-                    say(f"stalled in '{state}' for {limit} min"); state = f"stalled:{state}"; break
-            else:
-                state = f"deadline:{state}"
-        finally:
-            if iid is not None:
-                ok = vast.destroy(iid)
-                if not ok:
-                    ok = vast.destroy_labelled(label=label) > 0
-                hours = (time.time() - t0) / 3600
-                spent += hours * o["dph_total"]
-                say(f"machine {iid} {'deleted' if ok else 'NOT CONFIRMED DELETED (reaper will retry)'} after {hours*60:.0f} min, ~${hours*o['dph_total']:.2f}")
-                if ok:
-                    ACTIVE_LABELS.discard(label)
-        # a machine that never ran is a host problem: try another. Anything else would fail again: stop.
-        if state in ("refused",) or (state == "stalled:starting" and not reached_running):
-            continue
-        result = state
-        break
-    return result, spent
-
-
-def run_train(job, out, log):
-    """Rent one GPU on Vast.ai, train the LoRA there, always delete the machine."""
-    name = job["name"]
-    man = [json.loads(r2.get_bytes(f"{p}/manifest.json")) for p in job["pairs"]]
-    val = [f"a{m['angle']}_{it['id']}" for m in man for it in m["items"] if it.get("ok") and it["split"] == "val"]
-    val_ids = val[::max(1, len(val) // 4)][:4]
-    yaml = train_yaml(name, job.get("steps", 3000), job.get("rank", 32), val_ids)
-    (out / "train.yaml").write_text(yaml)
-    env = {"PAIRS": ",".join(job["pairs"]), "TRAIN_YAML_B64": base64.b64encode(yaml.encode()).decode()}
-    result, spent = rent_and_run(job, log, name, "train.sh", env, STALL, job.get("max_hours", 3.5))
-    if result != "done":
-        raise RuntimeError(f"training ended: {result}; Vast spend ~${spent:.2f}")
-    return {"state": result, "vast_spent_estimate": round(spent, 2), "val": val_ids}
-
-
-def run_draw(job, out, log):
-    """Rent one GPU, draw blocks with the trained LoRA (joint-sampled, resumable), always delete it.
-    {"type": "draw", "name": "draw-a0", "lora": "runs/train-lora3/out/train-lora3/train-lora3_000002500.safetensors",
-     "angles": [0], "blocks": "", "limit": 0, "max_hours": 5}"""
-    name = job["name"]
-    if not 16 <= job.get("stride", 48) <= 56:
-        raise ValueError("stride must be 16..56 latent cells so windows overlap (window is 64)")
-    env = {"LORA_KEY": job["lora"], "ANGLES": ",".join(str(a) for a in job["angles"]),
-           "BLOCKS": job.get("blocks", ""), "LIMIT": str(job.get("limit", 0)), "REDO": "1" if job.get("redo") else "0",
-           "DRAW_RUN": job.get("draw_run", name), "STRIDE": str(job.get("stride", 48))}
-    result, spent = rent_and_run(job, log, name, "draw.sh", env, DRAW_STALL, job.get("max_hours", 5))
-    if result != "done":
-        raise RuntimeError(f"drawing ended: {result}; Vast spend ~${spent:.2f}")
-    return {"state": result, "vast_spent_estimate": round(spent, 2)}
-
-
 def main(path):
     job = json.loads(Path(path).read_text())
     name = job["name"]
@@ -762,7 +563,7 @@ def main(path):
     r2.put_json(f"runs/{name}/status.json", status)
     log = open(out / "log.txt", "w")
     try:
-        result = {"render": run_render, "teacher_set": run_teacher_set, "train": run_train, "render_blocks": run_render_blocks, "ls": run_ls, "draw": run_draw, "tiles": run_tiles, "scan_renders": run_scan_renders, "transit_heights": run_transit_heights}[job["type"]](job, out, log)
+        result = {"render": run_render, "teacher_set": run_teacher_set, "render_blocks": run_render_blocks, "ls": run_ls, "tiles": run_tiles, "scan_renders": run_scan_renders, "transit_heights": run_transit_heights}[job["type"]](job, out, log)
         status.update(state="done", result=result)
     except Exception:
         status.update(state="failed", error=traceback.format_exc()[-3000:])
@@ -781,18 +582,5 @@ def main(path):
         sys.exit(1)
 
 
-def _on_term(*_):
-    # GitHub cancels or times out a job with SIGINT/SIGTERM: delete our machines before dying
-    try:
-        import vast
-        for lb in list(ACTIVE_LABELS):
-            vast.destroy_labelled(label=lb)
-    finally:
-        sys.exit(143)
-
-
 if __name__ == "__main__":
-    import signal
-    signal.signal(signal.SIGTERM, _on_term)
-    signal.signal(signal.SIGINT, _on_term)
     main(sys.argv[1])
