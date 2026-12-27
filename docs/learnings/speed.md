@@ -26,6 +26,9 @@ What was learned in the December 2026 speed hunt (plan and numbers: `docs/PLAN-s
   lifetimes for the site's files, measured within noise.
 - A second agent told to disprove each idea removed about half of them, and corrected numbers on the rest.
   Ideas that "obviously" help (cloud shadows at quarter size) changed three quarters of the pixels for no gain.
+- Leaflet asks for tiles the moment a layer is added, around wherever the map is looking then. `showAngle()`
+  added the new side's layer before moving the view, so every turn fetched tiles for the wrong place (a third
+  of the download on a phone). Move the view first, then add layers.
 - A filter that changes nothing still costs a pass: the tile pane's day-time filter was the identity. Check
   computed styles for `filter`, `opacity` and `transform` that work out to "nothing".
 - `new Intl.DateTimeFormat(...)` costs six times what using one does. Make formatters once.
