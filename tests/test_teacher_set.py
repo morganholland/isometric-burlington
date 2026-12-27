@@ -1,8 +1,9 @@
 """Offline tests of run_teacher_set: pairs reach R2 as they pass, refusals cost nothing, time is respected."""
-import json, sys, types
+import io, json, sys, types
 from pathlib import Path
 import numpy as np
 import pytest
+from botocore.exceptions import ClientError
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,7 +38,7 @@ def setup(monkeypatch, tmp_path, outcomes):
             raise teacher.OutOfQuota("OpenAI 429: insufficient quota")
         if o == "error":
             raise RuntimeError("OpenAI 500")
-        b = __import__("io").BytesIO(); Image.new("RGB", (8, 8), (1, 2, 3) if o == "pass" else (9, 9, 9)).save(b, "PNG")
+        b = io.BytesIO(); Image.new("RGB", (8, 8), (1, 2, 3) if o == "pass" else (9, 9, 9)).save(b, "PNG")
         return b.getvalue(), {}
     monkeypatch.setattr(teacher, "call_openai", fake_call)
     monkeypatch.setattr(teacher, "check", lambda r, t, hm, lv: {"pass": t.getpixel((0, 0)) == (1, 2, 3)})
@@ -190,7 +191,7 @@ def test_openai_caps_long_retry_after(monkeypatch):
 
 
 def test_cut_frames_spans_blocks_and_leaves_missing_blocks_clear(monkeypatch, tmp_path):
-    import io, job
+    import job
     B = job.geo.BLOCK
     blocks = {}
     for bx, by, colour in ((0, 0, (255, 0, 0)), (B, 0, (0, 255, 0))):          # (0, B) and (B, B) do not exist
@@ -199,7 +200,7 @@ def test_cut_frames_spans_blocks_and_leaves_missing_blocks_clear(monkeypatch, tm
 
     def get(k):
         if k not in blocks:
-            raise KeyError("NoSuchKey")
+            raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "The specified key does not exist."}}, "GetObject")
         return blocks[k]
     monkeypatch.setattr(job, "r2", types.SimpleNamespace(get_bytes=get))
     x, y = B - 512, B - 256                                       # straddles all four blocks

@@ -9,7 +9,6 @@ from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from pathlib import Path
 import math
-import sys
 import urllib.request
 from PIL import Image
 

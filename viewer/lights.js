@@ -69,8 +69,8 @@ class Points {
 }
 
 export class LightLayer {
-  constructor(canvas, map, toLL, getAngle, inRegion, url = 'lights.json') {
-    Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle, inRegion, url });
+  constructor(canvas, map, toLL, getAngle, inRegion) {
+    Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle, inRegion });
     this.night = 0; this.share = 1; this.data = null; this.loading = false; this.zooming = false; this.pending = false;
     this.count = { lamps: 0, windows: 0, field: 0, beacons: 0 };
     this.pool = sprite('rgba(255,206,128,0.55)', 'rgba(255,190,110,0.2)');
@@ -97,7 +97,7 @@ export class LightLayer {
     this.loading = true;
     try {
       await this.wait;   // the page may hold this back until the drawing and the names are in
-      const r = await fetch(this.url);
+      const r = await fetch('lights.json');
       if (!r.ok) throw new Error(`lights ${r.status}`);
       const d = await r.json();
       this.data = Object.fromEntries(['lamps', 'windows', 'field', 'beacons'].map(k => [k, new Points(d[k] || [], d.origin)]));
@@ -114,13 +114,13 @@ export class LightLayer {
     this.pending = true;
     requestAnimationFrame(() => { this.pending = false; this.render(); });
   }
-  render(ctx = this.ctx, now = Date.now()) {
-    if (ctx === this.ctx) this.clear();
+  render() {
+    this.clear();
     this.count = { lamps: 0, windows: 0, field: 0, beacons: 0 };
     this.blinking = false;                                 // is a blinking light in view? only then redraw on a timer
     if (!this.data || this.night <= 0.05 || !this.map._loaded || this.zooming) return;
-    if (ctx === this.ctx) { this.pin(); ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); }
-    const { map, data, count } = this;
+    const { ctx, map, data, count } = this, now = Date.now();
+    this.pin(); ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const z = map.getZoom(), s = 2 ** z, scale = s / 0.23, a = this.getAngle(), bit = 1 << a;
     const o = map.latLngToContainerPoint(this.toLL(0, 0));
     const W = innerWidth, H = innerHeight, pad = 60 + 30 * scale;

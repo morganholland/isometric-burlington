@@ -23,8 +23,7 @@ from caption import CAPTION  # noqa: E402
 BUCKET = "iso-burlington"
 LORA_KEY = "runs/train-lora3/out/train-lora3/train-lora3.safetensors"
 DATA = HERE.parent.parent / "data"
-GRID = DATA / "grid_x2.json"
-GRIDS = {"x2": GRID, "ext": DATA / "grid_ext.json"}
+GRIDS = {"x2": DATA / "grid_x2.json", "ext": DATA / "grid_ext.json"}
 
 
 def settings(kind, area, angle):
@@ -118,16 +117,15 @@ def gpu_facts():
     return {"gpu": p.name, "gpu_gb": round(p.total_memory / 2**30, 1)}
 
 
-def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, stride=48, stage=None, grid=None,
+def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, stride=48, stage=None, *, grid,
         draw_run=None, base=frozenset(), **draw_kw):
     """Draw every block of the area not yet drawn. `load_model()` is only called when there is work.
     Stops before a block that would take the run's total drawing time (all sessions) past max_hours.
     Returns a summary; progress goes to runs/<run>/progress.json and draw-a<angle>.json after every block.
     `draw_run` is the run the pictures and latents are saved under (default: run_name); `base` is blocks that
     already exist around the area. Hours and progress are always this run's own (run_name)."""
-    g = grid or json.loads(GRID.read_text())
-    blocks = [tuple(b) for b in g["areas"][area][str(angle)]]
-    prefix, pixel_m = g["prefix"], g["pixel_m"]
+    blocks = [tuple(b) for b in grid["areas"][area][str(angle)]]
+    prefix, pixel_m = grid["prefix"], grid["pixel_m"]
     draw_run = draw_run or run_name
     base = {tuple(b) for b in base}
     clash = [b for b in blocks if b in base]
@@ -220,7 +218,7 @@ def main(argv=None):
     try:
         if not torch.cuda.is_available():
             raise RuntimeError("no GPU: in Colab choose Runtime > Change runtime type > L4 or A100 GPU, then Run all again")
-        missing = [k for k in ("R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY") if not os.environ.get(k)]
+        missing = [k for k in SECRETS if not os.environ.get(k)]
         if missing:
             raise RuntimeError(f"Colab secrets not set or not allowed for this notebook: {', '.join(missing)}")
         store = R2Store()

@@ -8,8 +8,6 @@ VENV=$ROOT/isovenv
 AITK=$ROOT/ai-toolkit
 AITK_COMMIT=883d676          # ai-toolkit 0.13.41, the version the LoRA was trained and first drawn with
 if [ -f "$VENV/.ready" ]; then
-  # an environment built by an older notebook in this session may lack the storage client
-  "$VENV/bin/python" -c "import boto3" 2>/dev/null || uv pip install -q -p "$VENV/bin/python" boto3 -c "$ROOT/torch-pins.txt"
   echo "environment already built"; exit 0
 fi
 echo "1/4 tools"

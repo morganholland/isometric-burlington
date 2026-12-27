@@ -14,36 +14,21 @@ station is placed at the nearest point of the track. Heights come from the map's
 so the train sits on the drawn ground. The train lays over at Burlington's Union Station between its evening arrival and its
 morning departure: that wait is written as a third "trip" that stands still at the end of the track.
 """
-import csv, json, math, sys
+import json, math, sys
 from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from transit import simplify  # noqa: E402
+from transit import inside, rows, secs, simplify  # noqa: E402
 
 ROUTE_NAME = "Ethan Allen Express"
 ROUTE_ID = "amtrak"
-BBOX = (44.39, -73.33, 44.55, -73.10)          # same as pipeline/transit.py
 DAY = 86400
-
-
-def rows(d, name):
-    with open(Path(d) / name, newline="", encoding="utf-8-sig") as f:
-        yield from csv.DictReader(f)
-
-
-def secs(t):
-    h, m, s = (int(x) for x in t.split(":"))
-    return h * 3600 + m * 60 + s
 
 
 def metres(a, b):
     k = math.cos(math.radians((a[0] + b[0]) / 2))
     return math.hypot((b[0] - a[0]) * 110950, (b[1] - a[1]) * 111320 * k)
-
-
-def inside(lat, lon):
-    return BBOX[0] <= lat <= BBOX[2] and BBOX[1] <= lon <= BBOX[3]
 
 
 def along(pts):

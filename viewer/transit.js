@@ -113,6 +113,12 @@ export function prepare(data) {
   return data;
 }
 
+// a hex colour made lighter or darker by k, then dimmed for the night
+function shade(hex, k, dim) {
+  const v = parseInt(hex.slice(1), 16), f = x => Math.round(Math.min(255, x * k * dim));
+  return `rgb(${f(v >> 16 & 255)},${f(v >> 8 & 255)},${f(v & 255)})`;
+}
+
 export class BusLayer {
   constructor(canvas, map, toLL, getAngle, inRegion) {
     Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle, inRegion });
@@ -187,17 +193,14 @@ export class BusLayer {
     const { ctx } = this;
     // Amtrak: silver coaches, a dark blue locomotive
     const color = b.train ? (b.k === 0 ? '#2f4a6d' : '#c3cad1') : this.data.routes[b.route]?.[1] || '#c8472f';
-    const shade = (hex, k) => {
-      const v = parseInt(hex.slice(1), 16), f = x => Math.round(Math.min(255, x * k * (1 - this.night * 0.45)));
-      return `rgb(${f(v >> 16 & 255)},${f(v >> 8 & 255)},${f(v & 255)})`;
-    };
+    const dim = 1 - this.night * 0.45;
     // shadow, then the sides that face the viewer (screen y of their midpoint further down = nearer), then the roof
     ctx.fillStyle = 'rgba(0,0,0,0.28)';
     ctx.beginPath(); bot.forEach((p, i) => i ? ctx.lineTo(p.x + 1.5, p.y + 1) : ctx.moveTo(p.x + 1.5, p.y + 1)); ctx.closePath(); ctx.fill();
     const faces = [0, 1, 2, 3].map(i => ({ i, j: (i + 1) % 4, y: (bot[i].y + bot[(i + 1) % 4].y) / 2 })).sort((a, b2) => a.y - b2.y);
     for (const { i, j } of faces) {
       const front = i === 0 && (!b.train || b.k === 0);   // the face between corners 0 and 1 is the nose
-      ctx.fillStyle = front ? shade('#202833', 1) : shade(color, b.train ? 0.8 : 0.72);
+      ctx.fillStyle = front ? shade('#202833', 1, dim) : shade(color, b.train ? 0.8 : 0.72, dim);
       ctx.beginPath(); ctx.moveTo(bot[i].x, bot[i].y); ctx.lineTo(bot[j].x, bot[j].y); ctx.lineTo(top[j].x, top[j].y); ctx.lineTo(top[i].x, top[i].y); ctx.closePath(); ctx.fill();
       if (i % 2 === 1 && Math.hypot(bot[j].x - bot[i].x, bot[j].y - bot[i].y) > 10) {   // windows down the long sides
         // a band of windows, lit at night
@@ -207,12 +210,12 @@ export class BusLayer {
         ctx.beginPath(); ctx.moveTo(a0.x, a0.y); ctx.lineTo(a1.x, a1.y); ctx.lineTo(b1.x, b1.y); ctx.lineTo(b0.x, b0.y); ctx.closePath(); ctx.fill();
       }
     }
-    ctx.fillStyle = shade(color, 1.05);
+    ctx.fillStyle = shade(color, 1.05, dim);
     ctx.beginPath(); top.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 0.75; ctx.stroke();
     const nose = { x: (bot[0].x + bot[1].x) / 2, y: (bot[0].y + bot[1].y) / 2 };
     const tail = (bot[2].y + bot[3].y) / 2;
-    if (this.night > 0.3 && nose.y > tail && (!b.train || (b.k === 0 && b.trip[5] !== 'parked'))) {   // a parked train is dark             // headlights only when the nose faces the viewer
+    if (this.night > 0.3 && nose.y > tail && (!b.train || (b.k === 0 && b.trip[5] !== 'parked'))) {   // headlights only when the nose faces the viewer, and a parked train is dark
       const g = ctx.createRadialGradient(nose.x, nose.y, 0, nose.x, nose.y, 10 * Math.min(grow, 2));
       g.addColorStop(0, `rgba(255,236,170,${0.7 * this.night})`); g.addColorStop(1, 'rgba(255,236,170,0)');
       ctx.fillStyle = g; ctx.fillRect(nose.x - 24, nose.y - 24, 48, 48);

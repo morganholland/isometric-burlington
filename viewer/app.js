@@ -3,17 +3,16 @@ import { inPoly } from './inpoly.js';
 import grid from './grid-lite.json';
 import extGrid from './ext-lite.json';
 import { latLonToPx, llaToEnu, pxToEnu, enuToPx, enuToLla, GRID, GROUND_U } from './geo.js';
-import { nightFactor, fetchWeather, sunTimes } from './sky.js';
+import { nightFactor, fetchWeather, sunset } from './sky.js';
 import { WeatherFX } from './fx.js';
-import { BusLayer } from './transit.js';
+import { BusLayer, burlingtonClock } from './transit.js';
 import { PlaneLayer } from './planes.js';
 import { LabelLayer } from './labels.js';
 import { CarLayer } from './traffic.js';
 import { LightLayer, litShare } from './lights.js';
-import { burlingtonClock } from './transit.js';
 import { correction } from './fix.js';
 import { groundU, indexBuildings, hitBuilding, lookupPoint, describeBuilding } from './buildings.js';
-import { encodeList, decodeList, LINK_MAX } from './lists.js';
+import { encodeList, decodeList, LINK_MAX, LIMITS } from './lists.js';
 import { viewHash, readViewHash, readList, listAngle, readMoment, shareLink, snapshot, deliver } from './share.js';
 import { MomentLayer, groundSnow, fetchSnowDepth, FW_SITE, CHAMP_SPOTS } from './moments.js';
 import { initTracking, track } from './track.js';
@@ -79,25 +78,17 @@ function angleBounds(a) {
   for (const { bounds: b } of extFor(a)) [x0, y0, x1, y1] = [Math.min(x0, b[0]), Math.min(y0, b[1]), Math.max(x1, b[2]), Math.max(y1, b[3])];
   return L.latLngBounds(toLL(x0, y1), toLL(x1, y0));
 }
-function extLayerFor(a, e) {
-  const Layer = L.TileLayer.extend({
-    getTileUrl(c) { return `${TILE_BASE}/${e.kind}/a${a}/${c.z}/${c.x}/${c.y}.webp`; },
-  });
-  const m = state.manifest, [x0, y0, x1, y1] = e.bounds;
-  return retryTiles(new Layer('', {
-    tileSize: 512, minZoom: -7, maxZoom: 3, minNativeZoom: m.minZoom, maxNativeZoom: m.maxZoom,
-    bounds: L.latLngBounds(toLL(x0, y1), toLL(x1, y0)), noWrap: true, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', keepBuffer: 3, updateWhenZooming: false, className: 'iso-tiles iso-ext',
-  }));
-}
-
-function tileLayerFor(a, kind) {
+// One layer of the drawing's tiles: the map's own, a piece of new ground, or an area at double detail.
+// `more` holds what that kind of layer does differently.
+const pxBounds = ([x0, y0, x1, y1]) => L.latLngBounds(toLL(x0, y1), toLL(x1, y0));
+function tilesFor(a, kind, bounds, more) {
   const Layer = L.TileLayer.extend({
     getTileUrl(c) { return `${TILE_BASE}/${kind}/a${a}/${c.z}/${c.x}/${c.y}.webp`; },
   });
   const m = state.manifest;
   return retryTiles(new Layer('', {
     tileSize: 512, minZoom: -7, maxZoom: 3, minNativeZoom: m.minZoom, maxNativeZoom: m.maxZoom,
-    bounds: mapBounds(a), noWrap: true, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', keepBuffer: 3, updateWhenZooming: false, className: 'iso-tiles',
+    bounds, noWrap: true, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', keepBuffer: 3, updateWhenZooming: false, className: 'iso-tiles', ...more,
   }));
 }
 
@@ -109,16 +100,9 @@ function detailFor(a) {
   const preview = new URLSearchParams(location.search).has('x2');
   return (preview && m.x2_preview && m.x2_preview[a]) || (m.x2 && m.x2[a]) || null;   // a link that asks sees the newer one
 }
-function detailLayerFor(a, d) {
-  const Layer = L.TileLayer.extend({
-    getTileUrl(c) { return `${TILE_BASE}/${d.kind}/a${a}/${c.z}/${c.x}/${c.y}.webp`; },
-  });
-  const [x0, y0, x1, y1] = d.bounds;
-  return retryTiles(new Layer('', {
-    tileSize: 512, minZoom: 0.5, maxZoom: 3, minNativeZoom: d.zoom, maxNativeZoom: d.zoom, zIndex: 2,
-    bounds: L.latLngBounds(toLL(x0, y1), toLL(x1, y0)), noWrap: true, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', keepBuffer: 2, updateWhenZooming: false, className: 'iso-tiles iso-detail',
-  }));
-}
+const detailLayerFor = (a, d) => tilesFor(a, d.kind, pxBounds(d.bounds), {
+  minZoom: 0.5, minNativeZoom: d.zoom, maxNativeZoom: d.zoom, zIndex: 2, keepBuffer: 2, className: 'iso-tiles iso-detail',
+});
 
 function showAngle(a, centerPx, zoom) {
   state.angle = a;
@@ -133,11 +117,11 @@ function showAngle(a, centerPx, zoom) {
   if (centerPx) map.setView(toLL(...centerPx), zoom ?? map.getZoom(), { animate: false });
   const ready = state.manifest && state.manifest.angles && state.manifest.angles[a];
   if (ready) {
-    state.layer = tileLayerFor(a, state.manifest.angles[a]).addTo(map);
+    state.layer = tilesFor(a, state.manifest.angles[a], mapBounds(a)).addTo(map);
     state.layer.once('load', afterTiles.open);
     const d = detailFor(a);
     if (d) state.detail = detailLayerFor(a, d).addTo(map);
-    state.ext = extFor(a).map(e => extLayerFor(a, e).addTo(map));
+    state.ext = extFor(a).map(e => tilesFor(a, e.kind, pxBounds(e.bounds), { className: 'iso-tiles iso-ext' }).addTo(map));
   } else {
     afterTiles.open();   // a side with nothing drawn: no tiles to wait for
     state.outline = L.polygon(grid.angles[a].region.map(([x, y]) => toLL(x, y)), {
@@ -146,7 +130,7 @@ function showAngle(a, centerPx, zoom) {
   }
   $('#compass').style.setProperty('--north', `${-GRID.headings[a]}deg`);
   $('#compass').setAttribute('aria-label', `North is ${['to the left', 'down', 'to the right', 'up'][a]}`);
-  if (state.marker) placeMarker(state.marker.lat, state.marker.lon, state.marker.label, false);
+  if (state.marker) placeMarker(state.marker.lat, state.marker.lon, state.marker.label);
   applySky();
   labels.draw();
   cars.aim();
@@ -181,7 +165,6 @@ function saveHash() {
   const [x, y] = toPx(map.getCenter());
   history.replaceState(null, '', viewHash({ angle: state.angle, x, y, zoom: map.getZoom(), time: state.timeMode, moment: state.moment, list: vlist.code }));
 }
-const readHash = () => readViewHash(location.hash);
 map.on('moveend', saveHash);
 // the paper grain shows more the further past the drawing's own resolution (zoom 0) you go
 const setPaper = () => document.documentElement.style.setProperty('--paper', Math.min(1, Math.max(0, (map.getZoom() + 0.5) / 2.5)).toFixed(2));
@@ -276,6 +259,7 @@ function closePlace() {
   back.focus();
 }
 function closePlacesList() { $('#places-list').hidden = true; $('#places-btn').setAttribute('aria-expanded', 'false'); }
+function closeLayers() { $('#layers').hidden = true; $('#layers-btn').setAttribute('aria-expanded', 'false'); }
 function flyToPlace(i) {
   const p = places.list[i];
   const [x, y] = latLonToPx(state.angle, p.lat, p.lon, p.h);
@@ -329,7 +313,7 @@ $('#map').addEventListener('keydown', e => {
 $('#show-places').addEventListener('change', drawPlaces);
 $('#places-btn').addEventListener('click', () => {
   const l = $('#places-list'); l.hidden = !l.hidden; $('#places-btn').setAttribute('aria-expanded', String(!l.hidden));
-  if (!l.hidden) { hideFix(); closeBuilding(); $('#layers').hidden = true; $('#layers-btn').setAttribute('aria-expanded', 'false'); l.querySelector('button')?.focus(); }
+  if (!l.hidden) { hideFix(); closeBuilding(); closeLayers(); l.querySelector('button')?.focus(); }
 });
 
 // ---------- visitors' lists: shown from a link, made in the ★ panel; the list lives only in the link ----------
@@ -415,8 +399,7 @@ function showMaker(open) {
   if (!open) { $('#mklist').hidden = true; if ($('#fix').hidden) $('#fix-aim').hidden = true; if (vlist.list) $('#vlist').hidden = false; return; }
   closeBuilding();
   $('#vlist').hidden = true;                    // a list being viewed comes back when the maker closes
-  hideFix(); showAbout(false); closePlace(); closePlacesList();
-  $('#layers').hidden = true; $('#layers-btn').setAttribute('aria-expanded', 'false');
+  hideFix(); showAbout(false); closePlace(); closePlacesList(); closeLayers();
   $('#hint').hidden = true;
   $('#mklist').hidden = $('#fix-aim').hidden = false;
   suggestSpotName();
@@ -439,11 +422,11 @@ function drawMaker() {
     row.className = 'mk-row'; name.className = 'mk-name'; name.textContent = it.name;
     rm.type = 'button'; rm.className = 'mk-remove'; rm.textContent = 'Remove'; rm.setAttribute('aria-label', `Remove ${it.name}`);
     rm.addEventListener('click', () => { mk.items.splice(i, 1); drawMaker(); $('#mk-spot').focus(); });
-    note.maxLength = 240; note.placeholder = 'A note (optional)'; note.value = it.note; note.setAttribute('aria-label', `Note for ${it.name}`);
+    note.maxLength = LIMITS.note; note.placeholder = 'A note (optional)'; note.value = it.note; note.setAttribute('aria-label', `Note for ${it.name}`);
     note.addEventListener('input', () => { it.note = note.value; resetLink(); });
     row.append(name, rm); li.append(row, note); ol.appendChild(li);
   });
-  $('#mk-add').disabled = mk.items.length >= 20;
+  $('#mk-add').disabled = mk.items.length >= LIMITS.items;
   resetLink();
 }
 function resetLink() { $('#mk-link').disabled = !mk.items.length; $('#mk-url').hidden = true; }
@@ -454,7 +437,7 @@ $('#mk-by').addEventListener('input', resetLink);
 $('#mk-add-form').addEventListener('submit', e => {
   e.preventDefault();
   const name = $('#mk-spot').value.trim();
-  if (!name || mk.items.length >= 20) { $('#mk-spot').focus(); return; }
+  if (!name || mk.items.length >= LIMITS.items) { $('#mk-spot').focus(); return; }
   const [x, y] = toPx(map.getCenter());
   const [lat, lon] = enuToLla(...pxToEnu(state.angle, x, y, GROUND_U));
   mk.items.push({ name, note: '', lat, lon });
@@ -545,7 +528,7 @@ map.on('click', busTip);
 
 // ---------- tap a building: its public record (address, use, year built in Burlington; never owners or values) ----------
 let streetPts = [];
-const bldg = { seq: 0, outline: null, h: 0, layer: null, index: null, loading: null, vlistHidden: false, timer: 0 };
+const bldg = { seq: 0, outline: null, h: 0, layer: null, loading: null, vlistHidden: false, timer: 0 };
 function closeBuilding() {
   clearTimeout(bldg.timer); bldg.seq++; bldg.outline = null; $('#map').classList.remove('looking');
   if (bldg.layer) { map.removeLayer(bldg.layer); bldg.layer = null; }
@@ -559,7 +542,7 @@ function drawBuildingOutline() {
 }
 // footprints and heights, fetched the first time someone taps (about 400 KB)
 function buildingIndex() {
-  bldg.loading ||= fetch('buildings.json').then(r => r.ok ? r.json() : null).then(d => (bldg.index = d ? indexBuildings(d) : null)).catch(() => null);
+  bldg.loading ||= fetch('buildings.json').then(r => r.ok ? r.json() : null).then(d => (d ? indexBuildings(d) : null)).catch(() => null);
   return bldg.loading;
 }
 // anything open that a tap on the map should leave alone
@@ -612,7 +595,7 @@ map.on('click', e => {
   clearTimeout(bldg.timer);
   // a tap that closes something only closes it
   if (!$('#place').hidden || !$('#layers').hidden || !$('#places-list').hidden) {
-    closePlace(); closePlacesList(); $('#layers').hidden = true; $('#layers-btn').setAttribute('aria-expanded', 'false');
+    closePlace(); closePlacesList(); closeLayers();
     return;
   }
   // only close enough in to tell buildings apart, and not when the tap meant something else
@@ -654,15 +637,12 @@ function applySky() {
     + (inches ? ` · ${inches}″ of snow on the ground` : '');
 }
 let weatherAt = -Infinity, weatherTried = -Infinity;      // the last weather that arrived, the last ask
-async function refreshWeather() {
+function refreshWeather() {
   if (document.visibilityState === 'hidden') return;      // nobody is looking: ask when they are
   weatherTried = performance.now();
   // each is shown as soon as it is in: one slow service does not hold up the other
-  await Promise.all([
-    fetchWeather().then(w => { state.weather = w; weatherAt = performance.now(); applySky(); }).catch(() => { /* keep last */ }),
-    fetchSnowDepth().then(d => { state.snowDepth = d; applySky(); }).catch(() => { /* keep last */ }),
-  ]);
-  applySky();
+  fetchWeather().then(w => { state.weather = w; weatherAt = performance.now(); applySky(); }).catch(() => { /* keep last */ });
+  fetchSnowDepth().then(d => { state.snowDepth = d; applySky(); }).catch(() => { /* keep last */ });
 }
 setInterval(applySky, 30000);
 setInterval(refreshWeather, 10 * 60000);
@@ -675,7 +655,7 @@ $('#rot-left').addEventListener('click', () => rotate(-1));
 $('#rot-right').addEventListener('click', () => rotate(1));
 $('#zoom-in').addEventListener('click', () => map.zoomIn());
 $('#zoom-out').addEventListener('click', () => map.zoomOut());
-$('#layers-btn').addEventListener('click', () => { const p = $('#layers'); p.hidden = !p.hidden; $('#layers-btn').setAttribute('aria-expanded', String(!p.hidden)); if (!p.hidden) { hideFix(); $('#places-list').hidden = true; $('#places-btn').setAttribute('aria-expanded', 'false'); } });
+$('#layers-btn').addEventListener('click', () => { const p = $('#layers'); p.hidden = !p.hidden; $('#layers-btn').setAttribute('aria-expanded', String(!p.hidden)); if (!p.hidden) { hideFix(); closePlacesList(); } });
 document.querySelectorAll('input[name=time]').forEach(i => i.addEventListener('change', () => { state.timeMode = i.value; forgetMoment(); applySky(); saveHash(); }));
 document.querySelectorAll('input[name=wx]').forEach(i => i.addEventListener('change', () => { state.weatherMode = i.value; applySky(); }));
 // ---------- share a link to this view, save a picture of it ----------
@@ -701,7 +681,7 @@ function tilesOnScreen() {
 }
 let snapping = false;
 async function takeSnapshot() {
-  if (snapping) return null;
+  if (snapping) return;
   snapping = true; $('#snap-btn').setAttribute('aria-busy', 'true'); $('#snap-btn').disabled = true;
   try {
     const night = +getComputedStyle(document.documentElement).getPropertyValue('--night') || 0;
@@ -717,26 +697,17 @@ async function takeSnapshot() {
     const how = await deliver(blob, `isometric-burlington-${new Date().toISOString().slice(0, 10)}.jpg`);
     track('snapshot_saved', { how, tiles: drawn });
     if (how === 'saved') toast('Picture saved');
-    return { how, drawn, bytes: blob.size };
   } catch {
     toast('Could not make a picture this time');
-    return null;
   } finally { snapping = false; $('#snap-btn').removeAttribute('aria-busy'); $('#snap-btn').disabled = false; }
 }
 $('#snap-btn').addEventListener('click', takeSnapshot);
 
-// ---------- tip jar: shown only once a Venmo username is set ----------
-const VENMO = 'morgan-holland';   // Venmo username without the @
-if (VENMO) {
-  const url = `https://venmo.com/${encodeURIComponent(VENMO)}?txn=pay&note=${encodeURIComponent('Isometric Burlington ☕')}`;
-  $('#tip-link').href = url; $('#tip').hidden = false;
-  const inline = document.querySelector('.tip-inline'); inline.href = url; inline.hidden = false;
-  document.querySelector('.tip-sep').hidden = false;
-  // auxclick counts a middle-click open too
-  for (const ev of ['click', 'auxclick']) {
-    $('#tip-link').addEventListener(ev, e => { if (ev === 'click' || e.button === 1) track('tip_clicked', { placement: 'about' }); });
-    inline.addEventListener(ev, e => { if (ev === 'click' || e.button === 1) track('tip_clicked', { placement: 'footer' }); });
-  }
+// ---------- tip jar: the Venmo links are in index.html; this counts the clicks ----------
+// auxclick counts a middle-click open too
+for (const ev of ['click', 'auxclick']) {
+  $('#tip-link').addEventListener(ev, e => { if (ev === 'click' || e.button === 1) track('tip_clicked', { placement: 'about' }); });
+  $('.tip-inline').addEventListener(ev, e => { if (ev === 'click' || e.button === 1) track('tip_clicked', { placement: 'footer' }); });
 }
 
 // ---------- how to use: a one-time hint, and the ? panel ----------
@@ -763,8 +734,7 @@ $('#about-close').addEventListener('click', () => { showAbout(false); $('#about-
 function hideFix() { $('#fix').hidden = true; if ($('#mklist').hidden) $('#fix-aim').hidden = true; }
 function showFix(open) {
   if (!open) { hideFix(); return; }
-  showMaker(false); showAbout(false); closePlace(); closePlacesList(); closeBuilding();
-  $('#layers').hidden = true; $('#layers-btn').setAttribute('aria-expanded', 'false');
+  showMaker(false); showAbout(false); closePlace(); closePlacesList(); closeBuilding(); closeLayers();
   $('#hint').hidden = true;                 // out of the way for now; it may still show on a later visit
   $('#fix').hidden = $('#fix-aim').hidden = false;
   // on a phone, a focused box raises the keyboard before the map has been moved: focus the card instead
@@ -819,7 +789,7 @@ async function loadManifest() {
   if (places.list.length) offerPlaces();
   const any = state.manifest && state.manifest.angles && state.manifest.angles.some(Boolean);
   $('#drawing').hidden = !!any;
-  const h = readHash();
+  const h = readViewHash(location.hash);
   if (h && h.t !== 'live') { state.timeMode = h.t; document.querySelector(`input[name=time][value=${h.t}]`).checked = true; }
   // a link can ask for a local moment; fireworks and the holiday lights are night things
   state.moment = moments.forced = readMoment(location.hash);
@@ -847,7 +817,6 @@ async function loadManifest() {
   if (!state.layer || !state.layer.isLoading()) afterTiles.open();
   setPaper();
   refreshWeather();
-  const st = sunTimes();
-  $('#sun').textContent = `Sunset ${st.sunset.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })}`;
-  window.__iso = { map, state, rotate, goTo, toPx, onMap, latLonToPx, buses, planes, cars, lights, labels, moments, places, openPlace, showAbout, takeSnapshot, snapshot, applySky };
+  $('#sun').textContent = `Sunset ${sunset().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })}`;
+  window.__iso = { map, state, rotate, goTo, toPx, onMap, latLonToPx, buses, planes, cars, lights, labels, moments, places, snapshot, applySky };
 })();

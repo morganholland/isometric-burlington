@@ -3,8 +3,8 @@
 // They follow Burlington's calendar and clock; a link can ask for one (#...&m=fireworks) on any day.
 import { llaToEnu, enuToPx } from './geo.js';
 import { burlingtonClock } from './transit.js';
+import { MOMENTS } from './share.js';
 
-export const MOMENTS = ['fireworks', 'champ', 'holiday'];
 const LAKE_U = -0.9;                                     // the lake's surface (m, ENU up)
 export const FW_SITE = [44.4790, -73.2262];              // the barge off Waterfront Park
 // open water inside the drawn area in all four views, nearest the waterfront first
@@ -28,8 +28,8 @@ export function groundSnow(mode, depthM, falling) {
   if (depthM != null && Number.isFinite(depthM)) return snowCover(depthM);
   return falling ? 0.4 : 0;
 }
-export async function fetchSnowDepth(signal) {
-  const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=44.47&longitude=-73.15&current=snow_depth', { signal });
+export async function fetchSnowDepth() {
+  const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=44.47&longitude=-73.15&current=snow_depth');
   if (!r.ok) throw new Error(`open-meteo ${r.status}`);
   const d = (await r.json())?.current?.snow_depth;
   if (typeof d !== 'number') throw new Error('no snow depth');
@@ -59,8 +59,8 @@ export class MomentLayer {
   constructor(canvas, map, toLL, getAngle, inRegion) {
     Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle, inRegion });
     // like the cars, these start switched off for people who ask for less motion
-    this.on = !matchMedia('(prefers-reduced-motion: reduce)').matches; this.forced = null; this.night = 0; this.offsetMs = 0; this.zooming = false;
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.on = !this.reduced; this.forced = null; this.night = 0; this.offsetMs = 0; this.zooming = false;
     this.shells = []; this.sparks = []; this.nextShell = 0; this.bulbs = null; this.champBox = null;
     this.drawn = { fireworks: 0, champ: false, holiday: 0 };
     this.onShown = () => {}; this.onFrame = () => {};
@@ -90,7 +90,7 @@ export class MomentLayer {
           for (const side of [-1, 1]) {
             const k = bulbs.length;
             bulbs.push({ e: e0 + (e1 - e0) * t + px * 5 * side, n: n0 + (n1 - n0) * t + py * 5 * side, u: u0 + (u1 - u0) * t + 3 + hash(k) * 2.5,
-              p: i + t, hidden: hidden || [[], [], [], []], color: BULBS[Math.floor(hash(k + 3) * BULBS.length)], ph: hash(k + 9) * 6.283 });
+              p: i + t, hidden, color: BULBS[Math.floor(hash(k + 3) * BULBS.length)], ph: hash(k + 9) * 6.283 });
           }
         }
       }
@@ -175,7 +175,7 @@ export class MomentLayer {
     } else if (launching && now >= this.nextShell) {
       this.shells.push({ e: fe + (Math.random() - 0.5) * 60, n: fn + (Math.random() - 0.5) * 60, top: 200 + Math.random() * 110, t: 0, rise: 1.2 + Math.random() * 0.5,
         hue: Math.floor(Math.random() * 360), kind: Math.random() < 0.3 ? 'willow' : 'peony' });
-      this.nextShell = now + (this.reduced ? 1.6 : 0.3 + Math.random() * 0.7);
+      this.nextShell = now + 0.3 + Math.random() * 0.7;
     }
     const g = 9.8 * 0.55;
     ctx.globalCompositeOperation = 'lighter';
@@ -188,7 +188,7 @@ export class MomentLayer {
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.stroke();
       if (k >= 1) {
         s.done = true;
-        const n = this.reduced ? 36 : 70, speed = s.kind === 'willow' ? 38 : 58;
+        const n = 70, speed = s.kind === 'willow' ? 38 : 58;
         for (let i = 0; i < n; i++) {
           // an even spread over a sphere
           const z = 1 - 2 * (i + 0.5) / n, rr = Math.sqrt(1 - z * z), ph = i * 2.39996;
@@ -208,8 +208,8 @@ export class MomentLayer {
       if (!this.reduced) {
         p.e += p.ve * dt; p.n += p.vn * dt; p.u += p.vu * dt;
         const d = Math.exp(-p.drag * dt); p.ve *= d; p.vn *= d; p.vu = p.vu * d - g * dt;
+        p.life += dt;
       }
-      if (!this.reduced) p.life += dt;
       const [x, y] = at(p);
       const fade = Math.max(0, 1 - p.life / p.max);
       ctx.strokeStyle = ctx.fillStyle = `hsla(${p.hue},100%,${55 + 20 * fade}%,${fade})`;

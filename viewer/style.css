@@ -1,7 +1,7 @@
 /* Map fills the screen; small frosted cards float on it. Palette: Lake Champlain slate + warm brick. */
 :root{
   --ground:#2f4553; --card:rgba(250,251,250,.92); --ink:#13202a; --muted:#56656f; --line:rgba(19,32,42,.12);
-  --accent:#b8462d; --outline:#e7c48b; --night:0;
+  --accent:#b8462d; --night:0;
   --display:"Bricolage Grotesque","Avenir Next",system-ui,sans-serif;
   --body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
@@ -13,7 +13,6 @@
 html,body{height:100%;margin:0;background:var(--ground);color:var(--ink);font:14px/1.45 var(--body);overflow:hidden}
 #map{position:fixed;inset:0;background:radial-gradient(120% 90% at 50% 40%,#3c5a6c,#1d2c36)}
 .leaflet-container{background:transparent;font:inherit}
-.iso-tiles{image-rendering:auto}
 .leaflet-tile-pane{filter:brightness(calc((1 - var(--night)*.55) * (1 + var(--snow,0)*.3))) contrast(calc(1 - var(--snow,0)*.2)) saturate(calc((1 - var(--night)*.35) * (1 - var(--snow,0)*.6)));transition:filter .6s}
 body.plain-tiles .leaflet-tile-pane{filter:none}
 /* snow lying on the ground: a cold white lifted over the drawing (it lightens the dark greens and roofs most),
@@ -125,7 +124,6 @@ legend{font:600 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;c
 .places-list ul{list-style:none;margin:0;padding:0}
 .places-list button{width:100%;text-align:left;border:0;background:transparent;color:var(--ink);font:14px var(--body);padding:6px 8px;border-radius:6px;cursor:pointer}
 .places-list button:hover,.places-list button:focus-visible{background:var(--line);outline:none}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 
 /* landscape phones: the control column is taller than the screen without the compass */
 @media (max-height:480px){.compass{display:none}.controls{grid-template-columns:auto auto;align-items:end}}
@@ -207,7 +205,7 @@ legend{font:600 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;c
 @media (max-width:640px){.vlist,.mklist{top:auto;bottom:calc(48px + var(--safe-b));max-height:calc(50% - 84px - var(--safe-b))}}
 
 /* tap a building: its public record */
-.bldg-card .eyebrow{margin:0 0 4px;font:500 10.5px/1 var(--mono,ui-monospace,monospace);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.bldg-card .eyebrow{margin:0 0 4px;font:500 10.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .bldg-card p{margin:0 0 3px}
 .bldg-card .bldg-town{color:var(--muted);font-size:12.5px}
 .bldg-card .bldg-line{font-weight:600}

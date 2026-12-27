@@ -78,9 +78,3 @@ def test_pin_map_shape_and_ramp():
     assert row[0] == 1 and row[7] == 1 and row[15] < 0.2, row
     assert pw[64, 16:].abs().max() == 0
     assert pw[:16, 16:112].abs().max() == 0
-
-
-if __name__ == "__main__":
-    for n, f in list(globals().items()):
-        if n.startswith("test_"):
-            f(); print("ok", n)

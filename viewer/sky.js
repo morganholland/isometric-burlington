@@ -1,7 +1,7 @@
 // Sun and weather for Burlington, VT.
 import SunCalc from 'suncalc';
 
-export const BTV = { lat: 44.4759, lon: -73.2121 };
+const BTV = { lat: 44.4759, lon: -73.2121 };
 
 // 0 = full day, 1 = full night; civil twilight (sun 0..-6 deg) blends between them.
 export function nightFactor(date = new Date()) {
@@ -10,13 +10,12 @@ export function nightFactor(date = new Date()) {
   return t * t * (3 - 2 * t);
 }
 
-export function sunTimes(date = new Date()) {
-  const t = SunCalc.getTimes(date, BTV.lat, BTV.lon);
-  return { sunrise: t.sunrise, sunset: t.sunset, dusk: t.dusk, dawn: t.dawn };
+export function sunset(date = new Date()) {
+  return SunCalc.getTimes(date, BTV.lat, BTV.lon).sunset;
 }
 
 // Map an NWS observation to one of the map's weather states.
-export function classify(obs) {
+function classify(obs) {
   const text = (obs?.textDescription || '').toLowerCase();
   const pw = (obs?.presentWeather || []).map(p => `${p.weather || ''} ${p.rawString || ''}`.toLowerCase()).join(' ');
   const s = `${text} ${pw}`;
@@ -35,12 +34,11 @@ export function classify(obs) {
     tempF: obs?.temperature?.value == null ? null : Math.round(obs.temperature.value * 9 / 5 + 32),
     windMph: obs?.windSpeed?.value == null ? 0 : obs.windSpeed.value * 0.621371,
     windFromDeg: obs?.windDirection?.value ?? 270,
-    time: obs?.timestamp ? new Date(obs.timestamp) : null,
   };
 }
 
-export async function fetchWeather(signal) {
-  const r = await fetch('https://api.weather.gov/stations/KBTV/observations/latest', { headers: { Accept: 'application/geo+json' }, signal });
+export async function fetchWeather() {
+  const r = await fetch('https://api.weather.gov/stations/KBTV/observations/latest', { headers: { Accept: 'application/geo+json' } });
   if (!r.ok) throw new Error(`NWS ${r.status}`);
   const j = await r.json();
   return classify(j.properties);

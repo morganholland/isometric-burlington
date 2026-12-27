@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { snowCover, groundSnow, momentsAt, champAt, CHAMP_SPOTS, FW_SITE } from '../viewer/moments.js';
 import { latLonToPx } from '../viewer/geo.js';
+import { insideRing } from '../viewer/buildings.js';
 import fs from 'node:fs';
 const grid = JSON.parse(fs.readFileSync(new URL('../viewer/grid-lite.json', import.meta.url)));
 
@@ -67,16 +68,7 @@ test('snow on the ground: none under a centimetre, all white from ten', () => {
 });
 
 // is a map pixel inside the drawn area of view a? (the viewer's own test, on the same outline)
-function inRegion(a, x, y) {
-  const g = grid.angles[a];
-  if (x < g.x0 || x > g.x1 || y < g.y0 || y > g.y1) return false;
-  let inside = false;
-  for (let i = 0, j = g.region.length - 1; i < g.region.length; j = i++) {
-    const [xi, yi] = g.region[i], [xj, yj] = g.region[j];
-    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
+const inRegion = (a, x, y) => insideRing(grid.angles[a].region, x, y);
 
 test('Champ and the fireworks barge are on the drawn lake in all four views', () => {
   for (const [lat, lon] of [...CHAMP_SPOTS, FW_SITE]) {

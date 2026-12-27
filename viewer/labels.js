@@ -44,7 +44,7 @@ export class LabelLayer {
     this.streets = d.streets.map(([name, rank, pts, hidden], id) => {
       const px = proj(pts);
       const bb = px.map(ps => ps.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [Infinity, Infinity, -Infinity, -Infinity]));
-      return { id, name, rank, kind: rank === 9 ? 'river' : 'street', px, bb, hidden: hidden || [[], [], [], []] };
+      return { id, name, rank, kind: rank === 9 ? 'river' : 'street', px, bb, hidden };
     });
     // longer, more important streets get first claim on the space
     this.streets.sort((a, b) => a.rank - b.rank || b.px[0].length - a.px[0].length || a.id - b.id);
@@ -55,7 +55,6 @@ export class LabelLayer {
   // the canvas lives in a map pane (under the place pins), which Leaflet moves while dragging: keep it
   // pinned to the screen
   pin() {
-    if (!this.map._loaded) return;
     const p = this.map.containerPointToLayerPoint([0, 0]);
     this.c.style.transform = `translate3d(${p.x}px,${p.y}px,0)`;
   }
@@ -152,7 +151,7 @@ export class LabelLayer {
     return this.spots.filter(p => covered(p.st.hidden[p.a], p.cum, p.d0, p.d1)).map(p => p.st.name);
   }
   hits(b) {
-    for (const p of this.reserved_ || []) if (b.x0 < p.x1 && b.x1 > p.x0 && b.y0 < p.y1 && b.y1 > p.y0) return true;
+    for (const p of this.reserved_) if (b.x0 < p.x1 && b.x1 > p.x0 && b.y0 < p.y1 && b.y1 > p.y0) return true;
     for (const p of this.placed) if (b.x0 < p.x1 && b.x1 > p.x0 && b.y0 < p.y1 && b.y1 > p.y0) return true;
     return false;
   }
@@ -180,24 +179,25 @@ export class LabelLayer {
 // sliver of the distance range d0..d1 along the line?
 function covered(h, cum, d0, d1) {
   if (!h.length) return false;
-  const param = d => {
-    let lo = 0, hi = cum.length - 1;
-    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= d) lo = m; else hi = m; }
-    return lo + (cum[hi] > cum[lo] ? (d - cum[lo]) / (cum[hi] - cum[lo]) : 0);
-  };
   let n = 0;
   for (let k = 0; k <= 8; k++) {
-    const p = param(d0 + (d1 - d0) * k / 8);
+    const [lo, , t] = seg(cum, d0 + (d1 - d0) * k / 8), p = lo + t;
     for (let i = 0; i < h.length; i += 2) if (p >= h[i] && p <= h[i + 1]) { n++; break; }
   }
   return n > 1;
 }
 
-// point at distance d along a polyline
-function at(pts, cum, d) {
+// where distance d falls along a polyline whose running lengths are cum: between points lo and hi, the
+// share t of the way from one to the other
+function seg(cum, d) {
   let lo = 0, hi = cum.length - 1;
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= d) lo = m; else hi = m; }
-  const t = cum[hi] > cum[lo] ? (d - cum[lo]) / (cum[hi] - cum[lo]) : 0;
+  return [lo, hi, cum[hi] > cum[lo] ? (d - cum[lo]) / (cum[hi] - cum[lo]) : 0];
+}
+
+// point at distance d along a polyline
+function at(pts, cum, d) {
+  const [lo, hi, t] = seg(cum, d);
   return [pts[lo][0] + (pts[hi][0] - pts[lo][0]) * t, pts[lo][1] + (pts[hi][1] - pts[lo][1]) * t];
 }
 

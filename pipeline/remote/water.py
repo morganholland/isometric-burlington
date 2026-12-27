@@ -28,6 +28,7 @@ RAMP = 3                      # cells beyond that over which the pin fades in
 # (a wider free band let the model grow invented island towns around real islands and boats)
 SEAM_WIDTH = 2                # imagery seams at lake level up to ~4 cells wide are lake
 FILL_REACH = 16               # missing cells this close to pinned lake become plain lake (= canvas margin)
+LUM = np.array([0.3, 0.59, 0.11], np.float32)    # brightness of an RGB pixel
 
 
 def heights_from_png(rgba):
@@ -56,15 +57,24 @@ def lake_level_cells(angle, x0, y0, H, W, pixel_m=PIXEL_M):
     return LAKE_ENU_M - (e * e + n * n) / (2 * 6371000.0)
 
 
+def _up(cells):
+    """(H, W) per-cell values -> (H*LAT, W*LAT) per-pixel."""
+    return np.repeat(np.repeat(cells, LAT, 0), LAT, 1)
+
+
+def _flat(h):
+    """Pixels where the height hardly changes from one pixel to the next: water, lots, flat roofs."""
+    gy, gx = np.gradient(np.nan_to_num(h))
+    return np.hypot(gx, gy) < 0.05
+
+
 def fit_level(h, level_cells):
     """The predicted lake level, moved onto the lake actually in this canvas. Far from the origin the
     tiles' lake sits up to ~1.5 m below the prediction (geoid). The shift is the commonest height
     offset of flat pixels near the prediction, used only when there is plenty of such surface and
     the shift is plausible for lake (so a flat lot above the lake can never become the level)."""
-    lv = np.repeat(np.repeat(level_cells, LAT, 0), LAT, 1)
-    r = h - lv
-    gy, gx = np.gradient(np.nan_to_num(h))
-    sel = np.isfinite(r) & (np.abs(r) < 4) & (np.hypot(gx, gy) < 0.05)
+    r = h - _up(level_cells)
+    sel = np.isfinite(r) & (np.abs(r) < 4) & _flat(h)
     if sel.mean() < 0.05:
         return level_cells
     hist, edges = np.histogram(r[sel], bins=80, range=(-4, 4))
@@ -79,14 +89,12 @@ def fit_level(h, level_cells):
 def lake_band(h, level_cells):
     """Pixels at or below lake level (up to 0.8 m above it). Nothing on land sits below the lake, and
     far out the tiles' lake surface sags several metres and is not one plane, so there is no floor."""
-    lv = np.repeat(np.repeat(level_cells, LAT, 0), LAT, 1)
-    return h < lv + 0.8
+    return h < _up(level_cells) + 0.8
 
 
 def water_pixels(h, level_cells):
     """Open water: within a metre or so of lake level, and flat (teacher.water_mask, per-cell level)."""
-    gy, gx = np.gradient(np.nan_to_num(h))
-    return lake_band(h, level_cells) & (np.hypot(gx, gy) < 0.05)
+    return lake_band(h, level_cells) & _flat(h)
 
 
 INLAND_CELLS = 3000            # an inland water surface must be this big (~8 ha) to be pinned
@@ -120,15 +128,14 @@ def inland_water(h, rgb):
     """Big flat dark water surfaces at any height (ponds and lakes other than Champlain): pixels.
     In the tiles a lake is a level surface; a city has nothing that flat, that big and that dark."""
     Hc, Wc = h.shape[0] // LAT, h.shape[1] // LAT
-    gy, gx = np.gradient(np.nan_to_num(h))
-    flat = (np.hypot(gx, gy) < 0.05) & np.isfinite(h)
+    flat = _flat(h) & np.isfinite(h)
     out = np.zeros(h.shape, bool)
     if flat.sum() < INLAND_CELLS * LAT * LAT * 0.5:
         return out
     v = h[flat]
     edges = np.arange(np.floor(v.min()), np.ceil(v.max()) + 0.4, 0.2)
     hist, edges = np.histogram(v, bins=edges)
-    lum = rgb.astype(np.float32) @ np.array([0.3, 0.59, 0.11], np.float32)
+    lum = rgb.astype(np.float32) @ LUM
     done = []
     for i in np.argsort(hist)[::-1]:
         if hist[i] < INLAND_CELLS * LAT * LAT * 0.25:
@@ -143,7 +150,7 @@ def inland_water(h, rgb):
             if len(ys) < INLAND_CELLS:
                 continue
             keep = np.zeros((Hc, Wc), bool); keep[ys, xs] = True
-            px = m & np.repeat(np.repeat(keep, LAT, 0), LAT, 1)
+            px = m & _up(keep)
             if lum[px].mean() < INLAND_LUM:
                 out |= px
     return out
@@ -157,7 +164,7 @@ def near_water_level(h, water_px, reach=8, above=0.15):
     t = torch.from_numpy(hw.astype(np.float32))[None, None]
     k = 2 * reach + 1
     top = F.max_pool2d(F.pad(t, (reach,) * 4, value=-1e9), k, stride=1)[0, 0].numpy()
-    lim = np.repeat(np.repeat(top, LAT, 0), LAT, 1) + above
+    lim = _up(top) + above
     return np.isfinite(h) & (top.max() > -1e8) & (h <= lim)
 
 
@@ -171,11 +178,9 @@ def smooth_water(h, level_cells, rgb):
     lake is never that dark and uniform (dark roofs stand higher)."""
     H, W = h.shape[0] // LAT, h.shape[1] // LAT
     c = rgb.astype(np.float32).reshape(H, LAT, W, LAT, 3)
-    lum = c @ np.array([0.3, 0.59, 0.11], np.float32)
+    lum = c @ LUM
     ok = (lum.std(axis=(1, 3)) < 3) & (lum.mean(axis=(1, 3)) < 100)
-    lv = np.repeat(np.repeat(level_cells, LAT, 0), LAT, 1)
-    gy, gx = np.gradient(np.nan_to_num(h))
-    return np.repeat(np.repeat(ok, LAT, 0), LAT, 1) & (h < lv + SMOOTH_ABOVE) & (np.hypot(gx, gy) < 0.05)
+    return _up(ok) & (h < _up(level_cells) + SMOOTH_ABOVE) & _flat(h)
 
 
 def water_like(rgb):
@@ -187,15 +192,15 @@ def water_like(rgb):
     H, W = rgb.shape[0] // LAT, rgb.shape[1] // LAT
     c = rgb.astype(np.float32).reshape(H, LAT, W, LAT, 3)
     m = c.mean(axis=(1, 3))
-    sd = (c @ np.array([0.3, 0.59, 0.11], np.float32)).std(axis=(1, 3))
+    sd = (c @ LUM).std(axis=(1, 3))
     r, g, b = m[..., 0], m[..., 1], m[..., 2]
     veto = (sd > 6) & ((g > b + 15) | (r > b + 10))
-    return np.repeat(np.repeat(~veto, LAT, 0), LAT, 1)
+    return _up(~veto)
 
 
 def dark(rgb, lum=110):
     """Pixels as dark as lake water in the render (rocks, docks and boats are brighter)."""
-    return rgb.astype(np.float32) @ np.array([0.3, 0.59, 0.11], np.float32) < lum
+    return rgb.astype(np.float32) @ LUM < lum
 
 
 def _thin(mask, r):
@@ -209,26 +214,10 @@ def _thin(mask, r):
 
 def _drop_specks(dry, min_cells):
     """dry (H, W) bool -> the same with 8-connected dry patches smaller than min_cells removed."""
-    H, W = dry.shape
-    seen = np.zeros_like(dry)
     out = dry.copy()
-    for y0, x0 in zip(*np.nonzero(dry)):
-        if seen[y0, x0]:
-            continue
-        stack, comp = [(y0, x0)], []
-        seen[y0, x0] = True
-        while stack:
-            y, x = stack.pop()
-            comp.append((y, x))
-            for dy in (-1, 0, 1):
-                for dx in (-1, 0, 1):
-                    yy, xx = y + dy, x + dx
-                    if 0 <= yy < H and 0 <= xx < W and dry[yy, xx] and not seen[yy, xx]:
-                        seen[yy, xx] = True
-                        stack.append((yy, xx))
-        if len(comp) < min_cells:
-            for y, x in comp:
-                out[y, x] = False
+    for ys, xs in _components(dry):
+        if len(ys) < min_cells:
+            out[ys, xs] = False
     return out
 
 
@@ -274,10 +263,6 @@ def plan(water_px, missing_px=None, band_px=None):
     return w, fill.numpy() | seam
 
 
-def pin_weights(water_px, missing_px=None, band_px=None):
-    return plan(water_px, missing_px, band_px)[0]
-
-
 def recolour(render_rgb, water_px, fill_cells=None, blur=24):
     """The render with its water pixels in plain style water, keeping only what stands out bright from
     its surroundings (boats, wakes). The render's lake tone (haze, glare, imagery seams) is dropped.
@@ -286,11 +271,10 @@ def recolour(render_rgb, water_px, fill_cells=None, blur=24):
     img = render_rgb.astype(np.float32)
     local = np.asarray(Image.fromarray(render_rgb.astype(np.uint8)).filter(ImageFilter.BoxBlur(blur))).astype(np.float32)
     out = img.copy()
-    lum = lambda a: a @ np.array([0.3, 0.59, 0.11], np.float32)
-    boat = water_px & ((lum(img) - lum(local)) > BOAT)
+    boat = water_px & ((img @ LUM - local @ LUM) > BOAT)
     out[water_px & ~boat] = WATER_TO
     if fill_cells is not None and fill_cells.any():
-        out[np.repeat(np.repeat(fill_cells, LAT, 0), LAT, 1)] = WATER_TO
+        out[_up(fill_cells)] = WATER_TO
     return out.astype(np.uint8)
 
 

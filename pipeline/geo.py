@@ -93,10 +93,8 @@ def build():
     for a in range(4):
         # ground-level footprint of the region in map pixels (terrain lifts it a little;
         # pad 600 px at the top for hills/buildings)
-        ring = [enu_to_px(a, x, y, 0.0) for x, y in region_m.exterior.coords] if region_m.geom_type == "Polygon" else \
-               [enu_to_px(a, x, y, 0.0) for g in region_m.geoms for x, y in g.exterior.coords]
-        poly_px = Polygon([(x, y) for x, y in ring]).buffer(0) if region_m.geom_type == "Polygon" else \
-            unary_union([Polygon([enu_to_px(a, x, y, 0.0) for x, y in g.exterior.coords]) for g in region_m.geoms])
+        px = lambda g: Polygon([enu_to_px(a, x, y, 0.0) for x, y in g.exterior.coords])
+        poly_px = px(region_m).buffer(0) if region_m.geom_type == "Polygon" else unary_union([px(g) for g in region_m.geoms])
         minx, miny, maxx, maxy = poly_px.bounds
         miny -= 600
         x0 = math.floor(minx / BLOCK) * BLOCK
