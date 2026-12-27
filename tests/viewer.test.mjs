@@ -91,6 +91,8 @@ test('desktop: loads, turns, zooms, sets time and weather', async () => {
 // the place search service is answered here, so these tests check the map's own search and never skip
 const CHURCH = [{ display_name: 'Church Street Marketplace, Burlington, Chittenden County, Vermont', lat: '44.4767', lon: '-73.2124' }];
 const fakeSearch = (page, list, delay = 0) => page.route('https://nominatim.openstreetmap.org/**', async r => {
+  const asked = new URL(r.request().url()).searchParams;      // answers only the question the search box asked
+  if (asked.get('q') !== await page.inputValue('#q') || !asked.get('viewbox')) return r.fulfill({ status: 400 });
   if (delay) await new Promise(ok => setTimeout(ok, delay));
   await r.fulfill({ json: list, headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
 });
@@ -116,6 +118,10 @@ test('desktop: Enter pressed straight after typing still goes to the place', asy
   assert.match(await page.textContent('.pin-label'), /Church/);
   await page.waitForTimeout(600);               // the pause has passed: no list opens over the answer
   assert.equal(await page.locator('#results button').count(), 0);
+  await page.fill('#q', 'Church Street');       // with the list open, Enter closes it and goes
+  await page.waitForSelector('#results button');
+  await page.press('#q', 'Enter');
+  await page.waitForFunction(() => document.querySelector('#results').hidden);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

@@ -2,6 +2,7 @@
 import io, json, sys, types
 from pathlib import Path
 import pytest
+from botocore.exceptions import ClientError
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,7 +26,7 @@ def setup(monkeypatch, tmp_path, blocks, drawn_missing=()):
 
     def get(k):
         if k not in store:
-            raise RuntimeError("An error occurred (NoSuchKey)")
+            raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "The specified key does not exist."}}, "GetObject")
         return store[k]
 
     def put_dir(local, prefix, cache="no-cache"):
@@ -177,7 +178,7 @@ def test_a_failed_read_of_the_tile_index_stops_the_job_and_leaves_it_alone(monke
 
     def flaky(k):
         if k == "manifest.json":
-            raise RuntimeError("Connect timeout on endpoint URL")
+            raise RuntimeError('Connect timeout on endpoint URL: "https://0404NoSuchKey.r2.example/bucket/manifest.json"')
         return real_get(k)
     job.r2.get_bytes = flaky
     with pytest.raises(RuntimeError, match="Connect timeout"):

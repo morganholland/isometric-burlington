@@ -1,5 +1,5 @@
 """The small shell scripts the build and the job workflow lean on, and the notebooks' first cell."""
-import http.server, json, subprocess, threading
+import http.server, json, os, subprocess, threading
 from pathlib import Path
 
 import pytest
@@ -64,15 +64,15 @@ def bucket():
     srv.shutdown()
 
 
-def fetch(base, out):
+def fetch(base, out, **env):
     return subprocess.run([str(ROOT / "scripts" / "fetch-manifest.sh"), base, str(out)], capture_output=True, text=True,
-                          env={"PATH": __import__("os").environ["PATH"], "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"})
+                          env={"PATH": os.environ["PATH"], "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1", **env})
 
 
 def test_the_build_takes_the_tile_index_when_the_bucket_answers(bucket, tmp_path):
     answers, base = bucket
     answers["manifest"] = (200, b'{"angles": ["map-v1"]}')
-    r = fetch(base, tmp_path / "m.json")
+    r = fetch(base + "/", tmp_path / "m.json", VERCEL_ENV="production")
     assert r.returncode == 0 and json.loads((tmp_path / "m.json").read_text()) == {"angles": ["map-v1"]}
 
 
@@ -83,7 +83,14 @@ def test_the_build_goes_on_without_tiles_only_when_the_bucket_has_no_index(bucke
     assert r.returncode == 0 and not (tmp_path / "m.json").exists()
 
 
-@pytest.mark.parametrize("answer", [(403, b"denied"), (200, b"<html>busy</html>")])
+def test_the_live_site_is_never_built_without_its_tile_index(bucket, tmp_path):
+    answers, base = bucket
+    answers["manifest"] = (404, b"not found")
+    r = fetch(base, tmp_path / "m.json", VERCEL_ENV="production")
+    assert r.returncode != 0 and not (tmp_path / "m.json").exists()
+
+
+@pytest.mark.parametrize("answer", [(403, b"denied"), (200, b"<html>busy</html>"), (200, b"{}"), (200, b"null")])
 def test_the_build_fails_when_the_tile_index_cannot_be_read(bucket, tmp_path, answer):
     answers, base = bucket
     answers["manifest"] = answer
