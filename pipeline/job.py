@@ -583,4 +583,6 @@ def main(path):
 
 
 if __name__ == "__main__":
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))   # a cancelled run still uploads its log and status
     main(sys.argv[1])

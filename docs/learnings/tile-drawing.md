@@ -15,7 +15,7 @@
   so the resolver keeps the torch you chose.
 - On someone else's GPU runtime, install the same torch version and CUDA build the runtime already ships: that is
   the one build known to match its driver. PyPI's default torch wheel is CUDA 13 and needs a recent driver.
-- `draw.py` cannot be imported off a Vast machine (it opens an R2 client and reads /root files at import). Code
+- `draw.py` (the rented-GPU drawing script, removed 2026-12) could not be imported off its rented machine (it opened an R2 client and read /root files at import). Code
   two runners share belongs in a module with no import-time side effects (`pipeline/remote/qwen.py`).
 - A function default like `def f(get=fetch)` captures the function at definition time, so a test that patches
   `fetch` silently hits the real network. Default to `None` and look the helper up inside.
