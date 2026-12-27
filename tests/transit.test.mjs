@@ -66,7 +66,18 @@ test('the Burlington clock gives the same answer whatever it was asked before, c
   // the hours around the spring and autumn clock changes of 2026 and 2027
   const nearChange = fc.tuple(fc.constantFrom('2026-03-08T07:00:00Z', '2026-11-01T06:00:00Z', '2027-03-14T07:00:00Z', '2027-11-07T06:00:00Z'),
     fc.integer({ min: -3 * 3600e3, max: 3 * 3600e3 })).map(([t, d]) => new Date(Date.parse(t) + d));
-  fc.assert(fc.property(fc.array(fc.oneof(anyTime, nearChange), { minLength: 1, maxLength: 20 }), dates => {
+  // long ago, before railway time, when Burlington's clock was not a whole number of minutes from Greenwich
+  const longAgo = fc.date({ min: new Date('1850-01-01T00:00:00Z'), max: new Date('1900-01-01T00:00:00Z'), noInvalidDate: true });
+  // the turn of an hour, to the millisecond
+  const nearHour = fc.tuple(anyTime, fc.integer({ min: -2, max: 2 })).map(([d, ms]) => new Date(Math.floor(d.getTime() / 3600e3) * 3600e3 + ms));
+  // named cases: the last millisecond of an hour then the first of the next, at local midnight and at both
+  // clock changes; and late evenings before railway time, when the local clock was 3 min 58 s off the hour
+  for (const t of ['2026-11-10T05:00:00Z', '2026-03-08T07:00:00Z', '2026-11-01T06:00:00Z', '2026-07-04T04:00:00Z'])
+    for (const d of [-1, 0, 1, -3600e3, 0]) { const at = new Date(Date.parse(t) + d); assert.deepEqual(burlingtonClock(at), fresh(at)); }
+  for (const t of ['1860-06-01T04:30:00Z', '1860-06-01T04:56:01Z', '1860-06-01T04:56:03Z', '1870-01-01T04:59:59.999Z']) {
+    const at = new Date(t); assert.deepEqual(burlingtonClock(at), fresh(at));
+  }
+  fc.assert(fc.property(fc.array(fc.oneof(anyTime, nearChange, nearHour, longAgo), { minLength: 1, maxLength: 20 }), dates => {
     for (const d of dates) assert.deepEqual(burlingtonClock(d), fresh(d));
   }), { numRuns: 300 });
 });

@@ -15,10 +15,25 @@ const CLOCK = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', second: '2-digit', weekday: 'short', hourCycle: 'h23',
 });
-export function burlingtonClock(date = new Date()) {
+// Burlington's offset from UTC is a whole number of hours and only changes on the hour, so one reading
+// at the top of the hour gives every instant in that hour by plain arithmetic
+const HOUR = 3600000;
+let top = null;                 // { t0, ymd, wd, s } for the hour that began at t0 (ms)
+function readClock(date) {
   const p = Object.fromEntries(CLOCK.formatToParts(date).map(x => [x.type, x.value]));
   const wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(p.weekday);
-  return { ymd: `${p.year}${p.month}${p.day}`, wd, s: +p.hour * 3600 + +p.minute * 60 + +p.second + date.getMilliseconds() / 1000 };
+  return { ymd: `${p.year}${p.month}${p.day}`, wd, s: +p.hour * 3600 + +p.minute * 60 + +p.second, whole: p.minute === '00' && p.second === '00' };
+}
+export function burlingtonClock(date = new Date()) {
+  const ms = date.getTime();
+  if (!(top && ms >= top.t0 && ms < top.t0 + HOUR)) {
+    const t0 = Math.floor(ms / HOUR) * HOUR;
+    const c = readClock(new Date(t0));            // an invalid date throws here, as it always did
+    if (!c.whole) { const d = readClock(date); return { ymd: d.ymd, wd: d.wd, s: d.s + date.getMilliseconds() / 1000 }; }   // before standard time (1883)
+    top = { t0, ymd: c.ymd, wd: c.wd, s: c.s };
+  }
+  const r = ms - top.t0;
+  return { ymd: top.ymd, wd: top.wd, s: top.s + Math.floor(r / 1000) + (r % 1000) / 1000 };
 }
 
 function prevDay(ymd) {

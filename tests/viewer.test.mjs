@@ -834,6 +834,49 @@ test('cars drive the streets when you are close, more at rush hour, and can be s
   await ctx.close();
 });
 
+test('cars are painted in the shade for the light they are in, by day and after dark', async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1400, height: 880 } });
+  await page.evaluate(() => {
+    window.__iso.cars.offsetMs = Date.parse('2026-11-10T22:00:00Z') - Date.now();
+    window.__iso.goTo(44.4766, -73.2125, 'Downtown');
+  });
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => window.__iso.map.setZoom(-1, { animate: false }));
+  await page.waitForFunction(() => window.__iso.cars.shown > 8, null, { timeout: 8000 });
+  // every colour the cars layer fills with, for a moment, in a given light
+  const fills = night => page.evaluate(async night => {
+    const cars = window.__iso.cars, real = cars.ctx, seen = new Set();
+    cars.night = night;
+    cars.ctx = new Proxy(real, {
+      get: (t, k) => { const v = t[k]; return typeof v === 'function' ? v.bind(t) : v; },
+      set: (t, k, v) => { if (k === 'fillStyle' && typeof v === 'string') seen.add(v); t[k] = v; return true; },
+    });
+    await new Promise(r => setTimeout(r, 700));
+    cars.ctx = real;
+    const still = cars.night === night;
+    // each paint in each of the four shades a car body uses, worked out from scratch
+    const dim = 1 - night * 0.5, want = new Set();
+    for (const car of cars.sim.cars) for (const k of [0.66, 0.95, 1, 1.1]) {
+      const v = parseInt(car.paint.slice(1), 16), f = x => Math.round(Math.min(255, x * k * dim));
+      want.add(`rgb(${f(v >> 16 & 255)},${f(v >> 8 & 255)},${f(v & 255)})`);
+    }
+    const glass = ['rgb(22,28,36)', 'rgb(38,52,66)'];
+    const body = [...seen].filter(c => /^rgb\(\d+,\d+,\d+\)$/.test(c) && !glass.includes(c));
+    return { still, body: body.length, wrong: body.filter(c => !want.has(c)) };
+  }, night);
+  let looks = 0;
+  for (const night of [0, 0.8, 0.4, 0]) {
+    const got = await fills(night);
+    if (!got.still) continue;                       // the sky moved on by itself mid-look: that look proves nothing
+    looks++;
+    assert.ok(got.body >= 4, `${got.body} body paints seen at night ${night}`);
+    assert.deepEqual(got.wrong, [], `paints at night ${night} that are not the shade for that light`);
+  }
+  assert.ok(looks >= 3, `${looks} of 4 looks counted`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('people who ask for less motion start without cars or moments; a fireworks link shows them held still', async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1400, height: 880 }, reducedMotion: 'reduce' });
   assert.equal(await page.isChecked('#show-cars'), false);
