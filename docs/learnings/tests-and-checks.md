@@ -25,4 +25,4 @@ What was learned speeding up the checks in December 2026.
 
 - The fixed sleeps after `goTo()` in `tests/viewer.test.mjs` (1.5 s each, about ten of them) wait out a 1.1 s fly animation. The night test's `jump` helper already avoids this with `map.stop()` and `setView(..., { animate: false })`.
 - `tests/test_tiles_job.py` encodes fresh 4096 x 4096 PNGs for every test; caching the encoded bytes would cut most of the Python time.
-- The search test calls the live Nominatim service and waits 8 s when it is unreachable, then passes with a warning. A `page.route` stub would make it fast and real.
+- The search tests answer the Nominatim service themselves with `page.route` (since 2026-12-27). Before that the one search test called the live service and passed with a warning when it was unreachable, so a broken search could not fail it.

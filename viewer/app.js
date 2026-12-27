@@ -197,7 +197,7 @@ async function search(q) {
 }
 function renderResults(list) {
   const ul = $('#results'); ul.innerHTML = '';
-  if (!list.length) { ul.hidden = false; ul.innerHTML = '<li class="empty">Nothing found in Burlington, South Burlington or Winooski.</li>'; return; }
+  if (!list.length) { ul.hidden = false; ul.innerHTML = '<li class="empty">Nothing found in the area this map covers.</li>'; return; }
   for (const r of list) {
     const li = document.createElement('li');
     const b = document.createElement('button');
@@ -215,7 +215,7 @@ $('#q').addEventListener('input', e => {
   if (q.length < 3) { $('#results').hidden = true; return; }
   debounce = setTimeout(() => search(q).then(renderResults).catch(() => {}), 350);
 });
-$('#search').addEventListener('submit', e => { e.preventDefault(); const q = $('#q').value.trim(); if (q) search(q).then(l => { track('place_searched', { via: 'enter', found: !!l[0] }); return l; }).then(l => l[0] ? goTo(+l[0].lat, +l[0].lon, l[0].display_name.split(', ')[0]) : renderResults([])); });
+$('#search').addEventListener('submit', e => { e.preventDefault(); clearTimeout(debounce); const q = $('#q').value.trim(); if (q) search(q).then(l => { track('place_searched', { via: 'enter', found: !!l[0] }); return l; }).then(l => { if (!l[0]) return renderResults([]); $('#results').hidden = true; goTo(+l[0].lat, +l[0].lon, l[0].display_name.split(', ')[0]); }).catch(() => {}); });
 document.addEventListener('click', e => { if (!e.target.closest('#search')) $('#results').hidden = true; });
 
 function placeMarker(lat, lon, label) {

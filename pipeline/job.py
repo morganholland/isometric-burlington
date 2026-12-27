@@ -173,6 +173,12 @@ def run_transit_heights(job, out, log):
             "dem_diff_median_m": round(float(np.median(d)), 1), "dem_diff_p90_m": round(float(np.percentile(d, 90)), 1)}
 
 
+def _missing(e):
+    """True only when the bucket answered that the object is not there. The error's own code is read, not its
+    text: a timeout's text carries the bucket address, which can hold any digits."""
+    return getattr(e, "response", None) is not None and e.response.get("Error", {}).get("Code") in ("NoSuchKey", "404")
+
+
 def run_tiles(job, out, log):
     """Drawn blocks -> WebP tile pyramid on R2 under <kind>/a<angle>/, then mark the angle ready in manifest.json.
     {"type":"tiles","name":"tiles-a0","run":"map","angle":0,"kind":"map-v1"}"""
@@ -202,7 +208,7 @@ def run_tiles(job, out, log):
             d = Image.open(io.BytesIO(r2.get_bytes(f"drawn/{run}/a{a}/{bx}_{by}.png")))
             r = Image.open(io.BytesIO(r2.get_bytes(f"renders/a{a}/{bx}_{by}.png")))
         except Exception as e:  # noqa: BLE001
-            if "NoSuchKey" not in str(e) and "404" not in str(e):
+            if not _missing(e):
                 raise
             missing.append(f"{bx}_{by}"); continue
         t0 |= tiles.cut_block(tiles.with_render_alpha(d, r), bx, by, adir, job.get("quality", 84))
@@ -228,7 +234,9 @@ def run_tiles(job, out, log):
         return {"angle": a, "kind": kind, "ext": piece, "files": n, "native_tiles": len(t0), "missing": len(missing), "manifest": man}
     try:
         man = json.loads(r2.get_bytes(f"{pre}manifest.json"))
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        if not _missing(e):                      # only a missing index starts a new one
+            raise
         man = {"minZoom": job.get("min_zoom", -7), "maxZoom": 0, "angles": [None] * 4}
     if man["angles"][a] != kind:                 # a new drawing of this view: double detail cut from the old one no longer fits
         for k in ("x2", "x2_preview"):

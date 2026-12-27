@@ -88,14 +88,50 @@ test('desktop: loads, turns, zooms, sets time and weather', async () => {
   await ctx.close();
 });
 
+// the place search service is answered here, so these tests check the map's own search and never skip
+const CHURCH = [{ display_name: 'Church Street Marketplace, Burlington, Chittenden County, Vermont', lat: '44.4767', lon: '-73.2124' }];
+const fakeSearch = (page, list, delay = 0) => page.route('https://nominatim.openstreetmap.org/**', async r => {
+  const asked = new URL(r.request().url()).searchParams;      // answers only the question the search box asked
+  if (asked.get('q') !== await page.inputValue('#q') || !asked.get('viewbox')) return r.fulfill({ status: 400 });
+  if (delay) await new Promise(ok => setTimeout(ok, delay));
+  await r.fulfill({ json: list, headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
+});
+
 test('desktop: search finds Church Street and drops a pin', async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1400, height: 880 } });
+  await fakeSearch(page, CHURCH);
   await page.fill('#q', 'Church Street Marketplace');
-  try { await page.waitForSelector('#results button', { timeout: 8000 }); }
-  catch { console.warn('search service unreachable, skipping'); await ctx.close(); return; }
+  await page.waitForSelector('#results button', { timeout: 8000 });
   await page.click('#results button >> nth=0');
   await page.waitForSelector('.pin-label');
   assert.match(await page.textContent('.pin-label'), /Church/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: Enter pressed straight after typing still goes to the place', async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1400, height: 880 } });
+  await fakeSearch(page, CHURCH, 700);          // slower than the pause the map waits after a keystroke
+  await page.fill('#q', 'Church Street Marketplace');
+  await page.press('#q', 'Enter');
+  await page.waitForSelector('.pin-label', { timeout: 8000 });
+  assert.match(await page.textContent('.pin-label'), /Church/);
+  await page.waitForTimeout(600);               // the pause has passed: no list opens over the answer
+  assert.equal(await page.locator('#results button').count(), 0);
+  await page.fill('#q', 'Church Street');       // with the list open, Enter closes it and goes
+  await page.waitForSelector('#results button');
+  await page.press('#q', 'Enter');
+  await page.waitForFunction(() => document.querySelector('#results').hidden);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a search that finds nothing says so without naming towns', async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1400, height: 880 } });
+  await fakeSearch(page, []);
+  await page.fill('#q', 'Nowhere at all');
+  await page.waitForSelector('#results .empty', { timeout: 8000 });
+  assert.equal(await page.textContent('#results .empty'), 'Nothing found in the area this map covers.');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

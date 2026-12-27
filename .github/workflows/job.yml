@@ -12,10 +12,10 @@ jobs:
       files: ${{ steps.f.outputs.files }}
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 2 }
+        with: { fetch-depth: 0 }
       - id: f
         run: |
-          files=$(git diff --name-only --diff-filter=AMR HEAD~1 HEAD -- 'jobs/*.json' | jq -R . | jq -sc .)
+          files=$(scripts/changed-jobs.sh "${{ github.event.before }}" "${{ github.sha }}")
           echo "files=$files" >> "$GITHUB_OUTPUT"
           echo "$files"
   run:
