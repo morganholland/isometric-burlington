@@ -27,6 +27,12 @@ test('a square knows its inside from its outside', () => {
   assert.equal(inPoly(sq, 5, NaN), false);
 });
 
+test('an outline almost too thin to measure still gets an answer', () => {
+  // found by the random test below: a height of 5e-324 once made the band sum overflow
+  for (const poly of [[[0, 0], [0, 5e-324]], [[0, 0], [3, 5e-324], [1, 0]], [[0, 1e308], [5, -1e308], [9, 1e308]], [[2, 2]]])
+    for (const [x, y] of [[0, 0], [1, 5e-324], [1, 0], [2, 2], [4, 1e307]]) assert.equal(inPoly(poly, x, y), plain(poly, x, y));
+});
+
 test("the map's own outlines: the quick test agrees with the plain walk everywhere, corners and edges included", () => {
   assert.ok(real.length >= 4, 'outlines of the four views were found');
   for (const poly of real) {
@@ -41,10 +47,10 @@ test("the map's own outlines: the quick test agrees with the plain walk everywhe
 });
 
 test('any outline at all: the quick test agrees with the plain walk', () => {
-  const coord = fc.oneof(fc.integer({ min: -20, max: 20 }), fc.double({ min: -1e4, max: 1e4, noNaN: true }));
+  const coord = fc.oneof(fc.integer({ min: -20, max: 20 }), fc.double({ min: -1e4, max: 1e4, noNaN: true }), fc.double({ noNaN: true, noDefaultInfinity: true }));
   const outline = fc.array(fc.tuple(coord, coord), { minLength: 1, maxLength: 40 });
   fc.assert(fc.property(outline, fc.array(fc.tuple(coord, coord), { minLength: 1, maxLength: 30 }), (poly, points) => {
     // whole-number outlines put many points exactly on corners, flat edges and band lines
     for (const [x, y] of [...points, ...poly]) assert.equal(inPoly(poly, x, y), plain(poly, x, y));
-  }), { numRuns: 1500 });
+  }), { numRuns: 4000 });
 });

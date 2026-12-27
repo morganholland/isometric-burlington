@@ -61,3 +61,7 @@ What was learned in the December 2026 speed hunt (plan and numbers: `docs/PLAN-s
   away, and a test that breaks the rule on purpose. The night-lights copy was parked for that reason.
 - To prove "same pixels" without the old build in the test suite, record what the layer asks the canvas to do
   (wrap its context in a Proxy) and compare with the values worked out from scratch.
+- Run a new random (fast-check) test many times before trusting it: the banded region test passed 8 million
+  hand-picked points from two agents, then the committed property test found a crash on its second full run
+  (an outline 5e-324 tall made the band arithmetic give NaN). Not reachable with real outlines, but the
+  red test was right.
