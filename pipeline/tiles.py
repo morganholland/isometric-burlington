@@ -139,3 +139,17 @@ def normalize_water(block, water_mask, target_rgb=(18, 82, 130), blend=0.35):
     a[..., :3][valid] = np.clip(a[..., :3][valid] + shift, 0, 255)
     return Image.fromarray(a.astype(np.uint8), mode="RGBA")
 
+
+def harmonize_grid(blocks, band=64, strength=0.5):
+    """Apply left/top seam harmonization across an (ix, iy) -> Image dict in raster order."""
+    out = {}
+    for (ix, iy) in sorted(blocks.keys()):
+        im = blocks[(ix, iy)]
+        if (ix - 1, iy) in out:
+            im = harmonize_seam(im, out[(ix - 1, iy)], side="left", band=band, strength=strength)
+        if (ix, iy - 1) in out:
+            im = harmonize_seam(im, out[(ix, iy - 1)], side="top", band=band, strength=strength)
+        out[(ix, iy)] = im
+    return out
+
+

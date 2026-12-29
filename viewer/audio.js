@@ -154,4 +154,20 @@ export class Soundscape {
     osc.connect(g).connect(this.nodes.master);
     osc.start(t); osc.stop(t + 0.13);
   }
+  // Warm major-triad bell chime when discovering a Scavenger Hunt landmark
+  playChime() {
+    if (!this.on || !this.ctx || !this.nodes) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    [523.25, 659.25, 783.99].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t + i * 0.065);
+      g.gain.setValueAtTime(0.001, t + i * 0.065);
+      g.gain.linearRampToValueAtTime(0.09, t + i * 0.065 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.065 + 0.36);
+      osc.connect(g).connect(this.nodes.master);
+      osc.start(t + i * 0.065); osc.stop(t + i * 0.065 + 0.38);
+    });
+  }
 }

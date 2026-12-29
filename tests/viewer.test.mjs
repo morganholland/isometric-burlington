@@ -1779,6 +1779,28 @@ test('living world & UX overhaul: hybrid search, exclusive panels, night UI, tim
   await page.click('#sound-btn');
   assert.equal(await page.getAttribute('#sound-btn', 'aria-pressed'), 'false');
 
+  // 10. Architectural Era Time-Travel (1800 -> 2026)
+  await page.click('#layers-btn');
+  await page.check('#show-eras');
+  await page.waitForSelector('#era-bar:not([hidden])', { timeout: 4000 });
+  await page.evaluate(() => window.__iso.setEraYear(1930));
+  assert.equal(await page.textContent('#era-year'), '1930');
+  assert.match(await page.textContent('#era-milestone'), /The Flynn/);
+  await page.click('#era-close');
+  assert.equal(await page.isHidden('#era-bar'), true);
+
+  // 11. Interactive Burlington Scavenger Hunt
+  await page.click('#places-btn');
+  await page.click('#hunt-start');
+  await page.waitForSelector('#hunt-bar:not([hidden])', { timeout: 3000 });
+  assert.equal(await page.textContent('#hunt-progress'), '1 / 5');
+  await page.click('#hunt-hint');
+  assert.equal(await page.isHidden('#hunt-hint-text'), false);
+  await page.click('#hunt-skip');
+  assert.equal(await page.isHidden('#hunt-next'), false);
+  await page.click('#hunt-close');
+  assert.equal(await page.isHidden('#hunt-bar'), true);
+
   assert.deepEqual(errors, []);
   await ctx.close();
 });

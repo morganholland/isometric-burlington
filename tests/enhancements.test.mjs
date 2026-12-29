@@ -11,6 +11,9 @@ import { prismGeometry } from '../viewer/buildings.js';
 import { TOURS, resolveTour } from '../viewer/tours.js';
 import { llaToEnu } from '../viewer/geo.js';
 import { isOpenWater, isShelteredHarbor, distToBreakwater, pointOfSail, halton } from '../viewer/water.js';
+import { eraColor, milestoneForYear, resolveBuildingYears } from '../viewer/eras.js';
+import { pickHuntDeck, evaluateGuess, formatHuntScorecard } from '../viewer/hunt.js';
+import { renderOgSvg, escapeXml } from '../api/og.js';
 
 const labels = JSON.parse(fs.readFileSync(new URL('../viewer/labels.json', import.meta.url), 'utf8'));
 const places = labels.places.map(([name, note, lat, lon, h]) => ({ name, note, lat, lon, h, offered: true }));
@@ -128,4 +131,45 @@ test('Halton 2D sampling has near-zero diagonal correlation and pointOfSail clas
   assert.equal(pointOfSail(0, 270).label, 'Beam reach');
   assert.equal(pointOfSail(45, 270).label, 'Broad reach');
   assert.equal(pointOfSail(90, 270).label, 'Running downwind');
+});
+
+test('Architectural Era resolver maps historic landmarks, honors exact parcel years, and colors era bands', () => {
+  const flynnEnu = llaToEnu(44.47547, -73.21304, 30);
+  const sample = [
+    { ring: [[flynnEnu[0], flynnEnu[1]], [flynnEnu[0] + 10, flynnEnu[1]]], base: 30, top: 48 },
+    { ring: [[0, 0], [10, 0]], base: 30, top: 38 },
+  ];
+  const modeled = resolveBuildingYears(sample);
+  assert.equal(modeled[0], 1930, 'The Flynn footprint resolves to 1930');
+  const exact = resolveBuildingYears(sample, [0, 1888]);
+  assert.equal(exact[1], 1888, 'explicit parcel YearBuilt overrides district model');
+  assert.equal(milestoneForYear(1930).name, 'The Flynn');
+  assert.match(eraColor(1870), /^rgba\(204,82,58,/);
+  assert.match(eraColor(2015), /^rgba\(78,142,224,/);
+});
+
+test('Scavenger Hunt builds deterministic 5-clue decks, evaluates guesses, and formats emoji scorecards', () => {
+  const deck = pickHuntDeck(5, 42);
+  assert.equal(deck.length, 5);
+  assert.equal(new Set(deck.map(c => c.name)).size, 5, 'all 5 clues are unique');
+  const target = deck[0];
+  const hit = evaluateGuess(target, target.e + 20, target.n - 15, false, 1);
+  assert.equal(hit.found, true);
+  assert.equal(hit.points, 200);
+  assert.equal(hit.badge, '🟩');
+  const miss = evaluateGuess(target, target.e - 1200, target.n, false, 1);
+  assert.equal(miss.found, false);
+  assert.match(miss.message, /to the east/);
+  const card = formatHuntScorecard([{ badge: '🟩' }, { badge: '🟨' }, { badge: '⬜' }], 360, 'https://isoburlington.com/');
+  assert.match(card, /🟩🟨⬜/);
+  assert.match(card, /360\/600/);
+});
+
+test('/api/og renders valid 1200x630 SVG travel-poster card with safe XML escaping', () => {
+  const svg = renderOgSvg({ title: 'Church St & <Lake>', sub: 'Burlington "Sunset"', mode: 'fireworks' });
+  assert.match(svg, /^<\?xml/);
+  assert.match(svg, /width="1200" height="630"/);
+  assert.match(svg, /WATERFRONT FIREWORKS/);
+  assert.match(svg, /Church St &amp; &lt;Lake&gt;/);
+  assert.equal(escapeXml(`<script>"'&`), '&lt;script&gt;&quot;&#39;&amp;');
 });

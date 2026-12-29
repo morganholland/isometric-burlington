@@ -172,6 +172,30 @@ input[type=range]#time-scrub:focus-visible{outline:2px solid var(--accent);outli
 .tours-picks button:hover,.tours-picks button:focus-visible{border-color:var(--accent);background:var(--line);outline:none}
 .tours-picks b{font:600 13px var(--body)}
 .tours-picks span{font:400 11.5px var(--body);color:var(--muted)}
+.hunt-launch{width:100%;margin-top:6px;padding:7px 9px;border-radius:7px;border:1px solid var(--accent);background:var(--accent);color:#fff;font:600 12.5px var(--body);cursor:pointer;text-align:center}
+.hunt-launch:hover,.hunt-launch:focus-visible{filter:brightness(1.08);outline:none}
+
+/* Architectural Era Time-Travel & Scavenger Hunt floating cards */
+.era-bar,.hunt-bar{box-sizing:border-box;position:fixed;left:calc(12px + var(--safe-l));bottom:calc(44px + var(--safe-b));width:min(365px,calc(100vw - 88px - var(--safe-l) - var(--safe-r)));padding:13px 15px 12px;z-index:556;display:grid;gap:7px}
+.era-head{display:flex;align-items:center;gap:8px;margin-right:28px}
+.era-head .eyebrow{margin:0;font:500 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.era-year-row{display:flex;align-items:baseline;gap:10px}
+#era-year{font:700 24px/1 var(--display);color:var(--ink)}
+.era-milestone{font:500 12.5px/1.2 var(--body);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#era-scrub{width:100%;accent-color:var(--accent);cursor:pointer;margin:2px 0}
+.era-legend{display:flex;flex-wrap:wrap;gap:8px;font:500 11px var(--mono);color:var(--muted)}
+.era-legend span{display:inline-flex;align-items:center;gap:4px}
+.era-legend i{display:inline-block;width:9px;height:9px;border-radius:2px}
+.era-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#era-play{font:600 12.5px var(--body);border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:7px;padding:5px 10px;cursor:pointer}
+#era-play[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.era-src{font:500 10.5px var(--mono);color:var(--muted)}
+.hunt-clue{margin:0;font:500 14px/1.4 var(--body);color:var(--ink)}
+.hunt-hint-text{margin:0;padding:6px 9px;border-radius:6px;background:var(--line);font:500 12.5px/1.35 var(--body);color:var(--ink)}
+.hunt-feedback{margin:0;font:600 12.5px/1.3 var(--mono);color:var(--accent)}
+.hunt-done{display:grid;gap:8px}
+.hunt-grid{font:700 20px/1.3 var(--mono);letter-spacing:3px}
+#hunt-next{background:var(--accent);border-color:var(--accent);color:#fff}
 
 /* Postcard Studio modal */
 .studio{box-sizing:border-box;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(520px,calc(100vw - 28px));max-height:calc(100% - 80px);overflow:auto;padding:16px 18px;z-index:620;display:grid;gap:10px}
@@ -249,7 +273,7 @@ input[type=range]#time-scrub:focus-visible{outline:2px solid var(--accent);outli
   .panel{right:calc(114px + var(--safe-r));left:calc(10px + var(--safe-l));bottom:calc(40px + var(--safe-b));min-width:0;max-width:none;z-index:540}
   .hint{left:calc(10px + var(--safe-l));right:calc(112px + var(--safe-r));transform:none;max-width:none;justify-content:flex-start}
   .hud-pill{top:calc(128px + var(--safe-t))}
-  .tour-bar,.place-card,.fix-card,.vlist,.mklist{width:min(340px,calc(100vw - 118px - var(--safe-l) - var(--safe-r)))}
+  .tour-bar,.era-bar,.hunt-bar,.place-card,.fix-card,.vlist,.mklist{width:min(340px,calc(100vw - 118px - var(--safe-l) - var(--safe-r)))}
 }
 
 #snap-btn[aria-busy=true]{opacity:.45}

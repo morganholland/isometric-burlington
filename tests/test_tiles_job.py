@@ -211,3 +211,18 @@ def test_normalize_water_shifts_only_masked_water_pixels():
     assert tuple(arr[10, 10, :3]) == (30, 90, 140)   # water shifted halfway toward target
     assert tuple(arr[10, 48, :3]) == (40, 100, 150)  # land untouched
 
+
+def test_harmonize_grid_blends_adjacent_blocks():
+    import numpy as np
+    import tiles
+
+    blocks = {
+        (0, 0): Image.new("RGBA", (64, 64), (100, 100, 100, 255)),
+        (1, 0): Image.new("RGBA", (64, 64), (160, 100, 100, 255)),
+    }
+    out = tiles.harmonize_grid(blocks, band=16, strength=0.5)
+    assert set(out.keys()) == {(0, 0), (1, 0)}
+    seam_r = int(np.asarray(out[(1, 0)])[32, 0, 0])
+    assert abs(seam_r - 130) <= 2
+
+

@@ -17,6 +17,8 @@ import { CarLayer } from './traffic.js';
 import { LightLayer, litShare } from './lights.js';
 import { Soundscape } from './audio.js';
 import { TOURS, resolveTour } from './tours.js';
+import { eraColor, milestoneForYear, resolveBuildingYears } from './eras.js';
+import { pickHuntDeck, evaluateGuess, formatHuntScorecard } from './hunt.js';
 import { correction } from './fix.js';
 import { groundU, indexBuildings, hitBuilding, lookupPoint, describeBuilding, prismGeometry } from './buildings.js';
 import { encodeList, decodeList, LINK_MAX, LIMITS } from './lists.js';
@@ -45,9 +47,11 @@ const state = {
   timeMode: 'live', seasonMode: 'auto', weatherMode: 'live', weather: null,
   marker: null, snowDepth: null, moment: null,
   scrubMin: null, timelapse: false,
-  follow: null,         // { kind: 'bus' | 'plane', id, trip, si, color, name }
+  follow: null,         // { kind: 'bus' | 'plane' | 'boat', id, trip, si, color, name }
   tour: null,           // { tour, index }
   showHeights: false,
+  showEras: false, eraYear: 2026, eraPlaying: false, eraYears: null, eraExact: false,
+  hunt: null,           // { deck, index, score, attempts, usedHint, resolved, results, marker }
 };
 
 const loop = new FrameLoop();
@@ -684,14 +688,19 @@ function stopFollow() {
 $('#follow-stop').addEventListener('click', stopFollow);
 map.on('dragstart', stopFollow);
 
-// Register lightweight director tick on FrameLoop for Ride-Along tracking + 24h Timelapse playback
+// Register lightweight director tick on FrameLoop for Ride-Along tracking + 24h Timelapse + Era Time-Travel
 loop.add('director', {
-  isActive: () => !!state.follow || state.timelapse,
+  isActive: () => !!state.follow || state.timelapse || state.eraPlaying,
   frame(t, dt) {
     if (state.timelapse) {
       const cur = state.scrubMin ?? currentBurlingtonMinutes();
       const next = (cur + dt * 60) % 1440;   // 1 simulated hour per real second
       setScrubMinutes(next, false);
+    }
+    if (state.eraPlaying && state.showEras) {
+      const nextY = state.eraYear + dt * 16; // ~16 years/sec -> full 1800..2026 in ~14s
+      if (nextY >= 2026) { setEraYear(2026); setEraPlaying(false); }
+      else setEraYear(nextY);
     }
     if (state.follow) {
       let pt = null;
@@ -753,6 +762,7 @@ function showTip() {
 }
 function busTip(e) { tipAt = e.containerPoint; showTip(); }
 map.on('click', e => {
+  if (state.hunt && !state.hunt.done && !state.hunt.resolved) { handleHuntGuess(e.latlng); return; }
   const { x, y } = e.containerPoint;
   if (moments.on && moments.hit(x, y)) { track('champ_tapped'); return; }
   const ph = planes.on && planes.hit(x, y);
@@ -796,13 +806,28 @@ function drawBuildingOutline() {
 function buildingIndex() {
   bldg.loading ||= fetch('buildings.json').then(r => r.ok ? r.json() : null).then(d => {
     bldg.index = d ? indexBuildings(d) : null;
-    if (state.showHeights) drawHeights();
+    if (bldg.index && !state.eraYears) state.eraYears = resolveBuildingYears(bldg.index.list);
+    if (state.showHeights || state.showEras) drawHeights();
     return bldg.index;
   }).catch(() => null);
   return bldg.loading;
 }
 
-// Optional building heights overlay (color-coded by height using already-fetched buildings.json)
+let erasLoading = null;
+function loadParcelEras() {
+  if (erasLoading) return erasLoading;
+  erasLoading = fetch('eras.json').then(r => r.ok ? r.json() : null).then(d => {
+    if (d && Array.isArray(d.years) && bldg.index && d.years.length === bldg.index.list.length) {
+      state.eraYears = resolveBuildingYears(bldg.index.list, d.years);
+      state.eraExact = true;
+      $('#era-source').textContent = d.source || 'City of Burlington assessor';
+      if (state.showEras) drawHeights();
+    }
+  }).catch(() => {});
+  return erasLoading;
+}
+
+// Building overlay canvas: renders either Building Heights map OR Architectural Era Time-Travel (1800 -> 2026)
 const heightsCanvas = $('#heights');
 const heightsCtx = heightsCanvas.getContext('2d');
 function resizeHeights() {
@@ -815,7 +840,9 @@ function drawHeights() {
   const d = Math.min(devicePixelRatio || 1, 2);
   heightsCtx.setTransform(1, 0, 0, 1, 0, 0);
   heightsCtx.clearRect(0, 0, heightsCanvas.width, heightsCanvas.height);
-  if (!state.showHeights || !bldg.index || !map._loaded || map.getZoom() < -3) return;
+  if ((!state.showHeights && !state.showEras) || !bldg.index || !map._loaded) return;
+  if (state.showHeights && !state.showEras && map.getZoom() < -3) return;
+  if (state.showEras && map.getZoom() < -3.75) return;
   const p = map.containerPointToLayerPoint([0, 0]);
   heightsCanvas.style.transform = `translate3d(${p.x}px,${p.y}px,0)`;
   heightsCtx.setTransform(d, 0, 0, d, 0, 0);
@@ -824,6 +851,33 @@ function drawHeights() {
   const W = innerWidth, H = innerHeight;
   const E = enuToPx(a, 1, 0, 0), N = enuToPx(a, 0, 1, 0), U = enuToPx(a, 0, 0, 1);
   const P = (e, n, u) => [o.x + s * (E[0] * e + N[0] * n + U[0] * u), o.y + s * (E[1] * e + N[1] * n + U[1] * u)];
+
+  if (state.showEras) {
+    if (!state.eraYears) state.eraYears = resolveBuildingYears(bldg.index.list);
+    const cutoff = Math.round(state.eraYear);
+    let standing = 0;
+    for (let idx = 0; idx < bldg.index.list.length; idx++) {
+      const yr = state.eraYears[idx];
+      if (yr > cutoff) continue;
+      standing++;
+      const b = bldg.index.list[idx];
+      const [sx, sy] = P(b.ring[0][0], b.ring[0][1], b.top);
+      if (sx < -80 || sy < -80 || sx > W + 80 || sy > H + 80) continue;
+      // Newly built structures within 8 years of the scrubber year glow brighter!
+      const fresh = cutoff - yr <= 8 && cutoff < 2026;
+      heightsCtx.fillStyle = eraColor(yr, fresh ? 0.78 : 0.50);
+      heightsCtx.beginPath();
+      b.ring.forEach(([e, n], i) => {
+        const [x, y] = P(e, n, b.top);
+        if (i === 0) heightsCtx.moveTo(x, y); else heightsCtx.lineTo(x, y);
+      });
+      heightsCtx.closePath();
+      heightsCtx.fill();
+    }
+    $('#era-count').textContent = `${standing.toLocaleString()} buildings`;
+    return;
+  }
+
   const palette = h => h >= 22 ? 'rgba(235,96,74,0.52)' : h >= 14 ? 'rgba(242,165,65,0.48)' : h >= 9 ? 'rgba(230,214,116,0.42)' : 'rgba(116,185,204,0.34)';
   for (const b of bldg.index.list) {
     const hgt = Math.max(0, b.top - b.base);
@@ -840,15 +894,173 @@ function drawHeights() {
   }
 }
 map.on('move zoomend viewreset', drawHeights);
+
+function setEraYear(year) {
+  state.eraYear = Math.max(1800, Math.min(2026, year));
+  const y = Math.round(state.eraYear);
+  $('#era-year').textContent = String(y);
+  $('#era-scrub').value = String(y);
+  const m = milestoneForYear(y);
+  $('#era-milestone').textContent = `${m.year} · ${m.name}`;
+  drawHeights();
+}
+function setEraPlaying(play) {
+  state.eraPlaying = !!play;
+  $('#era-play').setAttribute('aria-pressed', String(state.eraPlaying));
+  $('#era-play').textContent = state.eraPlaying ? '⏸ Pause' : '▶ Play 1800→2026';
+  if (state.eraPlaying) {
+    if (state.eraYear >= 2025) setEraYear(1800);
+    loop.wake();
+  }
+}
+async function setEraMode(on) {
+  state.showEras = !!on;
+  $('#show-eras').checked = state.showEras;
+  if (state.showEras) {
+    panels.closeOthers('era');
+    state.showHeights = false; $('#show-heights').checked = false;
+    $('#era-bar').hidden = false;
+    if (!bldg.index) await buildingIndex();
+    loadParcelEras();
+    if (map.getZoom() < -3.25) map.setZoom(-2.5, { animate: false });
+    setEraYear(state.eraYear);
+    track('era_mode_opened');
+  } else {
+    setEraPlaying(false);
+    $('#era-bar').hidden = true;
+    drawHeights();
+  }
+}
 $('#show-heights').addEventListener('change', async e => {
   state.showHeights = e.target.checked;
+  if (state.showHeights && state.showEras) setEraMode(false);
   if (state.showHeights && !bldg.index) await buildingIndex();
   drawHeights();
+});
+$('#show-eras').addEventListener('change', e => setEraMode(e.target.checked));
+$('#era-close').addEventListener('click', () => setEraMode(false));
+$('#era-scrub').addEventListener('input', e => { setEraPlaying(false); setEraYear(Number(e.target.value)); });
+$('#era-play').addEventListener('click', () => setEraPlaying(!state.eraPlaying));
+
+// ---------- Burlington Scavenger Hunt mini-game ----------
+function clearHuntMarker() {
+  if (state.hunt?.marker) { map.removeLayer(state.hunt.marker); state.hunt.marker = null; }
+}
+function renderHuntClue() {
+  const h = state.hunt;
+  if (!h) return;
+  clearHuntMarker();
+  if (h.index >= h.deck.length) {
+    h.done = true;
+    $('#hunt-progress').textContent = 'Finished!';
+    $('#hunt-score').textContent = `${h.score} / ${h.deck.length * 200}`;
+    $('#hunt-clue').textContent = h.score >= 850 ? 'Burlington local legend!' : h.score >= 550 ? 'Sharp eye around Queen City!' : 'Fun tour—try another round!';
+    $('#hunt-hint-text').hidden = true;
+    $('#hunt-feedback').hidden = true;
+    $('#hunt-actions').hidden = true;
+    $('#hunt-done').hidden = false;
+    $('#hunt-grid').textContent = h.results.map(r => r.badge || '⬜').join(' ');
+    return;
+  }
+  const cur = h.deck[h.index];
+  h.attempts = 0; h.usedHint = false; h.resolved = false;
+  $('#hunt-progress').textContent = `${h.index + 1} / ${h.deck.length}`;
+  $('#hunt-score').textContent = `${h.score} pts`;
+  $('#hunt-clue').textContent = cur.clue;
+  $('#hunt-hint-text').hidden = true; $('#hunt-hint-text').textContent = '';
+  $('#hunt-feedback').hidden = false;
+  $('#hunt-feedback').textContent = 'Tap anywhere on the map to make your guess.';
+  $('#hunt-actions').hidden = false;
+  $('#hunt-hint').disabled = false;
+  $('#hunt-skip').hidden = false;
+  $('#hunt-next').hidden = true;
+  $('#hunt-done').hidden = true;
+}
+function startHunt(seed = Date.now()) {
+  panels.closeOthers('hunt');
+  closePlacesList();
+  clearHuntMarker();
+  state.hunt = { deck: pickHuntDeck(5, seed), index: 0, score: 0, attempts: 0, usedHint: false, resolved: false, done: false, results: [], marker: null };
+  $('#hunt-bar').hidden = false;
+  renderHuntClue();
+  // Zoom out slightly to overview downtown + waterfront so players can hunt freely
+  if (map.getZoom() > -1.75) map.setZoom(-2.5, { animate: true });
+  track('hunt_started');
+}
+function closeHunt(restoreFocus = false) {
+  if (!state.hunt) return;
+  clearHuntMarker();
+  state.hunt = null;
+  $('#hunt-bar').hidden = true;
+  if (restoreFocus) $('#places-btn').focus();
+}
+function handleHuntGuess(latlng) {
+  const h = state.hunt;
+  if (!h || h.done || h.resolved) return;
+  const target = h.deck[h.index];
+  const [px, py] = toPx(latlng);
+  const [ge, gn] = pxToEnu(state.angle, px, py, groundU(state.angle, px, py, streetPts));
+  h.attempts++;
+  const res = evaluateGuess(target, ge, gn, h.usedHint, h.attempts);
+  clearHuntMarker();
+  const [mx, my] = res.found ? latLonToPx(state.angle, target.lat, target.lon, 25) : [px, py];
+  const label = res.found ? `✓ ${target.name}` : res.message.split('—')[0].trim();
+  const icon = L.divIcon({ className: 'pin', html: `<div class="pin-dot"></div><div class="pin-label">${label}</div>`, iconSize: [0, 0] });
+  h.marker = L.marker(toLL(mx, my), { icon, interactive: false }).addTo(map);
+  $('#hunt-feedback').textContent = res.message;
+  if (res.found) {
+    h.resolved = true;
+    h.score += res.points;
+    h.results.push({ name: target.name, badge: res.badge, points: res.points });
+    $('#hunt-score').textContent = `${h.score} pts`;
+    $('#hunt-hint').disabled = true;
+    $('#hunt-skip').hidden = true;
+    $('#hunt-next').hidden = false;
+    $('#hunt-next').textContent = h.index + 1 >= h.deck.length ? 'See Scorecard →' : 'Next clue →';
+    audio.playChime();
+  }
+}
+$('#hunt-start').addEventListener('click', () => startHunt());
+$('#hunt-close').addEventListener('click', () => closeHunt(true));
+$('#hunt-hint').addEventListener('click', () => {
+  const h = state.hunt;
+  if (!h || h.done || h.resolved || h.usedHint) return;
+  const cur = h.deck[h.index];
+  h.usedHint = true;
+  $('#hunt-hint').disabled = true;
+  $('#hunt-hint-text').textContent = `Hint: ${cur.hint}`;
+  $('#hunt-hint-text').hidden = false;
+  if (cur.angle !== state.angle) rotateTo(cur.angle, true, 'hunt');
+});
+$('#hunt-skip').addEventListener('click', () => {
+  const h = state.hunt;
+  if (!h || h.done || h.resolved) return;
+  const cur = h.deck[h.index];
+  h.resolved = true;
+  h.results.push({ name: cur.name, badge: '⬜', points: 0 });
+  goTo(cur.lat, cur.lon, cur.name, -2.0);
+  $('#hunt-feedback').textContent = `Skipped — that was ${cur.name}.`;
+  $('#hunt-hint').disabled = true;
+  $('#hunt-skip').hidden = true;
+  $('#hunt-next').hidden = false;
+  $('#hunt-next').textContent = h.index + 1 >= h.deck.length ? 'See Scorecard →' : 'Next clue →';
+});
+$('#hunt-next').addEventListener('click', () => {
+  if (!state.hunt) return;
+  state.hunt.index++;
+  renderHuntClue();
+});
+$('#hunt-again').addEventListener('click', () => startHunt());
+$('#hunt-share').addEventListener('click', async () => {
+  if (!state.hunt) return;
+  const text = formatHuntScorecard(state.hunt.results, state.hunt.score, location.origin + location.pathname);
+  const how = await shareLink(text);
+  toast(how === 'copied' ? 'Scavenger Hunt scorecard copied!' : 'Scorecard ready to share');
 });
 
 // Subtle hover highlight once building index is loaded
 map.on('mousemove', e => {
-  if (!bldg.index || map.getZoom() < -1.5 || busyElsewhere()) {
+  if (!bldg.index || map.getZoom() < -1.5 || busyElsewhere() || state.hunt) {
     if (bldg.hover) { map.removeLayer(bldg.hover); bldg.hover = null; }
     return;
   }
@@ -861,9 +1073,9 @@ map.on('mousemove', e => {
   }
 });
 
-const busyElsewhere = () => panels.anyOpen(['place', 'placesList', 'mklist', 'fix', 'about', 'layers', 'studio']);
+const busyElsewhere = () => panels.anyOpen(['place', 'placesList', 'mklist', 'fix', 'about', 'layers', 'studio', 'hunt']);
 async function openBuilding(cx, cy) {
-  if (map.getZoom() < -1.5 || busyElsewhere()) return;
+  if (map.getZoom() < -1.5 || busyElsewhere() || state.hunt) return;
   const [x, y] = toPx(map.containerPointToLatLng([cx, cy]));
   if (!onMap(state.angle, x, y)) return;
   const seq = ++bldg.seq, angle = state.angle;
@@ -905,6 +1117,7 @@ async function lookUp(seq, angle, x, y) {
 }
 $('#bldg-close').addEventListener('click', () => closeBuilding(true));
 map.on('click', e => {
+  if (state.hunt) return;
   const { x, y } = e.containerPoint;
   clearTimeout(bldg.timer);
   if (panels.anyOpen(['place', 'layers', 'placesList'])) {
@@ -1115,7 +1328,7 @@ $('#share-btn').addEventListener('click', async () => {
 function tilesOnScreen() {
   return [...document.querySelectorAll('.iso-tiles img')].filter(i => i.complete && i.naturalWidth > 1).map(i => {
     const r = i.getBoundingClientRect();
-    return { src: i.src, x: r.left, y: r.top, w: r.width, h: r.height };
+    return { src: i.src, img: i, x: r.left, y: r.top, w: r.width, h: r.height };
   }).filter(t => t.x < innerWidth && t.y < innerHeight && t.x + t.w > 0 && t.y + t.h > 0);
 }
 function snapshotOpts(caption = 'isoburlington.com') {
@@ -1264,6 +1477,8 @@ panels.register('about', { isOpen: () => !$('#about').hidden, close: r => showAb
 panels.register('placesList', { isOpen: () => !$('#places-list').hidden, close: r => closePlacesList(r) });
 panels.register('layers', { isOpen: () => !$('#layers').hidden, close: r => closeLayers(r) });
 panels.register('tour', { isOpen: () => !$('#tour-bar').hidden, close: r => closeTour(r) });
+panels.register('hunt', { isOpen: () => !$('#hunt-bar').hidden, close: r => closeHunt(r) });
+panels.register('era', { isOpen: () => !$('#era-bar').hidden, close: () => setEraMode(false), exclusive: false });
 panels.register('vlist', { isOpen: () => !$('#vlist').hidden, close: () => closeVisitorList(), exclusive: false });
 
 addEventListener('keydown', e => {
@@ -1316,5 +1531,5 @@ async function loadManifest() {
   syncSliderCss(currentBurlingtonMinutes());
   refreshWeather();
   $('#sun').textContent = `Sunset ${sunset().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })}`;
-  window.__iso = { map, state, rotate, goTo, toPx, onMap, latLonToPx, buses, planes, cars, lights, labels, moments, water, places, audio, loop, panels, snapshot, applySky, startTour, stopFollow };
+  window.__iso = { map, state, rotate, goTo, toPx, onMap, latLonToPx, buses, planes, cars, lights, labels, moments, water, places, audio, loop, panels, snapshot, applySky, startTour, startHunt, setEraMode, setEraYear, stopFollow };
 })();

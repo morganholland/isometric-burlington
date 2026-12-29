@@ -181,10 +181,58 @@
   <div id="tours-section" class="tours-section">
     <h2>Guided tours</h2>
     <div id="tours-picks" class="tours-picks"></div>
+    <button id="hunt-start" class="hunt-launch" type="button">🎯 Play Scavenger Hunt (5 clues)</button>
   </div>
   <h2>Places worth a look</h2>
   <ul></ul>
   <button id="mk-open" class="mk-open" type="button">＋ Make your own list</button>
+</section>
+
+<section id="era-bar" class="card era-bar" aria-label="Architectural era time travel" hidden>
+  <button id="era-close" class="about-close" type="button" aria-label="Close historic era map">×</button>
+  <div class="era-head">
+    <span class="eyebrow">Burlington through time</span>
+    <span id="era-count" class="mono-val"></span>
+  </div>
+  <div class="era-year-row">
+    <strong id="era-year">2026</strong>
+    <span id="era-milestone" class="era-milestone"></span>
+  </div>
+  <input type="range" id="era-scrub" min="1800" max="2026" step="1" value="2026" aria-label="Filter Burlington buildings by year built">
+  <div class="era-legend" aria-label="Architectural era legend">
+    <span><i style="background:#cc523a"></i>Pre-1900</span>
+    <span><i style="background:#e8a83e"></i>1900–49</span>
+    <span><i style="background:#3aa68e"></i>1950–89</span>
+    <span><i style="background:#4e8ee0"></i>1990+</span>
+  </div>
+  <div class="era-actions">
+    <button id="era-play" type="button" aria-pressed="false">▶ Play 1800→2026</button>
+    <span id="era-source" class="era-src">Historic district model</span>
+  </div>
+</section>
+
+<section id="hunt-bar" class="card hunt-bar" aria-label="Burlington Scavenger Hunt" hidden>
+  <button id="hunt-close" class="about-close" type="button" aria-label="Exit Scavenger Hunt">×</button>
+  <div class="tour-head">
+    <span class="eyebrow">Scavenger Hunt</span>
+    <span id="hunt-progress" class="tour-count">1 / 5</span>
+    <span id="hunt-score" class="mono-val">0 pts</span>
+  </div>
+  <p id="hunt-clue" class="hunt-clue"></p>
+  <p id="hunt-hint-text" class="hunt-hint-text" hidden></p>
+  <p id="hunt-feedback" class="hunt-feedback" aria-live="polite">Tap anywhere on the map to make your guess.</p>
+  <div id="hunt-actions" class="tour-nav">
+    <button id="hunt-hint" type="button">Hint (−40)</button>
+    <button id="hunt-skip" type="button">Skip</button>
+    <button id="hunt-next" type="button" hidden>Next clue →</button>
+  </div>
+  <div id="hunt-done" class="hunt-done" hidden>
+    <div id="hunt-grid" class="hunt-grid"></div>
+    <div class="tour-nav">
+      <button id="hunt-share" type="button" class="btn-primary">Copy Scorecard</button>
+      <button id="hunt-again" type="button">Play Again</button>
+    </div>
+  </div>
 </section>
 
 <section id="vlist" class="card vlist" aria-labelledby="vlist-title" hidden>
@@ -266,6 +314,7 @@
     <label><input type="checkbox" id="show-planes" checked> Planes (live)</label>
     <label><input type="checkbox" id="show-moments" checked> Fireworks, Champ, holiday lights</label>
     <label><input type="checkbox" id="show-heights"> Building heights map</label>
+    <label><input type="checkbox" id="show-eras"> Historic era map (1800–2026)</label>
   </fieldset>
   <button id="studio-open" class="studio-open" type="button">🖼 Open Postcard Studio…</button>
 </section>
