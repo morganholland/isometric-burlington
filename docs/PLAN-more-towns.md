@@ -14,7 +14,12 @@
     Ferrisburgh, Waterbury Center and the road toward Stowe. The drawing method needs shapes, so these wait.
 - **Open with Morgan:** swap Stowe, Middlebury and Vergennes for St. Albans, Barre and Hinesburg (asked
   2026-12-29, recommended yes; Jericho and Grand Isle are alternates).
-- **Nothing in this plan is built yet.** Slices are listed below in the order they land.
+- **Slice 1 started 2026-12-29:** Williston (piece `williston`, 111 blocks: 29, 26, 30, 26) and South Hero
+  (piece `south-hero`, 166 blocks: 40, 44, 38, 44) are in `pipeline/ext.py` after `colchester`, both joined to
+  the map with no gap. South Hero's outline reaches down to the island end of the causeway so it meets
+  Colchester's causeway. Render jobs `render-williston-a<0-3>-s<0-1>` and `render-south-hero-a<0-3>-s<0-2>`
+  started. Not yet done for either: water check, drawing.
+- **Nothing else in this plan is built yet.** Slices are listed below in the order they land.
 
 ## The towns
 Order as Morgan gave it, with the flat ones replaced if he says yes. Block counts are first rough boxes around
@@ -26,7 +31,7 @@ each centre, all four views; final outlines are set when each piece is added.
 | Richmond | 96 | island (or through Williston along I-89) | about +40 m |
 | Waterbury | 77 | island | -20 to +80 m |
 | Montpelier | 88 | island | about -90 m |
-| South Hero | 144 | yes, by the Colchester causeway | about 0 m |
+| South Hero | 166 | yes, by the Colchester causeway | about 0 m |
 | Milton | 138 | island (Colchester's north edge is close) | about +50 m |
 | Hinesburg (stand-in) | to measure | close to Charlotte and Shelburne | about +52 m |
 | St. Albans (stand-in) | to measure | island | about -18 m |
