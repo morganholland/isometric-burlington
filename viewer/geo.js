@@ -79,3 +79,19 @@ export function enuToLla(e, n, u = 0) {
 // typical ground height (m, ENU up) over the drawn city: turning the map, search pins and corrections use it
 export const GROUND_U = 40;
 export const latLonToPx = (angle, lat, lon, h = 0) => { const [e, n, u] = llaToEnu(lat, lon, h); return enuToPx(angle, e, n, u); };
+
+// Exponential camera damping for smooth Ride-Along motion; snaps immediately across angle turns or tiny gaps.
+export function dampenPoint(cur, target, dt, rate = 8, snap = false) {
+  if (snap || !cur || !Number.isFinite(dt) || dt <= 0) return [target[0], target[1]];
+  const dx = target[0] - cur[0], dy = target[1] - cur[1];
+  if (dx * dx + dy * dy < 0.04) return [target[0], target[1]];
+  const k = 1 - Math.exp(-Math.max(0.1, rate) * Math.min(0.2, dt));
+  return [cur[0] + dx * k, cur[1] + dy * k];
+}
+
+// 8-point compass bearing label from clockwise degrees (0 = N, 90 = E)
+export function compassBearing(deg) {
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const n = ((Number(deg) % 360) + 360) % 360;
+  return dirs[Math.round(n / 45) % 8];
+}

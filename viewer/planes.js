@@ -1,7 +1,7 @@
 // Live aircraft over the map (adsb.lol, or adsb.fi as a fallback, via /api/flights), drawn at their
 // altitude with a shadow on the ground, type-aware silhouettes (airliner, prop, helicopter, VT ANG
 // fighter), subtle flight trails, and smooth dead reckoning compensating for CDN cache age.
-import { llaToEnu, enuToPx } from './geo.js';
+import { llaToEnu, enuToPx, compassBearing } from './geo.js';
 
 const FT = 0.3048, KT = 0.514444;
 const GEOID = -29.3;            // sea level -> ellipsoid height here
@@ -234,9 +234,36 @@ export class PlaneLayer {
     for (const d of this.drawn) { const dd = Math.hypot(d.x - x, d.y - y); if (dd < Math.max(12, d.r) && dd < bd) { bd = dd; best = d; } }
     return best;
   }
+  nearest(e = 0, n = 0, wantId = null) {
+    if (!this.list.length) return null;
+    const since = (performance.now() - this.fetchedAt) / 1000 + this.cdnAge;
+    if (wantId) {
+      const a = this.list.find(x => x.id === wantId);
+      if (a) {
+        const p = extrapolate(a, since + (a.age || 0));
+        return { a, altFt: p.altFt };
+      }
+    }
+    let best = null, bd = Infinity;
+    for (const a of this.list) {
+      const p = extrapolate(a, since + (a.age || 0));
+      const [ae, an] = llaToEnu(p.lat, p.lon, 0);
+      const dd = Math.hypot(ae - e, an - n);
+      if (dd < bd) { bd = dd; best = { a, altFt: p.altFt }; }
+    }
+    return best;
+  }
   describe(d) {
     const a = d.a;
     const alt = a.ground ? 'on the ground' : `${Math.round(d.altFt / 100) * 100 > 0 ? (Math.round(d.altFt / 100) * 100).toLocaleString('en-US') + ' ft' : 'low'}`;
-    return { name: a.flight || a.id.toUpperCase(), long: [a.type, alt, a.gs ? `${Math.round(a.gs)} kt` : ''].filter(Boolean).join(' · '), until: 'Live position (ADS-B) · tap to follow', color: '#ffffff' };
+    const long = [a.type, alt, a.gs ? `${Math.round(a.gs)} kt` : ''].filter(Boolean).join(' · ');
+    const hdg = Number.isFinite(a.track) ? `hdg ${compassBearing(a.track)}` : '';
+    return {
+      name: a.flight || a.id.toUpperCase(),
+      long,
+      followSub: [long, hdg].filter(Boolean).join(' · '),
+      until: 'Live position (ADS-B) · tap to follow',
+      color: '#ffffff',
+    };
   }
 }

@@ -3,7 +3,7 @@ import { inPoly } from './inpoly.js';
 import { unpackNames } from './names.js';
 import grid from './grid-lite.json';
 import extGrid from './ext-lite.json';
-import { latLonToPx, llaToEnu, pxToEnu, enuToPx, enuToLla, GRID, GROUND_U } from './geo.js';
+import { latLonToPx, llaToEnu, pxToEnu, enuToPx, enuToLla, GRID, GROUND_U, dampenPoint } from './geo.js';
 import { skyState, seasonFor, minutesToOffsetMs, formatMinutes, fetchWeather, sunset } from './sky.js';
 import { FrameLoop } from './loop.js';
 import { PanelManager } from './panels.js';
@@ -18,7 +18,7 @@ import { LightLayer, litShare } from './lights.js';
 import { Soundscape } from './audio.js';
 import { TOURS, resolveTour } from './tours.js';
 import { eraColor, milestoneForYear, resolveBuildingYears, eraSourceLabel } from './eras.js';
-import { pickHuntDeck, evaluateGuess, formatHuntScorecard } from './hunt.js';
+import { HUNT_THEMES, pickHuntDeck, dailyDateKey, dailyHuntDeck, evaluateGuess, formatHuntScorecard, loadHuntStats, recordHuntResult } from './hunt.js';
 import { correction } from './fix.js';
 import { groundU, indexBuildings, hitBuilding, lookupPoint, describeBuilding, prismGeometry } from './buildings.js';
 import { encodeList, decodeList, LINK_MAX, LIMITS } from './lists.js';
@@ -203,6 +203,7 @@ function showAngle(a, centerPx, zoom) {
   if (places.list.length) drawPlaces();
   drawVisitorPins();
   drawBuildingOutline();
+  if (state.follow) state.follow.snapNext = true;
   saveHash();
   loop.wake();
 }
@@ -719,18 +720,18 @@ let tipAt = null, tipBus = null;
 function startFollow(kind, hitObj) {
   if (kind === 'bus') {
     const info = buses.describe(hitObj);
-    state.follow = { kind: 'bus', trip: hitObj.b.trip, si: hitObj.b.si, color: info.color, name: info.name, sub: info.long };
+    state.follow = { kind: 'bus', isTrain: !!info.isTrain, trip: hitObj.b.trip, si: hitObj.b.si, color: info.color, name: info.name, sub: info.followSub || info.long, snapNext: true };
     buses.followTrip = hitObj.b.trip;
     buses.highlightShape = { si: hitObj.b.si, color: info.color };
     planes.followId = null; water.followId = null;
   } else if (kind === 'plane') {
     const info = planes.describe(hitObj);
-    state.follow = { kind: 'plane', id: hitObj.a.id, color: '#8fd0eb', name: info.name, sub: info.long };
+    state.follow = { kind: 'plane', id: hitObj.a.id, color: '#8fd0eb', name: info.name, sub: info.followSub || info.long, snapNext: true };
     planes.followId = hitObj.a.id;
     buses.followTrip = null; buses.highlightShape = null; water.followId = null;
   } else if (kind === 'boat') {
     const info = water.describe(hitObj);
-    state.follow = { kind: 'boat', id: hitObj.v.id, color: info.color, name: info.name, sub: info.long };
+    state.follow = { kind: 'boat', id: hitObj.v.id, color: info.color, name: info.name, sub: info.followSub || info.long, snapNext: true };
     water.followId = hitObj.v.id;
     buses.followTrip = null; buses.highlightShape = null; planes.followId = null;
   } else return;
@@ -739,6 +740,8 @@ function startFollow(kind, hitObj) {
   $('#follow-sub').textContent = state.follow.sub;
   $('#follow-bar').hidden = false;
   $('#bus-tip').hidden = true;
+  if (map.getZoom() < -2.25) map.setZoom(-1.5, { animate: false });
+  saveHash();
   loop.wake();
 }
 function stopFollow() {
@@ -748,7 +751,50 @@ function stopFollow() {
   planes.followId = null;
   water.followId = null;
   $('#follow-bar').hidden = true;
+  saveHash();
 }
+function launchRideAlong(spec, silent = false) {
+  const [kind, wantId] = String(spec || '').split(':');
+  const [cx, cy] = map._loaded ? toPx(map.getCenter()) : [0, 0];
+  const [ce, cn] = pxToEnu(state.angle, cx, cy, GROUND_U);
+  if (kind === 'bus' || kind === 'train') {
+    if (!buses.on) { buses.on = true; $('#show-buses').checked = true; }
+    const hit = buses.nearest(kind, ce, cn);
+    if (!hit) {
+      if (!silent) toast(kind === 'train' ? 'Amtrak is between runs right now' : 'No buses on the timetable right now');
+      return false;
+    }
+    closeLayers();
+    startFollow('bus', hit);
+    return true;
+  }
+  if (kind === 'plane') {
+    if (!planes.on) { planes.on = true; $('#show-planes').checked = true; planes.poll(); }
+    const hit = planes.nearest(ce, cn, wantId || null);
+    if (!hit) {
+      if (!silent) toast('No live planes over Burlington right now');
+      return false;
+    }
+    closeLayers();
+    startFollow('plane', hit);
+    return true;
+  }
+  if (kind === 'boat') {
+    if (!water.on) { water.on = true; $('#show-water').checked = true; }
+    const hit = water.nearest(ce, cn, wantId || null);
+    if (!hit) {
+      if (!silent) toast('Lake boats are docked while snow covers the bay');
+      return false;
+    }
+    closeLayers();
+    startFollow('boat', hit);
+    return true;
+  }
+  return false;
+}
+document.querySelectorAll('.ride-row button[data-ride]').forEach(btn => {
+  btn.addEventListener('click', () => launchRideAlong(btn.dataset.ride, false));
+});
 $('#follow-stop').addEventListener('click', stopFollow);
 map.on('dragstart', stopFollow);
 
@@ -772,24 +818,27 @@ loop.add('director', {
         pt = buses.followPoint();
         if (pt) {
           const info = buses.describe({ b: pt.b });
-          $('#follow-sub').textContent = info.long;
+          $('#follow-sub').textContent = info.followSub || info.long;
         }
       } else if (state.follow.kind === 'plane') {
         pt = planes.followPoint(state.follow.id);
         if (pt) {
           const info = planes.describe(pt);
-          $('#follow-sub').textContent = info.long;
+          $('#follow-sub').textContent = info.followSub || info.long;
         }
       } else if (state.follow.kind === 'boat') {
         pt = water.followPoint(state.follow.id);
         if (pt) {
           const info = water.describe(pt);
-          $('#follow-sub').textContent = info.long;
+          $('#follow-sub').textContent = info.followSub || info.long;
         }
       }
       if (!pt) { stopFollow(); return; }
-      const [px, py] = enuToPx(state.angle, pt.e, pt.n, pt.u);
-      map.setView(toLL(px, py), map.getZoom(), { animate: false });
+      const targetPx = enuToPx(state.angle, pt.e, pt.n, pt.u);
+      const curPx = toPx(map.getCenter());
+      const [nx, ny] = dampenPoint(curPx, targetPx, dt, 8, !!state.follow.snapNext);
+      state.follow.snapNext = false;
+      map.setView(toLL(nx, ny), map.getZoom(), { animate: false });
     }
   },
 });
@@ -1015,6 +1064,42 @@ $('#era-scrub').addEventListener('input', e => { setEraPlaying(false); setEraYea
 $('#era-play').addEventListener('click', () => setEraPlaying(!state.eraPlaying));
 
 // ---------- Burlington Scavenger Hunt mini-game ----------
+let selectedHuntTheme = 'all';
+function renderHuntMenu() {
+  const stats = loadHuntStats();
+  const today = dailyDateKey();
+  const doneToday = stats.dailyDone && stats.dailyDone[today] != null;
+  const streakEl = $('#hunt-streak');
+  if (streakEl) {
+    if (stats.streak > 0 || doneToday) {
+      streakEl.hidden = false;
+      streakEl.textContent = doneToday
+        ? `✓ Today ${stats.dailyDone[today]} · ${stats.streak}d streak`
+        : `${stats.streak}d streak`;
+    } else {
+      streakEl.hidden = true;
+    }
+  }
+  const dailyBtn = $('#hunt-daily');
+  if (dailyBtn) {
+    dailyBtn.textContent = doneToday ? `✓ Daily Challenge (${stats.dailyDone[today]}/1000)` : '🎯 Daily Challenge (5 clues)';
+  }
+  document.querySelectorAll('#hunt-themes button').forEach(btn => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.theme === selectedHuntTheme));
+  });
+  const bestEl = $('#hunt-best');
+  if (bestEl) {
+    const b = stats.best?.[selectedHuntTheme];
+    bestEl.textContent = b ? `Best ${b}` : '';
+  }
+}
+document.querySelectorAll('#hunt-themes button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    selectedHuntTheme = btn.dataset.theme || 'all';
+    renderHuntMenu();
+  });
+});
+
 function clearHuntMarker() {
   if (state.hunt?.marker) { map.removeLayer(state.hunt.marker); state.hunt.marker = null; }
 }
@@ -1024,14 +1109,25 @@ function renderHuntClue() {
   clearHuntMarker();
   if (h.index >= h.deck.length) {
     h.done = true;
+    const stats = recordHuntResult(undefined, { daily: h.daily, theme: h.theme, dateKey: h.dateKey, score: h.score });
+    renderHuntMenu();
     $('#hunt-progress').textContent = 'Finished!';
     $('#hunt-score').textContent = `${h.score} / ${h.deck.length * 200}`;
-    $('#hunt-clue').textContent = h.score >= 850 ? 'Burlington local legend!' : h.score >= 550 ? 'Sharp eye around Queen City!' : 'Fun tour—try another round!';
+    $('#hunt-clue').textContent = h.score >= 850 ? 'Burlington local legend!' : h.score >= 550 ? 'Sharp eye around Queen City!' : 'Fun tour, try another round!';
     $('#hunt-hint-text').hidden = true;
     $('#hunt-feedback').hidden = true;
     $('#hunt-actions').hidden = true;
     $('#hunt-done').hidden = false;
     $('#hunt-grid').textContent = h.results.map(r => r.badge || '⬜').join(' ');
+    const sum = $('#hunt-stats-summary');
+    if (sum) {
+      const key = h.daily ? 'daily' : h.theme;
+      const parts = [];
+      if (h.daily && stats.streak > 0) parts.push(`Daily streak: ${stats.streak}`);
+      if (stats.best?.[key]) parts.push(`Best: ${stats.best[key]}/${h.deck.length * 200}`);
+      sum.textContent = parts.join(' · ');
+      sum.hidden = !parts.length;
+    }
     return;
   }
   const cur = h.deck[h.index];
@@ -1048,16 +1144,23 @@ function renderHuntClue() {
   $('#hunt-next').hidden = true;
   $('#hunt-done').hidden = true;
 }
-function startHunt(seed = Date.now()) {
+function startHunt(opts = {}) {
+  const cfg = typeof opts === 'number' ? { seed: opts, daily: false, theme: 'all' } : (opts || {});
+  const daily = !!cfg.daily;
+  const theme = daily ? 'all' : (HUNT_THEMES[cfg.theme] ? cfg.theme : selectedHuntTheme);
+  const dateKey = dailyDateKey();
+  const deck = daily ? dailyHuntDeck() : pickHuntDeck(5, cfg.seed ?? Date.now(), theme);
   panels.closeOthers('hunt');
   closePlacesList();
   clearHuntMarker();
-  state.hunt = { deck: pickHuntDeck(5, seed), index: 0, score: 0, attempts: 0, usedHint: false, resolved: false, done: false, results: [], marker: null };
+  state.hunt = { deck, daily, theme, dateKey, index: 0, score: 0, attempts: 0, usedHint: false, resolved: false, done: false, results: [], marker: null };
+  const lbl = $('#hunt-label');
+  if (lbl) lbl.textContent = daily ? 'Daily Challenge' : `Hunt · ${HUNT_THEMES[theme]?.label || 'All Burlington'}`;
   $('#hunt-bar').hidden = false;
   renderHuntClue();
   // Zoom out slightly to overview downtown + waterfront so players can hunt freely
-  if (map.getZoom() > -1.75) map.setZoom(-2.5, { animate: true });
-  track('hunt_started');
+  if (map.getZoom() > -1.75) map.setZoom(theme === 'beyond' ? -3.25 : -2.5, { animate: true });
+  track('hunt_started', { daily, theme });
 }
 function closeHunt(restoreFocus = false) {
   if (!state.hunt) return;
@@ -1076,7 +1179,7 @@ function handleHuntGuess(latlng) {
   const res = evaluateGuess(target, ge, gn, h.usedHint, h.attempts);
   clearHuntMarker();
   const [mx, my] = res.found ? latLonToPx(state.angle, target.lat, target.lon, 25) : [px, py];
-  const label = res.found ? `✓ ${target.name}` : res.message.split('—')[0].trim();
+  const label = res.found ? `✓ ${target.name}` : res.message.split(':')[0].trim();
   const icon = L.divIcon({ className: 'pin', html: `<div class="pin-dot"></div><div class="pin-label">${label}</div>`, iconSize: [0, 0] });
   h.marker = L.marker(toLL(mx, my), { icon, interactive: false }).addTo(map);
   $('#hunt-feedback').textContent = res.message;
@@ -1092,7 +1195,8 @@ function handleHuntGuess(latlng) {
     audio.playChime();
   }
 }
-$('#hunt-start').addEventListener('click', () => startHunt());
+$('#hunt-daily')?.addEventListener('click', () => startHunt({ daily: true }));
+$('#hunt-start').addEventListener('click', () => startHunt({ daily: false, theme: selectedHuntTheme }));
 $('#hunt-close').addEventListener('click', () => closeHunt(true));
 $('#hunt-hint').addEventListener('click', () => {
   const h = state.hunt;
@@ -1111,7 +1215,7 @@ $('#hunt-skip').addEventListener('click', () => {
   h.resolved = true;
   h.results.push({ name: cur.name, badge: '⬜', points: 0 });
   goTo(cur.lat, cur.lon, cur.name, -2.0);
-  $('#hunt-feedback').textContent = `Skipped — that was ${cur.name}.`;
+  $('#hunt-feedback').textContent = `Skipped: that was ${cur.name}.`;
   $('#hunt-hint').disabled = true;
   $('#hunt-skip').hidden = true;
   $('#hunt-next').hidden = false;
@@ -1122,13 +1226,21 @@ $('#hunt-next').addEventListener('click', () => {
   state.hunt.index++;
   renderHuntClue();
 });
-$('#hunt-again').addEventListener('click', () => startHunt());
+$('#hunt-again').addEventListener('click', () => {
+  const was = state.hunt;
+  startHunt(was ? { daily: was.daily, theme: was.theme } : { daily: false, theme: selectedHuntTheme });
+});
 $('#hunt-share').addEventListener('click', async () => {
   if (!state.hunt) return;
-  const text = formatHuntScorecard(state.hunt.results, state.hunt.score, location.origin + location.pathname);
+  const text = formatHuntScorecard(state.hunt.results, state.hunt.score, location.origin + location.pathname, {
+    daily: state.hunt.daily,
+    theme: state.hunt.theme,
+    dateKey: state.hunt.dateKey,
+  });
   const how = await shareLink(text);
   toast(how === 'copied' ? 'Scavenger Hunt scorecard copied!' : 'Scorecard ready to share');
 });
+renderHuntMenu();
 
 // Subtle hover highlight once building index is loaded
 map.on('mousemove', e => {
@@ -1615,6 +1727,8 @@ async function loadManifest() {
   const initScrub = readScrub(initialHash);
   const initSeason = readSeason(initialHash);
   const initWeather = readWeather(initialHash);
+  const initFollow = readFollow(initialHash);
+  const initHunt = readHunt(initialHash);
   state.manifest = await loadManifest();
   if (places.list.length) offerPlaces();
   const any = state.manifest && state.manifest.angles && state.manifest.angles.some(Boolean);
@@ -1651,11 +1765,24 @@ async function loadManifest() {
   if (wantFix) { saveHash(); showFix(true); }
   if (listCode && showVisitorList(listCode, !h)) track('list_opened', { items: vlist.list.items.length });
   else if (listCode) toast('This list link looks cut short: ask for it again');
+  if (initHunt && !wantFix && !listCode) {
+    if (initHunt === 'daily') startHunt({ daily: true });
+    else { selectedHuntTheme = initHunt; renderHuntMenu(); startHunt({ daily: false, theme: initHunt }); }
+  }
+  if (initFollow && !wantFix && !initHunt) {
+    // Try immediately (works for boats right away), and retry briefly while transit/planes load
+    let tries = 0;
+    const tryFollow = () => {
+      if (state.follow || tries++ > 20) return;
+      if (!launchRideAlong(initFollow, true)) setTimeout(tryFollow, 400);
+    };
+    tryFollow();
+  }
   if (!state.layer || !state.layer.isLoading()) afterTiles.open();
   setPaper();
   if (state.scrubMin == null) syncSliderCss(currentBurlingtonMinutes());
   updateFlyBtvLink();
   refreshWeather();
   $('#sun').textContent = `Sunset ${sunset().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })}`;
-  window.__iso = { map, state, rotate, goTo, toPx, onMap, latLonToPx, buses, planes, cars, lights, labels, moments, water, places, audio, loop, panels, snapshot, applySky, startTour, startHunt, setEraMode, setEraYear, stopFollow };
+  window.__iso = { map, state, rotate, goTo, toPx, onMap, latLonToPx, buses, planes, cars, lights, labels, moments, water, places, audio, loop, panels, snapshot, applySky, startTour, startHunt, launchRideAlong, setEraMode, setEraYear, stopFollow };
 })();

@@ -1,7 +1,7 @@
 // Green Mountain Transit buses and Amtrak's Ethan Allen Express, moved along their routes by the
 // published timetable. Drawn as small 3D boxes on one canvas over the map, with route highlighting
 // and Ride-Along follow support.
-import { llaToEnu, enuToPx } from './geo.js';
+import { llaToEnu, enuToPx, compassBearing } from './geo.js';
 import { unpackTransit } from './timetable.js';
 
 const DAY = 86400;
@@ -280,6 +280,25 @@ export class BusLayer {
     }
     return best;
   }
+  // Nearest active bus or train on the map to (e, n) for one-click Ride-Along
+  nearest(kind = 'bus', e = 0, n = 0) {
+    if (!this.data) return null;
+    if (!this.buses.length) {
+      this.buses = busesAt(this.data, burlingtonClock(new Date(Date.now() + this.offsetMs)));
+    }
+    const wantTrain = kind === 'train';
+    const angle = this.getAngle();
+    let best = null, bd = Infinity;
+    for (const b of this.buses) {
+      const isTrain = this.data.routes[b.route]?.[3] === 'train';
+      if (isTrain !== wantTrain) continue;
+      const [px, py] = enuToPx(angle, b.e, b.n, b.u);
+      if (!this.inRegion(px, py)) continue;
+      const dd = Math.hypot(b.e - e, b.n - n);
+      if (dd < bd) { bd = dd; best = { b }; }
+    }
+    return best;
+  }
   describe(d) {
     const r = this.data.routes[d.b.route] || ['?', '#888', ''];
     const tl = d.b.trip[3];
@@ -289,12 +308,30 @@ export class BusLayer {
       return `${(hh + 11) % 12 + 1}:${mm} ${hh < 12 ? 'am' : 'pm'}`;
     };
     const end = clock(tl[tl.length - 2]);
+    const dir = d.b.dir;
+    const hdg = dir ? compassBearing(Math.atan2(dir[0], dir[1]) * 180 / Math.PI) : null;
     if (r[3] === 'train') {
       const [, , , , num, sign] = d.b.trip;
-      if (sign === 'parked') return { name: `Amtrak ${r[2]}`, long: 'Parked at Union Station for the night', color: '#2f4a6d', until: `On the timetable, leaves for New York at ${end}` };
-      return { name: `Amtrak ${r[2]}`, long: sign === 'Burlington' ? `Train ${num} from New York to Burlington` : `Train ${num} from Burlington to New York`,
-        color: '#2f4a6d', until: sign === 'Burlington' ? `On the timetable, due at Union Station at ${end}` : `On the timetable, due in New York at ${end}` };
+      if (sign === 'parked') {
+        return {
+          name: `Amtrak ${r[2]}`, long: 'Parked at Union Station for the night', color: '#2f4a6d',
+          until: `On the timetable, leaves for New York at ${end}`,
+          followSub: `Union Station · departs ${end}`, isTrain: true,
+        };
+      }
+      const long = sign === 'Burlington' ? `Train ${num} from New York to Burlington` : `Train ${num} from Burlington to New York`;
+      const next = sign === 'Burlington' ? `due Union Station ${end}` : `to New York (due ${end})`;
+      return {
+        name: `Amtrak ${r[2]}`, long, color: '#2f4a6d',
+        until: sign === 'Burlington' ? `On the timetable, due at Union Station at ${end}` : `On the timetable, due in New York at ${end}`,
+        followSub: [hdg ? `Heading ${hdg}` : '', next].filter(Boolean).join(' · '), isTrain: true,
+      };
     }
-    return { name: `Route ${r[0]}`, long: r[2], color: r[1], until: `On the timetable, in service until ${end}` };
+    return {
+      name: `Route ${r[0]}`, long: r[2], color: r[1],
+      until: `On the timetable, in service until ${end}`,
+      followSub: [r[2], hdg ? `heading ${hdg}` : '', `until ${end}`].filter(Boolean).join(' · '),
+      isTrain: false,
+    };
   }
 }

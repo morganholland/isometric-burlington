@@ -8,7 +8,7 @@
 // - Concentric raindrop impact rings & interactive click-to-ripple splashes
 // - Authentic Burlington Bay fleet (Spirit of Ethan Allen III, 6 wind-aware sailboats, inner-harbor kayaks)
 //   with curved wake trails, water reflections, hover tooltips, and Ride-Along camera tracking
-import { llaToEnu, enuToPx } from './geo.js';
+import { llaToEnu, enuToPx, compassBearing } from './geo.js';
 import { inPoly } from './inpoly.js';
 
 const LAKE_U = -0.9;
@@ -476,13 +476,31 @@ export class WaterLayer {
     }
     return best;
   }
+  nearest(e = 0, n = 0, wantId = null) {
+    if (this.snow >= 0.35) return null;
+    const sec = this.reduced ? 0 : performance.now() / 1000;
+    const list = this.allVessels();
+    if (wantId) {
+      const v = list.find(x => x.id === wantId);
+      if (v) return { v, st: this.vesselState(v, sec) };
+    }
+    let best = null, bd = Infinity;
+    for (const v of list) {
+      const st = this.vesselState(v, sec);
+      const dd = Math.hypot(st.e - e, st.n - n);
+      if (dd < bd) { bd = dd; best = { v, st }; }
+    }
+    return best;
+  }
   describe(hit) {
     const v = hit.v;
     const st = hit.st || this.vesselState(v, this.reduced ? 0 : performance.now() / 1000);
+    const hdg = compassBearing(st.headingDeg);
     if (v.kind === 'cruise') {
       return {
         name: v.name,
         long: `Lake Champlain sightseeing cruise · ${st.knots} kt`,
+        followSub: `Burlington Bay cruise · ${st.knots} kt · hdg ${hdg}`,
         until: 'Click to ride along · Burlington Bay',
         color: '#c84232',
       };
@@ -490,6 +508,7 @@ export class WaterLayer {
     return {
       name: v.name,
       long: `${st.sailInfo.label} · ${st.knots} kt`,
+      followSub: `${st.sailInfo.label} · ${st.knots} kt · hdg ${hdg}`,
       until: 'Click to ride along · Sailboat',
       color: v.stripe,
     };

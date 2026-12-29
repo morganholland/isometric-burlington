@@ -68,18 +68,18 @@ export function readViewHash(hash) {
   const n = k => { const v = Number(p.get(k)); return Number.isFinite(v) ? v : 0; };
   const t = p.get('t');
   const time = t === 'day' || t === 'night' ? t : 'live';
-  return {
-    a: quarter(Math.round(n('a'))),
-    x: n('x'),
-    y: n('y'),
-    z: Math.min(3, Math.max(-6.5, n('z'))),
-    t: time,
-    sc: time === 'live' ? readScrub(hash) : null,
-    se: readSeason(hash),
-    w: readWeather(hash),
-    f: readFollow(hash),
-    h: readHunt(hash),
-  };
+  const out = { a: quarter(Math.round(n('a'))), x: n('x'), y: n('y'), z: Math.min(3, Math.max(-6.5, n('z'))), t: time };
+  const sc = time === 'live' ? readScrub(hash) : null;
+  const se = readSeason(hash);
+  const w = readWeather(hash);
+  const f = readFollow(hash);
+  const h = readHunt(hash);
+  if (sc != null) out.sc = sc;
+  if (se !== 'auto') out.se = se;
+  if (w !== 'live') out.w = w;
+  if (f) out.f = f;
+  if (h) out.h = h;
+  return out;
 }
 
 // Coordinate-aware link to Lake Effect (flyburlington.com), preserving clean base URL if coords unavailable

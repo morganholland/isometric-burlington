@@ -190,7 +190,23 @@
   <div id="tours-section" class="tours-section">
     <h2>Guided tours</h2>
     <div id="tours-picks" class="tours-picks"></div>
-    <button id="hunt-start" class="hunt-launch" type="button">🎯 Play Scavenger Hunt (5 clues)</button>
+    <div class="hunt-box">
+      <div class="hunt-box-head">
+        <h2>Scavenger Hunt</h2>
+        <span id="hunt-streak" class="hunt-streak" hidden></span>
+      </div>
+      <button id="hunt-daily" class="hunt-launch" type="button">🎯 Daily Challenge (5 clues)</button>
+      <div id="hunt-themes" class="hunt-themes" role="group" aria-label="Scavenger Hunt theme">
+        <button type="button" data-theme="all" aria-pressed="true">All</button>
+        <button type="button" data-theme="waterfront" aria-pressed="false">Waterfront</button>
+        <button type="button" data-theme="downtown" aria-pressed="false">Downtown</button>
+        <button type="button" data-theme="beyond" aria-pressed="false">Beyond</button>
+      </div>
+      <div class="hunt-theme-row">
+        <button id="hunt-start" class="hunt-secondary" type="button">Play themed hunt</button>
+        <span id="hunt-best" class="mono-val"></span>
+      </div>
+    </div>
   </div>
   <h2>Places worth a look</h2>
   <ul></ul>
@@ -223,7 +239,7 @@
 <section id="hunt-bar" class="card hunt-bar" aria-label="Burlington Scavenger Hunt" hidden>
   <button id="hunt-close" class="about-close" type="button" aria-label="Exit Scavenger Hunt">×</button>
   <div class="tour-head">
-    <span class="eyebrow">Scavenger Hunt</span>
+    <span id="hunt-label" class="eyebrow">Scavenger Hunt</span>
     <span id="hunt-progress" class="tour-count">1 / 5</span>
     <span id="hunt-score" class="mono-val">0 pts</span>
   </div>
@@ -237,6 +253,7 @@
   </div>
   <div id="hunt-done" class="hunt-done" hidden>
     <div id="hunt-grid" class="hunt-grid"></div>
+    <p id="hunt-stats-summary" class="hunt-stats-summary" hidden></p>
     <div class="tour-nav">
       <button id="hunt-share" type="button" class="btn-primary">Copy Scorecard</button>
       <button id="hunt-again" type="button">Play Again</button>
@@ -315,6 +332,14 @@
     <label><input type="radio" name="wx" value="storm"> Storm</label>
     <label><input type="radio" name="wx" value="snow"> Snow</label>
     <label><input type="radio" name="wx" value="fog"> Fog</label>
+  </fieldset>
+  <fieldset><legend>Ride along</legend>
+    <div class="ride-row">
+      <button id="ride-bus" type="button" data-ride="bus">Bus</button>
+      <button id="ride-train" type="button" data-ride="train">Train</button>
+      <button id="ride-plane" type="button" data-ride="plane">Plane</button>
+      <button id="ride-boat" type="button" data-ride="boat">Boat</button>
+    </div>
   </fieldset>
   <fieldset><legend>On the map</legend>
     <label><input type="checkbox" id="show-labels" checked> Street and place names</label>
