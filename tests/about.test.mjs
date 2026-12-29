@@ -13,10 +13,11 @@ const json = p => JSON.parse(read(p));
 const html = read('viewer/how.html');
 const indexHtml = read('viewer/index.html');
 const lite = json('viewer/grid-lite.json');
+const extLite = json('viewer/ext-lite.json');
 
 const EXPECTED_VENMO = 'https://venmo.com/morgan-holland?txn=pay&note=Isometric%20Burlington%20%E2%98%95';
 
-const inRegion = (a, x, y) => insideRing(lite.angles[a].region, x, y);
+const inRegion = (a, x, y) => insideRing(lite.angles[a].region, x, y) || Object.values(extLite).some(rings => rings[a] && insideRing(rings[a], x, y));
 
 function imageSize(filePath) {
   const b = fs.readFileSync(filePath);
