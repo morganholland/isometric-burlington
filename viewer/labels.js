@@ -115,7 +115,7 @@ export class LabelLayer {
       for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
       const len = cum[cum.length - 1] * s;
       if (len < w + 2 * pad) continue;
-      const every = Math.max(w * 4, st.kind === 'river' ? 900 : 520) / s;   // map px between repeats
+      const every = Math.max(w * 4.8, st.kind === 'river' ? 960 : 680) / s;   // map px between repeats
       const first = (cum[cum.length - 1] % every) / 2;
       for (let d = Math.max(first, (w / 2 + pad) / s); d <= cum[cum.length - 1] - (w / 2 + pad) / s; d += every) {
         const half = (w / 2 + pad) / s;

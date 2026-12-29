@@ -1,5 +1,6 @@
-// Green Mountain Transit buses, moved along their routes by the published timetable (GMT's live
-// positions need an API key). Drawn as small 3D boxes on one canvas over the map.
+// Green Mountain Transit buses and Amtrak's Ethan Allen Express, moved along their routes by the
+// published timetable. Drawn as small 3D boxes on one canvas over the map, with route highlighting
+// and Ride-Along follow support.
 import { llaToEnu, enuToPx } from './geo.js';
 import { unpackTransit } from './timetable.js';
 
@@ -120,15 +121,30 @@ function shade(hex, k, dim) {
 }
 
 export class BusLayer {
-  constructor(canvas, map, toLL, getAngle, inRegion) {
-    Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle, inRegion });
+  constructor(canvas, map, toLL, getAngle, inRegion, loop = null) {
+    Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle, inRegion, loop });
     this.data = null; this.on = true; this.night = 0; this.offsetMs = 0;
-    this.buses = []; this.drawn = []; this.lastLookup = -1e9; this.zooming = false;
+    this.buses = []; this.drawn = []; this.lastLookup = -1e9; this.zooming = false; this.needsClear = false;
+    this.highlightShape = null;   // { si, color } when hovering or following a bus/train
+    this.followTrip = null;       // trip array reference currently followed in Ride-Along
     this.resize(); addEventListener('resize', () => this.resize());
     // Leaflet keeps the old zoom and origin until a zoom animation ends: hide buses meanwhile
-    map.on('zoomstart', () => { this.zooming = true; });
-    map.on('zoomend', () => { this.zooming = false; });
-    requestAnimationFrame(t => this.frame(t));
+    map.on('zoomstart', () => { this.zooming = true; this.clearIdle(); });
+    map.on('zoomend', () => { this.zooming = false; this.loop?.wake(); });
+    map.on('move', () => this.loop?.wake());
+    if (loop) loop.add('buses', this);
+    else {
+      const step = t => { requestAnimationFrame(step); if (this.isActive()) this.frame(t); else if (this.needsClear) this.clearIdle(); };
+      requestAnimationFrame(step);
+    }
+  }
+  isActive() {
+    return this.on && !!this.data && this.map._loaded && !this.zooming;
+  }
+  clearIdle() {
+    this.ctx.clearRect(0, 0, innerWidth, innerHeight);
+    this.drawn = [];
+    this.needsClear = false;
   }
   resize() {
     const d = Math.min(devicePixelRatio || 1, 2);
@@ -138,15 +154,45 @@ export class BusLayer {
     const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(`transit ${r.status}`); return r.json(); };
     const [bus, train] = await Promise.all([get(url), trainUrl ? get(trainUrl).catch(() => null) : null]);
     this.data = prepare(train ? mergeTransit(unpackTransit(bus), unpackTransit(train)) : unpackTransit(bus));
+    this.loop?.wake();
   }
   screen(e, n, u) {
     const [x, y] = enuToPx(this.getAngle(), e, n, u);
     return this.map.latLngToContainerPoint(this.toLL(x, y));
   }
+  // Current ENU position of the followed bus/train trip
+  followPoint() {
+    if (!this.followTrip) return null;
+    const b = this.buses.find(x => x.trip === this.followTrip);
+    return b ? { e: b.e, n: b.n, u: b.u, b } : null;
+  }
+  drawRoute(si, color) {
+    const sh = this.data?.shapes[si];
+    if (!sh || sh.length < 2) return;
+    const { ctx } = this;
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const trace = () => {
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < sh.length; i++) {
+        const prev = i > 0 ? sh[i - 1] : null;
+        const p = sh[i];
+        const gap = prev && (p[3] - prev[3]) > Math.hypot(p[4] - prev[4], p[5] - prev[5]) * 1.6 + 60;
+        const sc = this.screen(p[4], p[5], p[6] + 0.5);
+        if (!started || gap) { ctx.moveTo(sc.x, sc.y); started = true; }
+        else ctx.lineTo(sc.x, sc.y);
+      }
+      ctx.stroke();
+    };
+    ctx.strokeStyle = 'rgba(15,24,34,0.45)'; ctx.lineWidth = 7; trace();
+    ctx.strokeStyle = color || '#b8462d'; ctx.lineWidth = 3.5; trace();
+    ctx.restore();
+  }
   // the timetable is looked up ~15 times a second; buses are redrawn every frame so they stay on the
   // streets while the map is dragged
-  frame(t) {
-    requestAnimationFrame(tt => this.frame(tt));
+  frame(t = performance.now()) {
+    this.needsClear = true;
     const { ctx } = this;
     ctx.clearRect(0, 0, innerWidth, innerHeight);
     this.drawn = [];
@@ -155,6 +201,7 @@ export class BusLayer {
       this.lastLookup = t;
       this.buses = busesAt(this.data, burlingtonClock(new Date(Date.now() + this.offsetMs)));
     }
+    if (this.highlightShape) this.drawRoute(this.highlightShape.si, this.highlightShape.color);
     const z = this.map.getZoom();
     const scale = 2 ** z / 0.23;                       // screen px per metre
     const grow = Math.max(1, 7 / (BOX.len * scale));   // keep a bus at least ~7 px long when zoomed out
@@ -212,7 +259,8 @@ export class BusLayer {
     }
     ctx.fillStyle = shade(color, 1.05, dim);
     ctx.beginPath(); top.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 0.75; ctx.stroke();
+    ctx.strokeStyle = this.followTrip === b.trip ? '#ffd878' : 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = this.followTrip === b.trip ? 1.8 : 0.75; ctx.stroke();
     const nose = { x: (bot[0].x + bot[1].x) / 2, y: (bot[0].y + bot[1].y) / 2 };
     const tail = (bot[2].y + bot[3].y) / 2;
     if (this.night > 0.3 && nose.y > tail && (!b.train || (b.k === 0 && b.trip[5] !== 'parked'))) {   // headlights only when the nose faces the viewer, and a parked train is dark

@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#2f4553">
 <title>Isometric Burlington</title>
 <meta name="description" content="Burlington, South Burlington and Winooski, Vermont, drawn as an isometric city map you can turn, with the real sunset and live weather.">
 <meta property="og:type" content="website">
@@ -16,6 +18,9 @@
 <meta name="twitter:title" content="Isometric Burlington">
 <meta name="twitter:description" content="Burlington, Vermont drawn as a city-builder map you can turn.">
 <meta name="twitter:image" content="https://isoburlington.com/press/og.jpg">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<link rel="icon" href="./favicon.ico" sizes="32x32">
+<link rel="manifest" href="./manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Serif:ital,wght@1,500&display=swap">
 <link rel="stylesheet" href="./leaflet.css">
@@ -24,10 +29,26 @@
 <script>window.ISO_CONFIG = { tileBase: "__TILE_BASE__", manifest: __MANIFEST__ };</script>
 </head>
 <body>
+<!-- SVG color filter for Vermont Peak Foliage season mode: warms maple canopies while preserving lake blue -->
+<svg class="sr" aria-hidden="true" focusable="false">
+  <defs>
+    <filter id="foliage-filter" color-interpolation-filters="sRGB">
+      <feColorMatrix type="matrix" values="
+        1.00  0.42 -0.42  0  0
+       -0.04  0.86  0.18  0  0
+        0.04 -0.26  1.22  0  0
+        0     0     0     1  0"/>
+    </filter>
+  </defs>
+</svg>
+
 <div id="map" aria-label="Isometric map of Burlington, Vermont"></div>
 <div id="snowcover" aria-hidden="true"></div>
 <div id="paper" aria-hidden="true"></div>
+<div id="golden" aria-hidden="true"></div>
 <div id="night" aria-hidden="true"></div>
+<canvas id="water" aria-hidden="true"></canvas>
+<canvas id="heights" aria-hidden="true"></canvas>
 <canvas id="lights" aria-hidden="true"></canvas>
 <canvas id="labels" aria-hidden="true"></canvas>
 <canvas id="cars" aria-hidden="true"></canvas>
@@ -38,7 +59,10 @@
 <canvas id="fx" aria-hidden="true"></canvas>
 
 <header class="card brand">
-  <div class="brand-title">Isometric Burlington</div>
+  <div class="brand-top">
+    <div class="brand-title">Isometric Burlington</div>
+    <a class="brand-sister" href="https://flyburlington.com/?utm_source=isoburlington&amp;utm_medium=header" target="_blank" rel="noopener" title="Play Lake Effect: fly over Burlington as a gull">Fly BTV ↗</a>
+  </div>
   <div class="brand-sub">Burlington · Shelburne · Essex · Charlotte<span class="sun-sep"> · </span><span id="sun"></span></div>
 </header>
 
@@ -53,7 +77,7 @@
 </div>
 
 <div class="controls">
-  <div id="compass" class="card compass" role="img" aria-label="North"><span class="needle"></span><span class="n">N</span></div>
+  <button id="compass" type="button" class="card compass" aria-label="North is to the left" title="Click to turn North up (or cycle views)"><span class="needle"></span><span class="n">N</span></button>
   <div class="card stack">
     <button id="rot-left" type="button" title="Turn left ([)" aria-label="Turn the map left">⟲</button>
     <button id="rot-right" type="button" title="Turn right (])" aria-label="Turn the map right">⟳</button>
@@ -66,15 +90,36 @@
     <button id="share-btn" type="button" title="Share this view" aria-label="Share a link to this view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2M4.5 5.5 8 2l3.5 3.5M3 8.5V14h10V8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <button id="snap-btn" type="button" title="Save a picture of this view" aria-label="Save a picture of this view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h2.6l1-1.6h4.8l1 1.6H14v7.6H2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="8.6" r="2.3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
   </div>
-  <button id="places-btn" class="card single" type="button" aria-expanded="false" aria-controls="places-list" title="Places worth a look" hidden>★</button>
-  <button id="layers-btn" class="card single" type="button" aria-expanded="false" aria-controls="layers" title="Time, weather, cars and buses">◐</button>
+  <button id="sound-btn" class="card single" type="button" aria-pressed="false" title="Ambient city &amp; lake soundscape" aria-label="Toggle ambient soundscape"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.2h2.6L8.8 3.2v9.6L5.1 9.8H2.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path class="sound-waves" d="M11.2 5.4a3.6 3.6 0 0 1 0 5.2M13 3.7a6 6 0 0 1 0 8.6" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/><path class="sound-mute" d="M11 6l3.5 4M14.5 6 11 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
+  <button id="places-btn" class="card single" type="button" aria-expanded="false" aria-controls="places-list" title="Places &amp; guided tours" hidden>★</button>
+  <button id="layers-btn" class="card single" type="button" aria-expanded="false" aria-controls="layers" title="Time, seasons, weather &amp; layers">◐</button>
   <button id="about-btn" class="card single" type="button" aria-expanded="false" aria-controls="about" title="How to use this map">?</button>
 </div>
 
 <div id="toast" class="card toast" role="status" aria-live="polite" hidden></div>
 
+<div id="follow-bar" class="card hud-pill" role="region" aria-label="Ride-Along camera" hidden>
+  <span class="sw"></span>
+  <div class="hud-meta"><b id="follow-name"></b><span id="follow-sub"></span></div>
+  <button id="follow-stop" type="button">Unfollow</button>
+</div>
+
+<section id="tour-bar" class="card tour-bar" role="region" aria-label="Guided tour" hidden>
+  <div class="tour-head">
+    <span class="eyebrow" id="tour-label"></span>
+    <span class="tour-count" id="tour-count"></span>
+    <button id="tour-close" class="about-close" type="button" aria-label="End tour">×</button>
+  </div>
+  <h2 id="tour-stop-title"></h2>
+  <p id="tour-stop-note"></p>
+  <div class="tour-nav">
+    <button id="tour-prev" type="button">← Previous</button>
+    <button id="tour-next" type="button">Next stop →</button>
+  </div>
+</section>
+
 <div id="hint" class="card hint" role="note" hidden>
-  <span><b>Drag</b> to explore, <b>⟳</b> to turn the city, and <b>tap a bus, train or plane</b> to see what it is.</span>
+  <span><b>Drag</b> to explore, <b>⟳</b> to turn the city, and <b>tap a bus, train or plane</b> to ride along.</span>
   <span class="hint-actions"><button id="hint-more" type="button">How to use</button><button id="hint-ok" type="button">Got it</button></span>
 </div>
 
@@ -83,27 +128,44 @@
   <h2 id="about-title">How to use the map</h2>
   <ul class="how">
     <li><b>Move around:</b> drag the map. Scroll, pinch or use <b>+ −</b> to zoom.</li>
-    <li><b>Turn the city:</b> <b>⟲ ⟳</b> (or the <kbd>[</kbd> <kbd>]</kbd> keys) show it from all four sides.</li>
-    <li><b>Find a place:</b> search any street, address or landmark at the top.</li>
-    <li><b>Buses, the train and planes:</b> hover or tap one to see its route, run or flight.</li>
-    <li><b>Tap a building</b> (zoomed in) for its address and, in Burlington, the year it was built. Public records only: never owners or values.</li>
-    <li><b>Keep an eye on the lake:</b> Champ surfaces now and then.</li>
-    <li><b>★</b> lists places worth a look, each with a short note. Tap a pin on the map to read one. You can also make your own list there and share it as a link.</li>
-    <li><b>◐</b> switches time of day, weather, names, cars, buses, the train and planes.</li>
+    <li><b>Turn the city:</b> <b>⟲ ⟳</b>, the compass, or <kbd>[</kbd> <kbd>]</kbd> show it from all four sides.</li>
+    <li><b>Find a place:</b> search any street, landmark or address at the top (<kbd>/</kbd>).</li>
+    <li><b>Ride along:</b> hover a bus, train or plane to inspect it, or tap one to follow it through town.</li>
+    <li><b>Tap a building</b> (zoomed in) for its 3D outline, address and, in Burlington, the year it was built. Public records only: never owners or values.</li>
+    <li><b>Keep an eye on the lake:</b> sailboats tack across Burlington Bay in summer, and Champ surfaces now and then.</li>
+    <li><b>★</b> lists places worth a look, guided angle-curated tours, and lets you make your own shareable list.</li>
+    <li><b>◐</b> scrubs any time of day (or plays a 24h timelapse), switches seasons, weather, water, cars, buses, planes, and opens Postcard Studio.</li>
     <li><b>Share:</b> the arrow copies a link to exactly this view; the camera saves a picture of it.</li>
   </ul>
   <h3>What you're looking at</h3>
   <p>Every block of Burlington, South Burlington and Winooski was redrawn in a city-builder style by an open-source AI image model, working from Google's 3D map of the city. It's an illustration: small details are invented, and some won't match what's really there. Street and place names are drawn on top from OpenStreetMap, so they stay sharp when you zoom in. More on how it was made: <a href="./how.html">About</a>.</p>
   <p><button id="fix-open" class="fix-open" type="button">Something wrong here? Tell me</button></p>
-  <p>The sky follows Burlington's real sunset and the current weather at BTV, and the map turns white when there is snow lying on the ground. Buses move along their routes on GMT's published timetable, not live GPS. Planes are live positions from ADS-B receivers.</p>
+  <p>The sky follows Burlington's real sunset, golden hour and current weather at BTV, and the map turns white when there is snow lying on the ground. Buses move along their routes on GMT's published timetable, not live GPS. Planes are live positions from ADS-B receivers.</p>
   <p>The cars are simulated, not tracked: they drive OpenStreetMap's streets and stop at its traffic lights, and there are more or fewer of them by the hour, the way a typical day goes. At night the street lamps and lit windows are placed to suit each street and building, not surveyed; the runway and breakwater lights follow OpenStreetMap.</p>
-  <p>Some things are just for fun: fireworks over the waterfront on the evening of July 3 and at midnight on New Year's Eve, Church Street's holiday lights from late November to New Year's Day, and Champ, who is a legend, not a sighting.</p>
+  <p>Some things are just for fun: sailboats in Burlington Bay, fireworks over the waterfront on the evening of July 3 and at midnight on New Year's Eve, Church Street's holiday lights from late November to New Year's Day, and Champ, who is a legend, not a sighting.</p>
   <h3>Credits</h3>
   <p class="credits">Inspired by <a href="https://iso.sloptoronto.ca" target="_blank" rel="noopener">Isometric Toronto</a> by John Fewell. 3D map imagery © Google, via Cesium ion. Drawn with Qwen-Image. Search, street names, the streets the cars drive and the lights at night © OpenStreetMap contributors (ODbL). Weather from the National Weather Service; snow depth from <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0). Bus schedule from Green Mountain Transit. Flights from adsb.lol (ODbL).</p>
   <h3>Made by</h3>
-  <p>Morgan, in South Burlington, Vermont. More of what I make is on my blog, <a href="https://morgz.org" target="_blank" rel="noopener">morgz.org</a>.</p>
+  <p>Morgan, in South Burlington, Vermont. Also fly over Burlington as a gull in <a href="https://flyburlington.com/?utm_source=isoburlington&amp;utm_medium=about" target="_blank" rel="noopener">Lake Effect (flyburlington.com)</a>, find local events on <a href="https://burlingtonbash.com/?utm_source=isoburlington&amp;utm_medium=about" target="_blank" rel="noopener">Burlington Bash</a>, or read my blog at <a href="https://morgz.org" target="_blank" rel="noopener">morgz.org</a>.</p>
   <p>The site counts visits and clicks without cookies or accounts, and never records what you search for or where you are on the map, except the spot you choose to send with a correction.</p>
   <p id="tip" class="tip">If the map made you smile, <a id="tip-link" class="tip-btn" href="https://venmo.com/morgan-holland?txn=pay&amp;note=Isometric%20Burlington%20%E2%98%95" target="_blank" rel="noopener">buy me a coffee on Venmo ☕</a></p>
+</section>
+
+<section id="studio" class="card studio" role="dialog" aria-modal="false" aria-labelledby="studio-title" hidden>
+  <button id="studio-close" class="about-close" type="button" aria-label="Close Postcard Studio">×</button>
+  <p class="eyebrow">Postcard Studio</p>
+  <h2 id="studio-title">Frame &amp; save a print</h2>
+  <div class="studio-preview"><canvas id="studio-canvas" aria-label="Framed postcard preview"></canvas><div id="studio-busy" class="studio-busy" hidden>Rendering view…</div></div>
+  <div class="studio-presets" role="group" aria-label="Frame preset">
+    <button type="button" data-preset="postcard" aria-pressed="true">Postcard</button>
+    <button type="button" data-preset="viewport" aria-pressed="false">Viewport</button>
+    <button type="button" data-preset="wallpaper" aria-pressed="false">16:9</button>
+    <button type="button" data-preset="social" aria-pressed="false">4:5</button>
+  </div>
+  <label class="mk-field" id="studio-title-wrap"><span>Postcard title</span><input id="studio-caption" maxlength="60" value="Burlington, Vermont"></label>
+  <div class="studio-actions">
+    <button id="studio-save" type="button" class="btn-primary">Save picture</button>
+  </div>
 </section>
 
 <div id="fix-aim" class="fix-aim" aria-hidden="true" hidden></div>
@@ -119,9 +181,61 @@
 </section>
 
 <section id="places-list" class="card panel places-list" aria-label="Places worth a look" hidden>
+  <div id="tours-section" class="tours-section">
+    <h2>Guided tours</h2>
+    <div id="tours-picks" class="tours-picks"></div>
+    <button id="hunt-start" class="hunt-launch" type="button">🎯 Play Scavenger Hunt (5 clues)</button>
+  </div>
   <h2>Places worth a look</h2>
   <ul></ul>
   <button id="mk-open" class="mk-open" type="button">＋ Make your own list</button>
+</section>
+
+<section id="era-bar" class="card era-bar" aria-label="Architectural era time travel" hidden>
+  <button id="era-close" class="about-close" type="button" aria-label="Close historic era map">×</button>
+  <div class="era-head">
+    <span class="eyebrow">Burlington through time</span>
+    <span id="era-count" class="mono-val"></span>
+  </div>
+  <div class="era-year-row">
+    <strong id="era-year">2026</strong>
+    <span id="era-milestone" class="era-milestone"></span>
+  </div>
+  <input type="range" id="era-scrub" min="1800" max="2026" step="1" value="2026" aria-label="Filter Burlington buildings by year built">
+  <div class="era-legend" aria-label="Architectural era legend">
+    <span><i style="background:#cc523a"></i>Pre-1900</span>
+    <span><i style="background:#e8a83e"></i>1900–49</span>
+    <span><i style="background:#3aa68e"></i>1950–89</span>
+    <span><i style="background:#4e8ee0"></i>1990+</span>
+  </div>
+  <div class="era-actions">
+    <button id="era-play" type="button" aria-pressed="false">▶ Play 1800→2026</button>
+    <span id="era-source" class="era-src">Historic district model</span>
+  </div>
+</section>
+
+<section id="hunt-bar" class="card hunt-bar" aria-label="Burlington Scavenger Hunt" hidden>
+  <button id="hunt-close" class="about-close" type="button" aria-label="Exit Scavenger Hunt">×</button>
+  <div class="tour-head">
+    <span class="eyebrow">Scavenger Hunt</span>
+    <span id="hunt-progress" class="tour-count">1 / 5</span>
+    <span id="hunt-score" class="mono-val">0 pts</span>
+  </div>
+  <p id="hunt-clue" class="hunt-clue"></p>
+  <p id="hunt-hint-text" class="hunt-hint-text" hidden></p>
+  <p id="hunt-feedback" class="hunt-feedback" aria-live="polite">Tap anywhere on the map to make your guess.</p>
+  <div id="hunt-actions" class="tour-nav">
+    <button id="hunt-hint" type="button">Hint (−40)</button>
+    <button id="hunt-skip" type="button">Skip</button>
+    <button id="hunt-next" type="button" hidden>Next clue →</button>
+  </div>
+  <div id="hunt-done" class="hunt-done" hidden>
+    <div id="hunt-grid" class="hunt-grid"></div>
+    <div class="tour-nav">
+      <button id="hunt-share" type="button" class="btn-primary">Copy Scorecard</button>
+      <button id="hunt-again" type="button">Play Again</button>
+    </div>
+  </div>
 </section>
 
 <section id="vlist" class="card vlist" aria-labelledby="vlist-title" hidden>
@@ -165,11 +279,27 @@
   <p class="bldg-src"></p>
 </section>
 
-<section id="layers" class="card panel" hidden>
+<section id="layers" class="card panel layers-panel" hidden>
   <fieldset><legend>Time of day</legend>
     <label><input type="radio" name="time" value="live" checked> Burlington's clock</label>
     <label><input type="radio" name="time" value="day"> Always day</label>
     <label><input type="radio" name="time" value="night"> Always night</label>
+    <div class="scrubber-wrap">
+      <div class="scrubber-head"><label for="time-scrub">Scrub 24h</label><span id="time-readout" class="mono-val">Live</span></div>
+      <input type="range" id="time-scrub" min="0" max="1439" step="5" value="720" aria-label="Scrub Burlington time of day">
+      <div class="scrubber-actions">
+        <button id="time-play" type="button" aria-pressed="false">▶ Timelapse</button>
+        <button id="time-reset" type="button" hidden>Live</button>
+      </div>
+    </div>
+  </fieldset>
+  <fieldset><legend>Season</legend>
+    <div class="pill-row">
+      <label class="pill-opt"><input type="radio" name="season" value="auto" checked><span>Auto</span></label>
+      <label class="pill-opt"><input type="radio" name="season" value="summer"><span>Summer</span></label>
+      <label class="pill-opt"><input type="radio" name="season" value="foliage"><span>Foliage</span></label>
+      <label class="pill-opt"><input type="radio" name="season" value="winter"><span>Winter</span></label>
+    </div>
   </fieldset>
   <fieldset><legend>Weather</legend>
     <label><input type="radio" name="wx" value="live" checked> Live from BTV</label>
@@ -181,14 +311,18 @@
   <fieldset><legend>On the map</legend>
     <label><input type="checkbox" id="show-labels" checked> Street and place names</label>
     <label><input type="checkbox" id="show-places" checked> Places worth a look (★)</label>
+    <label><input type="checkbox" id="show-water" checked> Lake shimmer &amp; sailboats</label>
     <label><input type="checkbox" id="show-cars" checked> Cars (simulated)</label>
     <label><input type="checkbox" id="show-buses" checked> Buses and the Amtrak train (timetable)</label>
     <label><input type="checkbox" id="show-planes" checked> Planes (live)</label>
     <label><input type="checkbox" id="show-moments" checked> Fireworks, Champ, holiday lights</label>
+    <label><input type="checkbox" id="show-heights"> Building heights map</label>
+    <label><input type="checkbox" id="show-eras"> Historic era map (1800–2026)</label>
   </fieldset>
+  <button id="studio-open" class="studio-open" type="button">🖼 Open Postcard Studio…</button>
 </section>
 
-<footer class="status card"><span id="status">Burlington</span><span class="credit-short">Imagery © Google</span><span class="credit"><a class="by" href="https://morgz.org" target="_blank" rel="noopener">by morgz.org</a> · <a class="by" href="./how.html">About</a> · <a class="by tip-inline" href="https://venmo.com/morgan-holland?txn=pay&amp;note=Isometric%20Burlington%20%E2%98%95" target="_blank" rel="noopener">☕ Tip</a><span class="tip-sep"> · </span>Imagery Google · Cesium ion · Built with Qwen · © OpenStreetMap contributors · Weather NWS · Snow Open-Meteo · Buses GMT timetable · Train Amtrak timetable · Flights adsb.lol (ODbL)</span></footer>
+<footer class="status card"><span id="status">Burlington</span><span class="credit-short">Imagery © Google</span><span class="credit"><a class="by" href="https://morgz.org" target="_blank" rel="noopener">by morgz.org</a> · <a class="by" href="./how.html">About</a> · <a class="by tip-inline" href="https://venmo.com/morgan-holland?txn=pay&amp;note=Isometric%20Burlington%20%E2%98%95" target="_blank" rel="noopener">☕ Tip</a><span class="tip-sep"> · </span>Imagery © Google · Cesium ion · Qwen · © OSM · NWS · GMT &amp; Amtrak · adsb.lol</span></footer>
 <script type="module" src="./app.js"></script>
 </body>
 </html>

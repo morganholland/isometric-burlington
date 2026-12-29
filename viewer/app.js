@@ -4,17 +4,26 @@ import { unpackNames } from './names.js';
 import grid from './grid-lite.json';
 import extGrid from './ext-lite.json';
 import { latLonToPx, llaToEnu, pxToEnu, enuToPx, enuToLla, GRID, GROUND_U } from './geo.js';
-import { nightFactor, fetchWeather, sunset } from './sky.js';
+import { skyState, seasonFor, minutesToOffsetMs, formatMinutes, fetchWeather, sunset } from './sky.js';
+import { FrameLoop } from './loop.js';
+import { PanelManager } from './panels.js';
+import { buildLocalIndex, searchLocal, mergeSearchResults } from './search.js';
 import { WeatherFX } from './fx.js';
+import { WaterLayer, isOpenWater } from './water.js';
 import { BusLayer, burlingtonClock } from './transit.js';
 import { PlaneLayer } from './planes.js';
 import { LabelLayer } from './labels.js';
 import { CarLayer } from './traffic.js';
 import { LightLayer, litShare } from './lights.js';
+import { Soundscape } from './audio.js';
+import { TOURS, resolveTour } from './tours.js';
+import { eraColor, milestoneForYear, resolveBuildingYears } from './eras.js';
+import { pickHuntDeck, evaluateGuess, formatHuntScorecard } from './hunt.js';
 import { correction } from './fix.js';
-import { groundU, indexBuildings, hitBuilding, lookupPoint, describeBuilding } from './buildings.js';
+import { groundU, indexBuildings, hitBuilding, lookupPoint, describeBuilding, prismGeometry } from './buildings.js';
 import { encodeList, decodeList, LINK_MAX, LIMITS } from './lists.js';
 import { viewHash, readViewHash, readList, listAngle, readMoment, shareLink, snapshot, deliver } from './share.js';
+import { captureBaseCanvas, renderFramedCanvas, exportCanvas } from './studio.js';
 import { MomentLayer, groundSnow, fetchSnowDepth, FW_SITE, CHAMP_SPOTS } from './moments.js';
 import { initTracking, track } from './track.js';
 import { afterTiles, afterNames } from './later.js';
@@ -25,13 +34,29 @@ initTracking(undefined, afterNames);
 setTimeout(afterTiles.open, 8000);
 afterTiles.then(() => setTimeout(afterNames.open, 8000));
 
+// Offline-ready Service Worker on HTTPS production origins only (keeps local HTTP tests deterministic)
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+}
+
 const TILE_BASE = (window.ISO_CONFIG && window.ISO_CONFIG.tileBase) || '';
 const $ = s => document.querySelector(s);
 
 const state = {
   angle: 0, manifest: null, layer: null, detail: null, outline: null,
-  timeMode: 'live', weatherMode: 'live', weather: null, marker: null, snowDepth: null, moment: null,
+  timeMode: 'live', seasonMode: 'auto', weatherMode: 'live', weather: null,
+  marker: null, snowDepth: null, moment: null,
+  scrubMin: null, timelapse: false,
+  follow: null,         // { kind: 'bus' | 'plane' | 'boat', id, trip, si, color, name }
+  tour: null,           // { tour, index }
+  showHeights: false,
+  showEras: false, eraYear: 2026, eraPlaying: false, eraYears: null, eraExact: false,
+  hunt: null,           // { deck, index, score, attempts, usedHint, resolved, results, marker }
 };
+
+const loop = new FrameLoop();
+const panels = new PanelManager();
+const audio = new Soundscape();
 
 // ---------- map ----------
 const toLL = (x, y) => L.latLng(-y, x);
@@ -43,15 +68,15 @@ const map = L.map('map', {
   maxBoundsViscosity: 0.8,
 });
 
-// the paper grain and night tint sit just over the drawing, the names above them, and the place pins
-// (Leaflet's marker pane, 600) on top of all three
+// the paper grain, golden wash and night tint sit over the drawing, heights/lights above them,
+// names above those, and place pins (Leaflet's marker pane, 600) on top
 map.createPane('snow').style.zIndex = 240;   // snow lying on the ground: lightens the drawing, under the night tint
 map.createPane('tint').style.zIndex = 250;
 map.createPane('glow').style.zIndex = 300;   // what is lit at night: over the tint, under the names
 map.createPane('ink').style.zIndex = 450;
 map.getPane('snow').append($('#snowcover'));
-map.getPane('tint').append($('#paper'), $('#night'));
-map.getPane('glow').append($('#lights'));
+map.getPane('tint').append($('#paper'), $('#golden'), $('#night'));
+map.getPane('glow').append($('#heights'), $('#lights'));
 map.getPane('ink').append($('#labels'));
 // Leaflet moves its panes while dragging; keep the tint fixed to the screen
 function pinTint() {
@@ -60,16 +85,14 @@ function pinTint() {
 }
 map.on('move zoomend viewreset resize', pinTint);
 
-// New ground drawn beside the map (Shelburne and beyond) is its own set of tiles laid over the map's: the
-// manifest lists the published pieces of each view under ext, and ones still being checked under ext_preview,
-// which show only to a link with ?ext.
+// New ground drawn beside the map (Shelburne and beyond) is its own set of tiles laid over the map's
 function extFor(a) {
   const m = state.manifest || {};
   const preview = new URLSearchParams(location.search).has('ext');
   const live = (m.ext && m.ext[a]) || [], checking = (preview && m.ext_preview && m.ext_preview[a]) || [];
-  return [...live.filter(e => !checking.some(c => c.area === e.area)), ...checking];   // a link that asks sees the newer one
+  return [...live.filter(e => !checking.some(c => c.area === e.area)), ...checking];
 }
-function mapBounds(a) {        // the map's own drawing, without new ground: where its own tiles exist
+function mapBounds(a) {
   const g = grid.angles[a];
   return L.latLngBounds(toLL(g.x0, g.y1), toLL(g.x1, g.y0));
 }
@@ -79,8 +102,6 @@ function angleBounds(a) {
   for (const { bounds: b } of extFor(a)) [x0, y0, x1, y1] = [Math.min(x0, b[0]), Math.min(y0, b[1]), Math.max(x1, b[2]), Math.max(y1, b[3])];
   return L.latLngBounds(toLL(x0, y1), toLL(x1, y0));
 }
-// One layer of the drawing's tiles: the map's own, a piece of new ground, or an area at double detail.
-// `more` holds what that kind of layer does differently.
 const pxBounds = ([x0, y0, x1, y1]) => L.latLngBounds(toLL(x0, y1), toLL(x1, y0));
 const BLOCK = grid.block;
 function hasBlock(a, bx, by) {
@@ -136,13 +157,10 @@ function tilesFor(a, kind, bounds, more) {
   }));
 }
 
-// Areas drawn at double detail are one more zoom level that exists only inside their bounds: a second layer
-// over the ordinary one, shown once you are past the ordinary drawing's own size. The manifest lists the
-// published ones under x2; ones still being checked are under x2_preview and show only to a link with ?x2.
 function detailFor(a) {
   const m = state.manifest || {};
   const preview = new URLSearchParams(location.search).has('x2');
-  return (preview && m.x2_preview && m.x2_preview[a]) || (m.x2 && m.x2[a]) || null;   // a link that asks sees the newer one
+  return (preview && m.x2_preview && m.x2_preview[a]) || (m.x2 && m.x2[a]) || null;
 }
 const detailLayerFor = (a, d) => tilesFor(a, d.kind, pxBounds(d.bounds), {
   minZoom: 0.5, minNativeZoom: d.zoom, maxNativeZoom: d.zoom, zIndex: 2, keepBuffer: 2, className: 'iso-tiles iso-detail',
@@ -157,8 +175,6 @@ function showAngle(a, centerPx, zoom) {
   for (const l of state.ext || []) map.removeLayer(l);
   state.ext = [];
   if (state.outline) { map.removeLayer(state.outline); state.outline = null; }
-  // aim the map before the new side's tiles are asked for: a layer added first asks for the tiles around the
-  // old centre, which in the new side's coordinates is somewhere else, and those downloads are wasted
   map.setMaxBounds(angleBounds(a).pad(0.6));
   if (centerPx) map.setView(toLL(...centerPx), zoom ?? map.getZoom(), { animate: false });
   const ready = state.manifest && state.manifest.angles && state.manifest.angles[a];
@@ -170,7 +186,7 @@ function showAngle(a, centerPx, zoom) {
     if (d) state.detail = detailLayerFor(a, d).addTo(map);
     state.ext = extFor(a).map(e => tilesFor(a, e.kind, pxBounds(e.bounds), { className: 'iso-tiles iso-ext' }).addTo(map));
   } else {
-    afterTiles.open();   // a side with nothing drawn: no tiles to wait for
+    afterTiles.open();
     state.outline = L.polygon(grid.angles[a].region.map(([x, y]) => toLL(x, y)), {
       color: '#e7c48b', weight: 1.5, fillColor: '#e7c48b', fillOpacity: 0.08, interactive: false,
     }).addTo(map);
@@ -181,27 +197,29 @@ function showAngle(a, centerPx, zoom) {
   applySky();
   labels.draw();
   cars.aim();
+  drawHeights();
   if (places.list.length) drawPlaces();
   drawVisitorPins();
   drawBuildingOutline();
   saveHash();
+  loop.wake();
 }
 
-function rotate(dir) {
+function rotateTo(a, trackEvent = true, dirLabel = 'right') {
   const [x, y] = toPx(map.getCenter());
   const [e, n] = pxToEnu(state.angle, x, y, GROUND_U);
-  const a = (state.angle + dir + 4) % 4;
-  track('map_rotated', { angle: a, direction: dir < 0 ? 'left' : 'right' });
-  const [nx, ny] = enuToPx(a, e, n, GROUND_U);
+  const next = ((a % 4) + 4) % 4;
+  if (trackEvent) track('map_rotated', { angle: next, direction: dirLabel });
+  const [nx, ny] = enuToPx(next, e, n, GROUND_U);
   const was = drawnAt(state.angle, x, y);
   document.body.classList.add('turning');
-  setTimeout(() => document.body.classList.remove('turning'), 260);
-  showAngle(a, [nx, ny]);
-  // new ground is drawn one side at a time: turning to a side it has not reached yet shows an empty map,
-  // which looks like tiles that failed to load unless the map says what it is
-  if (was && !drawnAt(a, nx, ny)) toast('This part is not drawn from this side yet');
+  setTimeout(() => document.body.classList.remove('turning'), 320);
+  showAngle(next, [nx, ny]);
+  if (was && !drawnAt(next, nx, ny)) toast('This part is not drawn from this side yet');
 }
-// is there drawing under this spot in this view: the map's own, or new ground beside it
+function rotate(dir) {
+  rotateTo(state.angle + dir, true, dir < 0 ? 'left' : 'right');
+}
 function drawnAt(a, x, y) {
   return inRegion(a, x, y) || extFor(a).some(({ bounds: b }) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]);
 }
@@ -217,9 +235,16 @@ map.on('moveend', saveHash);
 const setPaper = () => document.documentElement.style.setProperty('--paper', Math.min(1, Math.max(0, (map.getZoom() + 0.5) / 2.5)).toFixed(2));
 map.on('zoomend', setPaper);
 
-// ---------- search ----------
-let searchCtl;
-async function search(q) {
+// ---------- hybrid local-first + Nominatim search ----------
+let localSearchIndex = [];
+let searchCtl, debounce, searchSeq = 0;
+function rebuildSearchIndex() {
+  const offered = places.list.filter(p => p.offered !== false);
+  localSearchIndex = buildLocalIndex(offered, labels.data);
+}
+const localFilter = item => [0, 1, 2, 3].some(a => onMap(a, ...latLonToPx(a, item.lat, item.lon, GROUND_U)));
+
+async function searchRemote(q) {
   searchCtl?.abort(); searchCtl = new AbortController();
   const url = new URL('https://nominatim.openstreetmap.org/search');
   const hasArea = name => [0, 1, 2, 3].some(a => extFor(a).some(e => e.area === name));
@@ -228,27 +253,73 @@ async function search(q) {
   const r = await fetch(url, { signal: searchCtl.signal, headers: { 'Accept-Language': 'en' } });
   return r.ok ? r.json() : [];
 }
-function renderResults(list) {
+
+function renderResults(list, allowEmpty = true) {
   const ul = $('#results'); ul.innerHTML = '';
-  if (!list.length) { ul.hidden = false; ul.innerHTML = '<li class="empty">Nothing found in the area this map covers.</li>'; return; }
+  if (!list.length) {
+    if (!allowEmpty) { ul.hidden = true; return; }
+    ul.hidden = false;
+    ul.innerHTML = '<li class="empty">Nothing found in the area this map covers.</li>';
+    return;
+  }
   for (const r of list) {
     const li = document.createElement('li');
     const b = document.createElement('button');
-    const [name, ...rest] = r.display_name.split(', ');
-    b.innerHTML = `<b></b><span></span>`; b.querySelector('b').textContent = name; b.querySelector('span').textContent = rest.slice(0, 3).join(', ');
-    b.addEventListener('click', () => { track('place_searched', { via: 'list', found: true }); ul.hidden = true; $('#q').blur(); goTo(+r.lat, +r.lon, name); });
+    b.type = 'button';
+    b.innerHTML = `<div class="res-row"><b></b>${r.kind === 'place' ? '<em class="res-tag">★</em>' : ''}</div><span></span>`;
+    b.querySelector('b').textContent = r.name;
+    b.querySelector('span').textContent = r.sub || '';
+    b.addEventListener('click', () => {
+      track('place_searched', { via: 'list', found: true });
+      ul.hidden = true; $('#q').blur();
+      goTo(r.lat, r.lon, r.name);
+    });
     li.appendChild(b); ul.appendChild(li);
   }
   ul.hidden = false;
 }
-let debounce;
+
 $('#q').addEventListener('input', e => {
   clearTimeout(debounce);
+  searchCtl?.abort();
   const q = e.target.value.trim();
-  if (q.length < 3) { $('#results').hidden = true; return; }
-  debounce = setTimeout(() => search(q).then(renderResults).catch(() => {}), 350);
+  const seq = ++searchSeq;
+  if (q.length < 2) { $('#results').hidden = true; return; }
+  const local = searchLocal(localSearchIndex, q, 6, localFilter);
+  if (local.length) renderResults(local, false);
+  if (q.length < 3) { if (!local.length) $('#results').hidden = true; return; }
+  debounce = setTimeout(() => {
+    searchRemote(q).then(remote => {
+      if (seq !== searchSeq) return;
+      renderResults(mergeSearchResults(local, remote, 6), true);
+    }).catch(() => {
+      if (seq === searchSeq && local.length) renderResults(local, false);
+    });
+  }, 350);
 });
-$('#search').addEventListener('submit', e => { e.preventDefault(); clearTimeout(debounce); const q = $('#q').value.trim(); if (q) search(q).then(l => { track('place_searched', { via: 'enter', found: !!l[0] }); return l; }).then(l => { if (!l[0]) return renderResults([]); $('#results').hidden = true; goTo(+l[0].lat, +l[0].lon, l[0].display_name.split(', ')[0]); }).catch(() => {}); });
+
+$('#search').addEventListener('submit', e => {
+  e.preventDefault();
+  clearTimeout(debounce);
+  searchCtl?.abort();
+  const seq = ++searchSeq;
+  const q = $('#q').value.trim();
+  if (!q) return;
+  const local = searchLocal(localSearchIndex, q, 6, localFilter);
+  if (local.length) {
+    track('place_searched', { via: 'enter', found: true });
+    $('#results').hidden = true; $('#results').innerHTML = '';
+    goTo(local[0].lat, local[0].lon, local[0].name);
+    return;
+  }
+  searchRemote(q).then(l => {
+    if (seq !== searchSeq) return;
+    track('place_searched', { via: 'enter', found: !!l[0] });
+    if (!l[0]) return renderResults([], true);
+    $('#results').hidden = true; $('#results').innerHTML = '';
+    goTo(+l[0].lat, +l[0].lon, l[0].display_name.split(', ')[0]);
+  }).catch(() => {});
+});
 document.addEventListener('click', e => { if (!e.target.closest('#search')) $('#results').hidden = true; });
 
 function placeMarker(lat, lon, label) {
@@ -261,11 +332,12 @@ function placeMarker(lat, lon, label) {
   return [x, y];
 }
 function goTo(lat, lon, label) {
+  stopFollow();
   const p = placeMarker(lat, lon, label);
   map.flyTo(toLL(...p), Math.max(map.getZoom(), -1), { duration: 1.1 });
 }
 
-// ---------- hand-picked places: a pin and a short note each ----------
+// ---------- hand-picked places & guided tours ----------
 const places = { list: [], markers: [], open: null, opener: null };
 const esc = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function drawPlaces() {
@@ -278,72 +350,143 @@ function drawPlaces() {
     const icon = L.divIcon({ className: 'place', iconSize: [0, 0],
       html: `<button type="button" class="place-pin" data-i="${i}" aria-label="${esc(p.name)}: read the note"><span class="place-mark"></span><span class="place-name">${esc(p.name)}</span></button>` });
     const m = L.marker(toLL(x, y), { icon, keyboard: false, zIndexOffset: 500 }).addTo(map);
-    // Leaflet's own click: it is not fired when the press turns out to be a drag of the map
     m.on('click', () => openPlace(i, 'pin', m.getElement()?.querySelector('button')));
     m.placeIndex = i;
     places.markers.push(m);
   });
   zoomBand();
-  // turning the map rebuilds the pins: keep keyboard focus on the same one
   if (focused != null) document.querySelector(`.place-pin[data-i="${focused}"]`)?.focus();
   labels.draw();
 }
 function openPlace(i, via, opener) {
-  hideFix(); closeBuilding();
+  panels.closeOthers('place');
   const p = places.list[i];
   places.open = i;
   places.opener = opener || null;
   $('#place h2').textContent = p.name;
   $('#place p').textContent = p.note;
   $('#place').hidden = false;
-  closePlacesList();
   $('#place-close').focus();
   track('place_opened', { place: p.name, via });
 }
-function closePlace() {
+function closePlace(restoreFocus = false) {
   if ($('#place').hidden) return;
   const i = places.open;
   $('#place').hidden = true; places.open = null;
-  const back = places.opener?.isConnected ? places.opener : document.querySelector(`.place-pin[data-i="${i}"]`) || $('#places-btn');
-  back.focus();
+  if (restoreFocus) {
+    const back = places.opener?.isConnected ? places.opener : document.querySelector(`.place-pin[data-i="${i}"]`) || $('#places-btn');
+    back.focus();
+  }
 }
-function closePlacesList() { $('#places-list').hidden = true; $('#places-btn').setAttribute('aria-expanded', 'false'); }
-function closeLayers() { $('#layers').hidden = true; $('#layers-btn').setAttribute('aria-expanded', 'false'); }
+function closePlacesList(restoreFocus = false) {
+  $('#places-list').hidden = true; $('#places-btn').setAttribute('aria-expanded', 'false');
+  if (restoreFocus) $('#places-btn').focus();
+}
+function closeLayers(restoreFocus = false) {
+  $('#layers').hidden = true; $('#layers-btn').setAttribute('aria-expanded', 'false');
+  if (restoreFocus) $('#layers-btn').focus();
+}
 function flyToPlace(i) {
+  stopFollow();
   const p = places.list[i];
   const [x, y] = latLonToPx(state.angle, p.lat, p.lon, p.h);
   map.flyTo(toLL(x, y), Math.max(map.getZoom(), -0.5), { duration: 1.1 });
   openPlace(i, 'list', null);
 }
-// pins show from the overview in; their names once you are close enough to read the streets
 function zoomBand() {
   const z = map.getZoom();
   $('#map').classList.toggle('places-far', z < -3.75);
   $('#map').classList.toggle('places-named', z >= -1.25);
 }
 map.on('zoomend', zoomBand);
-// the screen space pins (and their names) take, so street names keep clear of them
-function placeBoxes() {
-  if ($('#map').classList.contains('places-far')) return [];
-  const named = $('#map').classList.contains('places-named');
-  return places.markers.map(m => {
-    const c = map.latLngToContainerPoint(m.getLatLng());
-    const w = named ? 30 + places.list[m.placeIndex].name.length * 7.4 : 20;
-    return { x0: c.x - 11, x1: c.x - 11 + w, y0: c.y - 12, y1: c.y + 12 };
-  });
+
+// Screen boxes reserved for pins AND floating UI chrome so street labels never clip under cards/footer
+function reservedBoxes() {
+  const boxes = [];
+  if (!$('#map').classList.contains('places-far')) {
+    const named = $('#map').classList.contains('places-named');
+    for (const m of places.markers) {
+      const c = map.latLngToContainerPoint(m.getLatLng());
+      const w = named ? 30 + places.list[m.placeIndex].name.length * 7.4 : 20;
+      boxes.push({ x0: c.x - 11, x1: c.x - 11 + w, y0: c.y - 12, y1: c.y + 12 });
+    }
+  }
+  for (const sel of ['.brand', '#search', '.controls', '.status']) {
+    const el = $(sel);
+    if (!el || el.hidden) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) boxes.push({ x0: r.left - 4, x1: r.right + 4, y0: r.top - 4, y1: r.bottom + 4 });
+  }
+  return boxes;
 }
-// a place on ground this visitor is not shown from any side is not offered in the list (asked again once the
-// manifest has said which new ground there is)
+
 function offerPlaces() {
-  document.querySelectorAll('#places-list li').forEach((li, i) => {
+  document.querySelectorAll('#places-list ul li').forEach((li, i) => {
     const p = places.list[i];
     p.offered = [0, 1, 2, 3].some(a => onMap(a, ...latLonToPx(a, p.lat, p.lon, p.h)));
     li.hidden = !p.offered;
   });
+  rebuildSearchIndex();
 }
+
+function renderTourPicks() {
+  const host = $('#tours-picks');
+  if (!host) return;
+  host.textContent = '';
+  for (const raw of TOURS) {
+    const t = resolveTour(raw, places.list);
+    if (!t.stops.length) continue;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.innerHTML = `<b></b><span></span>`;
+    b.querySelector('b').textContent = `${t.title} (${t.stops.length})`;
+    b.querySelector('span').textContent = t.blurb;
+    b.addEventListener('click', () => startTour(t));
+    host.appendChild(b);
+  }
+}
+
+function startTour(tour) {
+  stopFollow();
+  panels.closeOthers('tour');
+  state.tour = { tour, index: 0 };
+  $('#hint').hidden = true;
+  showTourStop(0);
+}
+function showTourStop(idx) {
+  if (!state.tour) return;
+  const { tour } = state.tour;
+  const n = tour.stops.length;
+  const i = ((idx % n) + n) % n;
+  state.tour.index = i;
+  const stop = tour.stops[i];
+  $('#tour-label').textContent = tour.title;
+  $('#tour-count').textContent = `${i + 1} / ${n}`;
+  $('#tour-stop-title').textContent = stop.name;
+  $('#tour-stop-note').textContent = stop.note;
+  $('#tour-bar').hidden = false;
+  const [x, y] = latLonToPx(stop.angle, stop.lat, stop.lon, stop.h);
+  if (stop.angle !== state.angle) {
+    showAngle(stop.angle, [x, y], stop.zoom);
+  } else {
+    map.flyTo(toLL(x, y), stop.zoom, { duration: 1.0 });
+  }
+  if (!$('#show-places').checked) placeMarker(stop.lat, stop.lon, stop.name);
+}
+function closeTour(restoreFocus = false) {
+  if (!state.tour && $('#tour-bar').hidden) return;
+  state.tour = null;
+  $('#tour-bar').hidden = true;
+  if (restoreFocus) $('#places-btn').focus();
+}
+$('#tour-prev').addEventListener('click', () => state.tour && showTourStop(state.tour.index - 1));
+$('#tour-next').addEventListener('click', () => state.tour && showTourStop(state.tour.index + 1));
+$('#tour-close').addEventListener('click', () => closeTour(true));
+
 function setupPlaces(d) {
   places.list = d.places.map(([name, note, lat, lon, h]) => ({ name, note, lat, lon, h }));
   const ul = $('#places-list ul');
+  ul.textContent = '';
   places.list.forEach((p, i) => {
     const li = document.createElement('li'), b = document.createElement('button');
     b.type = 'button'; b.textContent = p.name; b.addEventListener('click', () => flyToPlace(i));
@@ -351,21 +494,24 @@ function setupPlaces(d) {
   });
   $('#places-btn').hidden = false;
   offerPlaces();
+  renderTourPicks();
   drawPlaces();
 }
-$('#place-close').addEventListener('click', closePlace);
-// keyboard: Enter or Space on a focused pin (Leaflet only passes on pointer clicks)
+$('#place-close').addEventListener('click', () => closePlace(true));
 $('#map').addEventListener('keydown', e => {
   const b = e.target.closest?.('.place-pin');
   if (b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); openPlace(+b.dataset.i, 'pin', b); }
 });
 $('#show-places').addEventListener('change', drawPlaces);
 $('#places-btn').addEventListener('click', () => {
-  const l = $('#places-list'); l.hidden = !l.hidden; $('#places-btn').setAttribute('aria-expanded', String(!l.hidden));
-  if (!l.hidden) { hideFix(); closeBuilding(); closeLayers(); l.querySelector('button')?.focus(); }
+  const opening = $('#places-list').hidden;
+  if (opening) panels.closeOthers('placesList');
+  $('#places-list').hidden = !opening;
+  $('#places-btn').setAttribute('aria-expanded', String(opening));
+  if (opening) $('#places-list ul button, #tours-picks button')?.focus();
 });
 
-// ---------- visitors' lists: shown from a link, made in the ★ panel; the list lives only in the link ----------
+// ---------- visitors' lists ----------
 const vlist = { code: null, list: null, markers: [], on: -1 };
 function showVisitorList(code, fit) {
   const l = decodeList(code);
@@ -385,14 +531,13 @@ function showVisitorList(code, fit) {
     ol.appendChild(li);
   });
   $('#vlist').hidden = false;
-  $('#hint').hidden = true;   // the list is what this visitor came for
+  $('#hint').hidden = true;
   drawVisitorPins();
   if (fit) {
     const pts = l.items.map(it => toLL(...latLonToPx(state.angle, it.lat, it.lon, GROUND_U)));
     if (pts.length === 1) map.setView(pts[0], -0.5, { animate: false });
     else {
-      // keep the pins clear of the card: a bottom sheet on phones, a column on the left elsewhere
-      const r = $('#vlist').getBoundingClientRect(), sheet = matchMedia('(max-width: 640px)').matches;   // same break as the CSS
+      const r = $('#vlist').getBoundingClientRect(), sheet = matchMedia('(max-width: 640px)').matches;
       const pad = sheet ? { paddingTopLeft: [40, 150], paddingBottomRight: [80, innerHeight - r.top + 30] }
         : { paddingTopLeft: [r.right + 40, 90], paddingBottomRight: [70, 90] };
       map.fitBounds(L.latLngBounds(pts), { ...pad, maxZoom: -0.5, animate: false });
@@ -413,7 +558,6 @@ function drawVisitorPins() {
     m.on('click', () => pickVisitorItem(i, false));
     vlist.markers.push(m);
   });
-  // turning the map rebuilds the pins: keep keyboard focus on the same one
   if (focused != null) document.querySelector(`.vpin[data-i="${focused}"]`)?.focus();
 }
 function pickVisitorItem(i, fly) {
@@ -444,18 +588,22 @@ $('#vlist-close').addEventListener('click', closeVisitorList);
 
 // the list maker
 const mk = { items: [] };
-function showMaker(open) {
-  if (!open) { $('#mklist').hidden = true; if ($('#fix').hidden) $('#fix-aim').hidden = true; if (vlist.list) $('#vlist').hidden = false; return; }
-  closeBuilding();
-  $('#vlist').hidden = true;                    // a list being viewed comes back when the maker closes
-  hideFix(); showAbout(false); closePlace(); closePlacesList(); closeLayers();
+function showMaker(open, restoreFocus = false) {
+  if (!open) {
+    $('#mklist').hidden = true;
+    if ($('#fix').hidden) $('#fix-aim').hidden = true;
+    if (vlist.list) $('#vlist').hidden = false;
+    if (restoreFocus) $('#places-btn').focus();
+    return;
+  }
+  panels.closeOthers('mklist');
+  $('#vlist').hidden = true;
   $('#hint').hidden = true;
   $('#mklist').hidden = $('#fix-aim').hidden = false;
   suggestSpotName();
   (matchMedia('(pointer: coarse)').matches ? $('#mk-heading') : $('#mk-title')).focus();
   track('list_maker_opened');
 }
-// a name for the spot under the crosshair: the search result or hand-picked place sitting there, if any
 function suggestSpotName() {
   if ($('#mklist').hidden || $('#mk-spot').value.trim()) return;
   const c = map.latLngToContainerPoint(map.getCenter());
@@ -480,7 +628,7 @@ function drawMaker() {
 }
 function resetLink() { $('#mk-link').disabled = !mk.items.length; $('#mk-url').hidden = true; }
 $('#mk-open').addEventListener('click', () => showMaker(true));
-$('#mk-close').addEventListener('click', () => { showMaker(false); $('#places-btn').focus(); });
+$('#mk-close').addEventListener('click', () => showMaker(false, true));
 $('#mk-title').addEventListener('input', resetLink);
 $('#mk-by').addEventListener('input', resetLink);
 $('#mk-add-form').addEventListener('submit', e => {
@@ -496,9 +644,7 @@ $('#mk-add-form').addEventListener('submit', e => {
 });
 $('#mk-link').addEventListener('click', async () => {
   const code = encodeList({ title: $('#mk-title').value, by: $('#mk-by').value, items: mk.items });
-  // chat apps and texts cut very long links short
   if (code.length > LINK_MAX) { toast('This list is too long for a link: shorten some notes'); return; }
-  // no view in the link, so it opens with the whole list fitted to the visitor's screen
   const url = location.origin + location.pathname + `#a=${state.angle}&l=${code}`;
   const u = $('#mk-url'); u.value = url; u.hidden = false; u.select();
   track('list_shared', { items: decodeList(code)?.items.length || 0 });
@@ -506,53 +652,144 @@ $('#mk-link').addEventListener('click', async () => {
   toast(how === 'copied' ? 'Link copied: anyone with it sees your list' : how === 'shared' ? 'Shared' : 'Copy the link from the box');
 });
 
-// ---------- sky: night + weather ----------
-const fx = new WeatherFX($('#fx'));
-
-// ---------- buses (GMT timetable) ----------
-function inRegion(a, x, y) {           // the map's own drawn ground
+// ---------- animated layers sharing one FrameLoop ----------
+function inRegion(a, x, y) {
   const g = grid.angles[a];
   if (x < g.x0 || x > g.x1 || y < g.y0 || y > g.y1) return false;
   return inPoly(g.region, x, y);
 }
-// drawn ground this visitor sees in this view: the map's own, or a new piece beside it (ext-lite.json has each
-// piece's ground outline). Names, buses, cars, lights, pins and building taps all stop at its edge, so new
-// ground still being checked gets them only on a link with ?ext.
 function onMap(a, x, y) {
   if (inRegion(a, x, y)) return true;
   return extFor(a).some(({ area, bounds: b }) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && extGrid[area] && inPoly(extGrid[area][a], x, y));
 }
+
+const fx = new WeatherFX($('#fx'), loop);
+const water = new WaterLayer($('#water'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y), loop);
+$('#show-water').checked = water.on;
+$('#show-water').addEventListener('change', e => { water.on = e.target.checked; });
+
 const labels = new LabelLayer($('#labels'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
-labels.reserved = placeBoxes;
-// one download feeds the names and the places
-// a failed download is tried again (retry.js); the buses and the rest only wait for the first try
+labels.reserved = reservedBoxes;
+
 afterTiles.then(() => again(() => fetch('names.json').then(r => r.ok ? r.json() : Promise.reject(new Error(`names ${r.status}`))), { first: afterNames.open })).then(unpackNames).then(d => {
   labels.skip = new Set((d.places || []).map(p => p[0]));
   labels.use(d);
   moments.useStreets(d.streets || []);
   streetPts = (d.streets || []).flatMap(s => s[2]);
   if (d.places) setupPlaces(d);
+  rebuildSearchIndex();
 }).catch(() => { labels.data = null; }).finally(afterNames.open);
-const buses = new BusLayer($('#buses'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
+
+const buses = new BusLayer($('#buses'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y), loop);
 afterNames.then(() => again(() => buses.load('timetable.json', 'amtrak.json'))).catch(() => { buses.data = null; });
-const planes = new PlaneLayer($('#planes'), map, toLL, () => state.angle);
+const planes = new PlaneLayer($('#planes'), map, toLL, () => state.angle, loop);
 afterNames.then(() => planes.poll());
-const cars = new CarLayer($('#cars'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
+const cars = new CarLayer($('#cars'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y), loop);
 cars.wait = afterNames;
-const moments = new MomentLayer($('#moments'), map, toLL, () => state.angle, (x, y) => inRegion(state.angle, x, y));
+const moments = new MomentLayer($('#moments'), map, toLL, () => state.angle, (x, y) => inRegion(state.angle, x, y), loop);
 const momentsSeen = new Set();
 moments.onShown = k => { if (!momentsSeen.has(k)) { momentsSeen.add(k); track('moment_shown', { moment: k, asked: state.moment === k }); } };
+moments.onBurst = (e, n, hue) => { audio.playFireworkBurst(); water.addFireworkGlow(e, n, hue); };
 const lights = new LightLayer($('#lights'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
 lights.wait = afterNames;
 $('#show-cars').checked = cars.on;
+
+// ---------- Ride-Along camera + 24h Timelapse tick ----------
 let tipAt = null, tipBus = null;
+function startFollow(kind, hitObj) {
+  if (kind === 'bus') {
+    const info = buses.describe(hitObj);
+    state.follow = { kind: 'bus', trip: hitObj.b.trip, si: hitObj.b.si, color: info.color, name: info.name, sub: info.long };
+    buses.followTrip = hitObj.b.trip;
+    buses.highlightShape = { si: hitObj.b.si, color: info.color };
+    planes.followId = null; water.followId = null;
+  } else if (kind === 'plane') {
+    const info = planes.describe(hitObj);
+    state.follow = { kind: 'plane', id: hitObj.a.id, color: '#8fd0eb', name: info.name, sub: info.long };
+    planes.followId = hitObj.a.id;
+    buses.followTrip = null; buses.highlightShape = null; water.followId = null;
+  } else if (kind === 'boat') {
+    const info = water.describe(hitObj);
+    state.follow = { kind: 'boat', id: hitObj.v.id, color: info.color, name: info.name, sub: info.long };
+    water.followId = hitObj.v.id;
+    buses.followTrip = null; buses.highlightShape = null; planes.followId = null;
+  } else return;
+  $('#follow-bar .sw').style.background = state.follow.color;
+  $('#follow-name').textContent = state.follow.name;
+  $('#follow-sub').textContent = state.follow.sub;
+  $('#follow-bar').hidden = false;
+  $('#bus-tip').hidden = true;
+  loop.wake();
+}
+function stopFollow() {
+  if (!state.follow) return;
+  state.follow = null;
+  buses.followTrip = null; buses.highlightShape = null;
+  planes.followId = null;
+  water.followId = null;
+  $('#follow-bar').hidden = true;
+}
+$('#follow-stop').addEventListener('click', stopFollow);
+map.on('dragstart', stopFollow);
+
+// Register lightweight director tick on FrameLoop for Ride-Along tracking + 24h Timelapse + Era Time-Travel
+loop.add('director', {
+  isActive: () => !!state.follow || state.timelapse || state.eraPlaying,
+  frame(t, dt) {
+    if (state.timelapse) {
+      const cur = state.scrubMin ?? currentBurlingtonMinutes();
+      const next = (cur + dt * 60) % 1440;   // 1 simulated hour per real second
+      setScrubMinutes(next, false);
+    }
+    if (state.eraPlaying && state.showEras) {
+      const nextY = state.eraYear + dt * 16; // ~16 years/sec -> full 1800..2026 in ~14s
+      if (nextY >= 2026) { setEraYear(2026); setEraPlaying(false); }
+      else setEraYear(nextY);
+    }
+    if (state.follow) {
+      let pt = null;
+      if (state.follow.kind === 'bus') {
+        pt = buses.followPoint();
+        if (pt) {
+          const info = buses.describe({ b: pt.b });
+          $('#follow-sub').textContent = info.long;
+        }
+      } else if (state.follow.kind === 'plane') {
+        pt = planes.followPoint(state.follow.id);
+        if (pt) {
+          const info = planes.describe(pt);
+          $('#follow-sub').textContent = info.long;
+        }
+      } else if (state.follow.kind === 'boat') {
+        pt = water.followPoint(state.follow.id);
+        if (pt) {
+          const info = water.describe(pt);
+          $('#follow-sub').textContent = info.long;
+        }
+      }
+      if (!pt) { stopFollow(); return; }
+      const [px, py] = enuToPx(state.angle, pt.e, pt.n, pt.u);
+      map.setView(toLL(px, py), map.getZoom(), { animate: false });
+    }
+  },
+});
+
 function showTip() {
   const tip = $('#bus-tip');
   let d = tipAt && planes.on && planes.hit(tipAt.x, tipAt.y), layer = planes, key = d && d.a.id;
   if (!d) { d = tipAt && moments.on && moments.hit(tipAt.x, tipAt.y); layer = moments; key = d && 'champ'; }
   if (!d) { d = tipAt && buses.on && buses.data && buses.hit(tipAt.x, tipAt.y); layer = buses; key = d && d.b.trip; }
-  if (!d) { tip.hidden = true; tipBus = null; return false; }
-  if (key !== tipBus) {                         // rewrite the text only when what is under the pointer changes
+  if (!d) { d = tipAt && water.on && water.hit(tipAt.x, tipAt.y); layer = water; key = d && `boat:${d.v.id}`; }
+  if (!d) {
+    tip.hidden = true; tipBus = null;
+    if (!state.follow) buses.highlightShape = null;
+    return false;
+  }
+  if (layer === buses && !state.follow) {
+    const info = layer.describe(d);
+    buses.highlightShape = { si: d.b.si, color: info.color };
+  }
+  if (key !== tipBus) {
     tipBus = key;
     const info = layer.describe(d);
     tip.querySelector('.sw').style.background = info.color;
@@ -561,7 +798,6 @@ function showTip() {
     tip.querySelector('.until').textContent = info.until;
   }
   tip.hidden = false;
-  // beside the pointer, kept on screen
   const w = tip.offsetWidth, h = tip.offsetHeight;
   const x = tipAt.x + 14 + w > innerWidth - 8 ? tipAt.x - 14 - w : tipAt.x + 14;
   const y = Math.min(Math.max(8, tipAt.y - h / 2), innerHeight - h - 8);
@@ -569,35 +805,321 @@ function showTip() {
   return true;
 }
 function busTip(e) { tipAt = e.containerPoint; showTip(); }
-map.on('click', e => { if (moments.on && moments.hit(e.containerPoint.x, e.containerPoint.y)) track('champ_tapped'); });
-// keep an open tip following what it describes (and gone once that is: Champ dives), whichever layer is on
-buses.onFrame = moments.onFrame = () => { if (tipAt && !$('#bus-tip').hidden) showTip(); };
+map.on('click', e => {
+  if (state.hunt && !state.hunt.done && !state.hunt.resolved) { handleHuntGuess(e.latlng); return; }
+  const { x, y } = e.containerPoint;
+  if (moments.on && moments.hit(x, y)) { track('champ_tapped'); return; }
+  const ph = planes.on && planes.hit(x, y);
+  if (ph) { startFollow('plane', ph); return; }
+  const bh = buses.on && buses.data && buses.hit(x, y);
+  if (bh) { startFollow('bus', bh); return; }
+  const wh = water.on && water.hit(x, y);
+  if (wh) { startFollow('boat', wh); return; }
+  if (water.on && !busyElsewhere() && water.splashAt(x, y)) { audio.playWaterPlop(); }
+});
+buses.onFrame = moments.onFrame = water.onFrame = () => { if (tipAt && !$('#bus-tip').hidden) showTip(); };
 map.on('mousemove', busTip);
 map.on('click', busTip);
 
-// ---------- tap a building: its public record (address, use, year built in Burlington; never owners or values) ----------
+// ---------- tap a building: 3D isometric prism + public record ----------
 let streetPts = [];
-const bldg = { seq: 0, outline: null, h: 0, layer: null, loading: null, vlistHidden: false, timer: 0 };
-function closeBuilding() {
-  clearTimeout(bldg.timer); bldg.seq++; bldg.outline = null; $('#map').classList.remove('looking');
+const bldg = { seq: 0, outline: null, base: null, h: 0, layer: null, prism: null, hover: null, loading: null, index: null, vlistHidden: false, timer: 0 };
+function closeBuilding(restoreFocus = false) {
+  clearTimeout(bldg.timer); bldg.seq++; bldg.outline = null; bldg.base = null; $('#map').classList.remove('looking');
   if (bldg.layer) { map.removeLayer(bldg.layer); bldg.layer = null; }
+  if (bldg.prism) { map.removeLayer(bldg.prism); bldg.prism = null; }
   $('#bldg').hidden = true;
   if (bldg.vlistHidden) { bldg.vlistHidden = false; if (vlist.list && $('#mklist').hidden) $('#vlist').hidden = false; }
+  if (restoreFocus) $('#map').focus();
 }
 function drawBuildingOutline() {
   if (bldg.layer) { map.removeLayer(bldg.layer); bldg.layer = null; }
+  if (bldg.prism) { map.removeLayer(bldg.prism); bldg.prism = null; }
   if (!bldg.outline) return;
-  bldg.layer = L.polygon(bldg.outline.map(([e, n]) => toLL(...enuToPx(state.angle, e, n, bldg.h))), { className: 'bldg-outline', interactive: false }).addTo(map);
+  const geom = prismGeometry(bldg.outline, bldg.base, bldg.h, state.angle);
+  if (geom.base) {
+    const group = L.layerGroup().addTo(map);
+    L.polygon(geom.base.map(([x, y]) => toLL(x, y)), { className: 'bldg-prism', interactive: false }).addTo(group);
+    for (const [p0, p1] of geom.walls) {
+      L.polyline([toLL(p0[0], p0[1]), toLL(p1[0], p1[1])], { className: 'bldg-prism', interactive: false }).addTo(group);
+    }
+    bldg.prism = group;
+  }
+  bldg.layer = L.polygon(geom.roof.map(([x, y]) => toLL(x, y)), { className: 'bldg-outline', interactive: false }).addTo(map);
 }
-// footprints and heights, fetched the first time someone taps (about 400 KB)
 function buildingIndex() {
-  bldg.loading ||= fetch('buildings.json').then(r => r.ok ? r.json() : null).then(d => (d ? indexBuildings(d) : null)).catch(() => null);
+  bldg.loading ||= fetch('buildings.json').then(r => r.ok ? r.json() : null).then(d => {
+    bldg.index = d ? indexBuildings(d) : null;
+    if (bldg.index && !state.eraYears) state.eraYears = resolveBuildingYears(bldg.index.list);
+    if (state.showHeights || state.showEras) drawHeights();
+    return bldg.index;
+  }).catch(() => null);
   return bldg.loading;
 }
-// anything open that a tap on the map should leave alone
-const busyElsewhere = () => ['#place', '#places-list', '#mklist', '#fix', '#about', '#layers'].some(s => !$(s).hidden);
+
+let erasLoading = null;
+function loadParcelEras() {
+  if (erasLoading) return erasLoading;
+  erasLoading = fetch('eras.json').then(r => r.ok ? r.json() : null).then(d => {
+    if (d && Array.isArray(d.years) && bldg.index && d.years.length === bldg.index.list.length) {
+      state.eraYears = resolveBuildingYears(bldg.index.list, d.years);
+      state.eraExact = true;
+      $('#era-source').textContent = d.source || 'City of Burlington assessor';
+      if (state.showEras) drawHeights();
+    }
+  }).catch(() => {});
+  return erasLoading;
+}
+
+// Building overlay canvas: renders either Building Heights map OR Architectural Era Time-Travel (1800 -> 2026)
+const heightsCanvas = $('#heights');
+const heightsCtx = heightsCanvas.getContext('2d');
+function resizeHeights() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  heightsCanvas.width = innerWidth * d; heightsCanvas.height = innerHeight * d;
+}
+resizeHeights();
+addEventListener('resize', () => { resizeHeights(); drawHeights(); });
+function drawHeights() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  heightsCtx.setTransform(1, 0, 0, 1, 0, 0);
+  heightsCtx.clearRect(0, 0, heightsCanvas.width, heightsCanvas.height);
+  if ((!state.showHeights && !state.showEras) || !bldg.index || !map._loaded) return;
+  if (state.showHeights && !state.showEras && map.getZoom() < -3) return;
+  if (state.showEras && map.getZoom() < -3.75) return;
+  const p = map.containerPointToLayerPoint([0, 0]);
+  heightsCanvas.style.transform = `translate3d(${p.x}px,${p.y}px,0)`;
+  heightsCtx.setTransform(d, 0, 0, d, 0, 0);
+  const a = state.angle, s = 2 ** map.getZoom();
+  const o = map.latLngToContainerPoint(toLL(0, 0));
+  const W = innerWidth, H = innerHeight;
+  const E = enuToPx(a, 1, 0, 0), N = enuToPx(a, 0, 1, 0), U = enuToPx(a, 0, 0, 1);
+  const P = (e, n, u) => [o.x + s * (E[0] * e + N[0] * n + U[0] * u), o.y + s * (E[1] * e + N[1] * n + U[1] * u)];
+
+  if (state.showEras) {
+    if (!state.eraYears) state.eraYears = resolveBuildingYears(bldg.index.list);
+    const cutoff = Math.round(state.eraYear);
+    let standing = 0;
+    for (let idx = 0; idx < bldg.index.list.length; idx++) {
+      const yr = state.eraYears[idx];
+      if (yr > cutoff) continue;
+      standing++;
+      const b = bldg.index.list[idx];
+      const [sx, sy] = P(b.ring[0][0], b.ring[0][1], b.top);
+      if (sx < -80 || sy < -80 || sx > W + 80 || sy > H + 80) continue;
+      // Newly built structures within 8 years of the scrubber year glow brighter!
+      const fresh = cutoff - yr <= 8 && cutoff < 2026;
+      heightsCtx.fillStyle = eraColor(yr, fresh ? 0.78 : 0.50);
+      heightsCtx.beginPath();
+      b.ring.forEach(([e, n], i) => {
+        const [x, y] = P(e, n, b.top);
+        if (i === 0) heightsCtx.moveTo(x, y); else heightsCtx.lineTo(x, y);
+      });
+      heightsCtx.closePath();
+      heightsCtx.fill();
+    }
+    $('#era-count').textContent = `${standing.toLocaleString()} buildings`;
+    return;
+  }
+
+  const palette = h => h >= 22 ? 'rgba(235,96,74,0.52)' : h >= 14 ? 'rgba(242,165,65,0.48)' : h >= 9 ? 'rgba(230,214,116,0.42)' : 'rgba(116,185,204,0.34)';
+  for (const b of bldg.index.list) {
+    const hgt = Math.max(0, b.top - b.base);
+    const [sx, sy] = P(b.ring[0][0], b.ring[0][1], b.top);
+    if (sx < -80 || sy < -80 || sx > W + 80 || sy > H + 80) continue;
+    heightsCtx.fillStyle = palette(hgt);
+    heightsCtx.beginPath();
+    b.ring.forEach(([e, n], i) => {
+      const [x, y] = P(e, n, b.top);
+      if (i === 0) heightsCtx.moveTo(x, y); else heightsCtx.lineTo(x, y);
+    });
+    heightsCtx.closePath();
+    heightsCtx.fill();
+  }
+}
+map.on('move zoomend viewreset', drawHeights);
+
+function setEraYear(year) {
+  state.eraYear = Math.max(1800, Math.min(2026, year));
+  const y = Math.round(state.eraYear);
+  $('#era-year').textContent = String(y);
+  $('#era-scrub').value = String(y);
+  const m = milestoneForYear(y);
+  $('#era-milestone').textContent = `${m.year} · ${m.name}`;
+  drawHeights();
+}
+function setEraPlaying(play) {
+  state.eraPlaying = !!play;
+  $('#era-play').setAttribute('aria-pressed', String(state.eraPlaying));
+  $('#era-play').textContent = state.eraPlaying ? '⏸ Pause' : '▶ Play 1800→2026';
+  if (state.eraPlaying) {
+    if (state.eraYear >= 2025) setEraYear(1800);
+    loop.wake();
+  }
+}
+async function setEraMode(on) {
+  state.showEras = !!on;
+  $('#show-eras').checked = state.showEras;
+  if (state.showEras) {
+    panels.closeOthers('era');
+    state.showHeights = false; $('#show-heights').checked = false;
+    $('#era-bar').hidden = false;
+    if (!bldg.index) await buildingIndex();
+    loadParcelEras();
+    if (map.getZoom() < -3.25) map.setZoom(-2.5, { animate: false });
+    setEraYear(state.eraYear);
+    track('era_mode_opened');
+  } else {
+    setEraPlaying(false);
+    $('#era-bar').hidden = true;
+    drawHeights();
+  }
+}
+$('#show-heights').addEventListener('change', async e => {
+  state.showHeights = e.target.checked;
+  if (state.showHeights && state.showEras) setEraMode(false);
+  if (state.showHeights && !bldg.index) await buildingIndex();
+  drawHeights();
+});
+$('#show-eras').addEventListener('change', e => setEraMode(e.target.checked));
+$('#era-close').addEventListener('click', () => setEraMode(false));
+$('#era-scrub').addEventListener('input', e => { setEraPlaying(false); setEraYear(Number(e.target.value)); });
+$('#era-play').addEventListener('click', () => setEraPlaying(!state.eraPlaying));
+
+// ---------- Burlington Scavenger Hunt mini-game ----------
+function clearHuntMarker() {
+  if (state.hunt?.marker) { map.removeLayer(state.hunt.marker); state.hunt.marker = null; }
+}
+function renderHuntClue() {
+  const h = state.hunt;
+  if (!h) return;
+  clearHuntMarker();
+  if (h.index >= h.deck.length) {
+    h.done = true;
+    $('#hunt-progress').textContent = 'Finished!';
+    $('#hunt-score').textContent = `${h.score} / ${h.deck.length * 200}`;
+    $('#hunt-clue').textContent = h.score >= 850 ? 'Burlington local legend!' : h.score >= 550 ? 'Sharp eye around Queen City!' : 'Fun tour—try another round!';
+    $('#hunt-hint-text').hidden = true;
+    $('#hunt-feedback').hidden = true;
+    $('#hunt-actions').hidden = true;
+    $('#hunt-done').hidden = false;
+    $('#hunt-grid').textContent = h.results.map(r => r.badge || '⬜').join(' ');
+    return;
+  }
+  const cur = h.deck[h.index];
+  h.attempts = 0; h.usedHint = false; h.resolved = false;
+  $('#hunt-progress').textContent = `${h.index + 1} / ${h.deck.length}`;
+  $('#hunt-score').textContent = `${h.score} pts`;
+  $('#hunt-clue').textContent = cur.clue;
+  $('#hunt-hint-text').hidden = true; $('#hunt-hint-text').textContent = '';
+  $('#hunt-feedback').hidden = false;
+  $('#hunt-feedback').textContent = 'Tap anywhere on the map to make your guess.';
+  $('#hunt-actions').hidden = false;
+  $('#hunt-hint').disabled = false;
+  $('#hunt-skip').hidden = false;
+  $('#hunt-next').hidden = true;
+  $('#hunt-done').hidden = true;
+}
+function startHunt(seed = Date.now()) {
+  panels.closeOthers('hunt');
+  closePlacesList();
+  clearHuntMarker();
+  state.hunt = { deck: pickHuntDeck(5, seed), index: 0, score: 0, attempts: 0, usedHint: false, resolved: false, done: false, results: [], marker: null };
+  $('#hunt-bar').hidden = false;
+  renderHuntClue();
+  // Zoom out slightly to overview downtown + waterfront so players can hunt freely
+  if (map.getZoom() > -1.75) map.setZoom(-2.5, { animate: true });
+  track('hunt_started');
+}
+function closeHunt(restoreFocus = false) {
+  if (!state.hunt) return;
+  clearHuntMarker();
+  state.hunt = null;
+  $('#hunt-bar').hidden = true;
+  if (restoreFocus) $('#places-btn').focus();
+}
+function handleHuntGuess(latlng) {
+  const h = state.hunt;
+  if (!h || h.done || h.resolved) return;
+  const target = h.deck[h.index];
+  const [px, py] = toPx(latlng);
+  const [ge, gn] = pxToEnu(state.angle, px, py, groundU(state.angle, px, py, streetPts));
+  h.attempts++;
+  const res = evaluateGuess(target, ge, gn, h.usedHint, h.attempts);
+  clearHuntMarker();
+  const [mx, my] = res.found ? latLonToPx(state.angle, target.lat, target.lon, 25) : [px, py];
+  const label = res.found ? `✓ ${target.name}` : res.message.split('—')[0].trim();
+  const icon = L.divIcon({ className: 'pin', html: `<div class="pin-dot"></div><div class="pin-label">${label}</div>`, iconSize: [0, 0] });
+  h.marker = L.marker(toLL(mx, my), { icon, interactive: false }).addTo(map);
+  $('#hunt-feedback').textContent = res.message;
+  if (res.found) {
+    h.resolved = true;
+    h.score += res.points;
+    h.results.push({ name: target.name, badge: res.badge, points: res.points });
+    $('#hunt-score').textContent = `${h.score} pts`;
+    $('#hunt-hint').disabled = true;
+    $('#hunt-skip').hidden = true;
+    $('#hunt-next').hidden = false;
+    $('#hunt-next').textContent = h.index + 1 >= h.deck.length ? 'See Scorecard →' : 'Next clue →';
+    audio.playChime();
+  }
+}
+$('#hunt-start').addEventListener('click', () => startHunt());
+$('#hunt-close').addEventListener('click', () => closeHunt(true));
+$('#hunt-hint').addEventListener('click', () => {
+  const h = state.hunt;
+  if (!h || h.done || h.resolved || h.usedHint) return;
+  const cur = h.deck[h.index];
+  h.usedHint = true;
+  $('#hunt-hint').disabled = true;
+  $('#hunt-hint-text').textContent = `Hint: ${cur.hint}`;
+  $('#hunt-hint-text').hidden = false;
+  if (cur.angle !== state.angle) rotateTo(cur.angle, true, 'hunt');
+});
+$('#hunt-skip').addEventListener('click', () => {
+  const h = state.hunt;
+  if (!h || h.done || h.resolved) return;
+  const cur = h.deck[h.index];
+  h.resolved = true;
+  h.results.push({ name: cur.name, badge: '⬜', points: 0 });
+  goTo(cur.lat, cur.lon, cur.name, -2.0);
+  $('#hunt-feedback').textContent = `Skipped — that was ${cur.name}.`;
+  $('#hunt-hint').disabled = true;
+  $('#hunt-skip').hidden = true;
+  $('#hunt-next').hidden = false;
+  $('#hunt-next').textContent = h.index + 1 >= h.deck.length ? 'See Scorecard →' : 'Next clue →';
+});
+$('#hunt-next').addEventListener('click', () => {
+  if (!state.hunt) return;
+  state.hunt.index++;
+  renderHuntClue();
+});
+$('#hunt-again').addEventListener('click', () => startHunt());
+$('#hunt-share').addEventListener('click', async () => {
+  if (!state.hunt) return;
+  const text = formatHuntScorecard(state.hunt.results, state.hunt.score, location.origin + location.pathname);
+  const how = await shareLink(text);
+  toast(how === 'copied' ? 'Scavenger Hunt scorecard copied!' : 'Scorecard ready to share');
+});
+
+// Subtle hover highlight once building index is loaded
+map.on('mousemove', e => {
+  if (!bldg.index || map.getZoom() < -1.5 || busyElsewhere() || state.hunt) {
+    if (bldg.hover) { map.removeLayer(bldg.hover); bldg.hover = null; }
+    return;
+  }
+  const [x, y] = toPx(e.latlng);
+  const hit = hitBuilding(bldg.index, state.angle, x, y, groundU(state.angle, x, y, streetPts));
+  if (bldg.hover) { map.removeLayer(bldg.hover); bldg.hover = null; }
+  if (hit.building) {
+    const roof = hit.building.ring.map(([en, nn]) => toLL(...enuToPx(state.angle, en, nn, hit.building.top)));
+    bldg.hover = L.polygon(roof, { className: 'bldg-hover', interactive: false }).addTo(map);
+  }
+});
+
+const busyElsewhere = () => panels.anyOpen(['place', 'placesList', 'mklist', 'fix', 'about', 'layers', 'studio', 'hunt']);
 async function openBuilding(cx, cy) {
-  if (map.getZoom() < -1.5 || busyElsewhere()) return;
+  if (map.getZoom() < -1.5 || busyElsewhere() || state.hunt) return;
   const [x, y] = toPx(map.containerPointToLatLng([cx, cy]));
   if (!onMap(state.angle, x, y)) return;
   const seq = ++bldg.seq, angle = state.angle;
@@ -616,7 +1138,7 @@ async function lookUp(seq, angle, x, y) {
     r = await res.json();
     down = !res.ok || !!r.error;
   } catch { down = true; }
-  if (seq !== bldg.seq) return;                  // another tap, or closed, while this one was out
+  if (seq !== bldg.seq) return;
   const card = describeBuilding(r);
   track('building_tapped', { found: !!card, town: card ? card.town : null, built: !!(card && r.built), building: !!hit.building });
   if (!card) {
@@ -624,90 +1146,216 @@ async function lookUp(seq, angle, x, y) {
     toast(down ? 'Couldn’t reach the public records just now. Try again in a minute.' : hit.building ? 'No public record for that building' : 'No building there');
     return;
   }
-  if (busyElsewhere()) { closeBuilding(); return; }   // something else was opened while this was out
-  if (!$('#vlist').hidden && matchMedia('(max-width: 640px)').matches) { $('#vlist').hidden = true; bldg.vlistHidden = true; }   // both sit at the bottom on a phone
+  if (busyElsewhere()) { closeBuilding(); return; }
+  if (!$('#vlist').hidden && matchMedia('(max-width: 640px)').matches) { $('#vlist').hidden = true; bldg.vlistHidden = true; }
   $('#bldg-title').textContent = card.title;
   $('#bldg .bldg-town').textContent = card.town;
   $('#bldg .bldg-line').textContent = card.line || '';
   $('#bldg .bldg-use').textContent = card.use || '';
   $('#bldg .bldg-src').textContent = `From ${card.source}. Owners and values are left out on purpose.`;
   $('#bldg').hidden = false;
-  // outline the building's roof where one was hit, else the lot on the ground
-  if (hit.building) { bldg.outline = hit.building.ring; bldg.h = hit.building.top; }
-  else { bldg.outline = r.outline ? r.outline.map(([la, lo]) => llaToEnu(la, lo, 0).slice(0, 2)) : null; bldg.h = hit.u; }
+  if (hit.building) { bldg.outline = hit.building.ring; bldg.base = hit.building.base; bldg.h = hit.building.top; }
+  else { bldg.outline = r.outline ? r.outline.map(([la, lo]) => llaToEnu(la, lo, 0).slice(0, 2)) : null; bldg.base = null; bldg.h = hit.u; }
   drawBuildingOutline();
   $('#bldg-close').focus({ preventScroll: true });
 }
-$('#bldg-close').addEventListener('click', () => { closeBuilding(); $('#map').focus(); });
+$('#bldg-close').addEventListener('click', () => closeBuilding(true));
 map.on('click', e => {
+  if (state.hunt) return;
   const { x, y } = e.containerPoint;
   clearTimeout(bldg.timer);
-  // a tap that closes something only closes it
-  if (!$('#place').hidden || !$('#layers').hidden || !$('#places-list').hidden) {
-    closePlace(); closePlacesList(); closeLayers();
+  if (panels.anyOpen(['place', 'layers', 'placesList'])) {
+    panels.close('place'); panels.close('placesList'); panels.close('layers');
     return;
   }
-  // only close enough in to tell buildings apart, and not when the tap meant something else
-  if (map.getZoom() < -1.5 || !$('#mklist').hidden || !$('#fix').hidden) return;
-  if ((planes.on && planes.hit(x, y)) || (moments.on && moments.hit(x, y)) || (buses.on && buses.data && buses.hit(x, y))) return;
-  bldg.timer = setTimeout(() => openBuilding(x, y), 300);   // wait: a second tap means zoom in, not this
+  if (map.getZoom() < -1.5 || !$('#mklist').hidden || !$('#fix').hidden || !$('#studio').hidden) return;
+  if ((planes.on && planes.hit(x, y)) || (moments.on && moments.hit(x, y)) || (buses.on && buses.data && buses.hit(x, y)) || (water.on && water.hit(x, y))) return;
+  const lakePt = water.screenToLakeEnu(x, y);
+  if (lakePt && isOpenWater(lakePt[0], lakePt[1], 16)) return;
+  bldg.timer = setTimeout(() => openBuilding(x, y), 300);
 });
 map.on('dblclick zoomstart movestart', () => clearTimeout(bldg.timer));
-map.on('mouseout', () => { tipAt = null; $('#bus-tip').hidden = true; });
+map.on('mouseout', () => { tipAt = null; $('#bus-tip').hidden = true; if (!state.follow) buses.highlightShape = null; });
 map.on('movestart zoomstart', () => { tipAt = null; $('#bus-tip').hidden = true; });
 $('#show-labels').addEventListener('change', e => { labels.on = e.target.checked; labels.draw(); });
-$('#show-buses').addEventListener('change', e => { buses.on = e.target.checked; if (!buses.on) $('#bus-tip').hidden = true; });
-$('#show-planes').addEventListener('change', e => { planes.on = e.target.checked; if (!planes.on) $('#bus-tip').hidden = true; });
+$('#show-buses').addEventListener('change', e => { buses.on = e.target.checked; if (!buses.on) { $('#bus-tip').hidden = true; if (state.follow?.kind === 'bus') stopFollow(); } });
+$('#show-planes').addEventListener('change', e => { planes.on = e.target.checked; if (!planes.on) { $('#bus-tip').hidden = true; if (state.follow?.kind === 'plane') stopFollow(); } });
 $('#show-moments').checked = moments.on;
 $('#show-moments').addEventListener('change', e => { moments.on = e.target.checked; if (!moments.on) { $('#bus-tip').hidden = true; forgetMoment(); } });
-// a moment a link asked for lasts until the visitor changes the time of day or switches moments off
 function forgetMoment() { if (state.moment) { state.moment = moments.forced = null; saveHash(); } }
 $('#show-cars').addEventListener('change', e => { cars.on = e.target.checked; cars.aim(); track('cars_toggled', { on: cars.on }); });
+
+// ---------- sky, time scrubber, seasons & spatial audio ----------
+function currentBurlingtonMinutes() {
+  const c = burlingtonClock(new Date());
+  return Math.round(c.s / 60) % 1440;
+}
+function syncSliderCss(val) {
+  const sl = $('#time-scrub');
+  if (!sl) return;
+  sl.value = String(Math.round(val));
+  sl.style.setProperty('--attr-min', sl.min || '0');
+  sl.style.setProperty('--attr-max', sl.max || '1439');
+  sl.style.setProperty('--control-value', sl.value);
+  sl.setAttribute('aria-valuetext', state.scrubMin == null ? 'Live Burlington time' : formatMinutes(val));
+}
+function setScrubMinutes(min, stopPlay = true) {
+  if (stopPlay) stopTimelapse();
+  state.scrubMin = ((min % 1440) + 1440) % 1440;
+  state.timeMode = 'live';
+  document.querySelector('input[name=time][value=live]').checked = true;
+  const off = minutesToOffsetMs(state.scrubMin);
+  cars.offsetMs = off; buses.offsetMs = off; moments.offsetMs = off;
+  syncSliderCss(state.scrubMin);
+  $('#time-readout').textContent = formatMinutes(state.scrubMin);
+  $('#time-reset').hidden = false;
+  applySky();
+  cars.aim();
+}
+function clearScrub() {
+  stopTimelapse();
+  if (state.scrubMin == null) return;
+  state.scrubMin = null;
+  cars.offsetMs = 0; buses.offsetMs = 0; moments.offsetMs = 0;
+  $('#time-readout').textContent = 'Live';
+  $('#time-reset').hidden = true;
+  syncSliderCss(currentBurlingtonMinutes());
+  applySky();
+  cars.aim();
+}
+function stopTimelapse() {
+  state.timelapse = false;
+  $('#time-play')?.setAttribute('aria-pressed', 'false');
+  if ($('#time-play')) $('#time-play').textContent = '▶ Timelapse';
+}
+$('#time-scrub').addEventListener('input', e => setScrubMinutes(+e.target.value, true));
+$('#time-reset').addEventListener('click', clearScrub);
+$('#time-play').addEventListener('click', () => {
+  state.timelapse = !state.timelapse;
+  $('#time-play').setAttribute('aria-pressed', String(state.timelapse));
+  $('#time-play').textContent = state.timelapse ? '❚❚ Pause' : '▶ Timelapse';
+  if (state.timelapse) {
+    if (state.scrubMin == null) setScrubMinutes(currentBurlingtonMinutes(), false);
+    loop.wake();
+  }
+});
+
+document.querySelectorAll('input[name=season]').forEach(i => i.addEventListener('change', () => {
+  state.seasonMode = i.value;
+  applySky();
+}));
+
+function updateSpatialAudio() {
+  if (!audio.on || !map._loaded) return;
+  const [x, y] = toPx(map.getCenter());
+  const [e, n] = pxToEnu(state.angle, x, y, GROUND_U);
+  const w = state.weatherMode === 'live' ? (state.weather || { kind: 'clear', windMph: 6 }) : { kind: state.weatherMode, windMph: 8 };
+  audio.update({
+    e, n, zoom: map.getZoom(),
+    weather: w.kind, windMph: w.windMph,
+    snow: +getComputedStyle(document.documentElement).getPropertyValue('--snow') || 0,
+    night: +getComputedStyle(document.documentElement).getPropertyValue('--night') || 0,
+    planesNearby: planes.drawn.length,
+  });
+}
+map.on('moveend zoomend', updateSpatialAudio);
+$('#sound-btn').addEventListener('click', () => {
+  const on = audio.toggle();
+  $('#sound-btn').setAttribute('aria-pressed', String(on));
+  if (on) { updateSpatialAudio(); toast('Ambient soundscape on'); }
+  else toast('Soundscape muted');
+});
+
 function applySky() {
-  const live = nightFactor();
-  const night = state.timeMode === 'day' ? 0 : state.timeMode === 'night' ? 1 : live;
+  const simDate = state.scrubMin != null ? new Date(Date.now() + minutesToOffsetMs(state.scrubMin)) : new Date();
+  const sky = skyState(simDate);
+  const night = state.timeMode === 'day' ? 0 : state.timeMode === 'night' ? 1 : sky.night;
+  const golden = state.timeMode === 'live' ? sky.golden : 0;
   document.documentElement.style.setProperty('--night', night.toFixed(3));
-  document.body.classList.toggle('is-night', night > 0.5);
+  document.documentElement.style.setProperty('--golden', golden.toFixed(3));
+  // Place directional sun glow along projected solar azimuth
+  const relRad = ((sky.azDeg - GRID.headings[state.angle]) * Math.PI) / 180;
+  document.documentElement.style.setProperty('--sun-x', `${Math.round(50 + Math.sin(relRad) * 44)}%`);
+  document.documentElement.style.setProperty('--sun-y', `${Math.round(50 - Math.cos(relRad) * 40)}%`);
+
+  const isNight = night > 0.5;
+  document.documentElement.classList.toggle('is-night', isNight);
+  document.body.classList.toggle('is-night', isNight);
+  document.body.classList.toggle('has-golden', golden > 0.02);
+
   buses.night = night; planes.night = night; cars.night = night; moments.night = night; labels.night = night; labels.draw();
-  // in the small hours most windows are dark; a forced night is always an evening
-  lights.set(night, state.timeMode === 'night' ? 1 : litShare(burlingtonClock().s / 3600));
+  const simHour = burlingtonClock(simDate).s / 3600;
+  lights.set(night, state.timeMode === 'night' ? 1 : litShare(simHour));
   const w = state.weatherMode === 'live' ? (state.weather || { kind: 'clear' }) : { kind: state.weatherMode, heavy: false, windMph: 8, windFromDeg: 300 };
   fx.set(w.kind, w.heavy, w.windMph, w.windFromDeg, GRID.headings[state.angle]);
-  const snow = groundSnow(state.weatherMode, state.snowDepth, (state.weather?.kind) === 'snow');
+
+  let snow = groundSnow(state.weatherMode, state.snowDepth, (state.weather?.kind) === 'snow');
+  if (state.seasonMode === 'winter') snow = 1;
+  else if (state.seasonMode === 'summer' || state.seasonMode === 'foliage') snow = 0;
+
+  const autoFoliage = state.seasonMode === 'auto' && snow === 0 && seasonFor(simDate) === 'foliage';
+  const isFoliage = state.seasonMode === 'foliage' || autoFoliage;
+  document.body.classList.toggle('season-foliage', isFoliage);
+
   document.documentElement.style.setProperty('--snow', snow.toFixed(3));
   document.body.classList.toggle('has-snow', snow > 0);
-  // by day with no snow the map's colour filter changes nothing: drop it, and the browser skips a whole pass
-  // over the drawing. The same rounded numbers the stylesheet gets decide it.
-  document.body.classList.toggle('plain-tiles', +night.toFixed(3) === 0 && +snow.toFixed(3) === 0);
-  const t = new Date().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+  // by day with no snow and no foliage filter the drawing carries no colour filter
+  document.body.classList.toggle('plain-tiles', +night.toFixed(3) === 0 && +snow.toFixed(3) === 0 && !isFoliage);
+
+  water.setEnv({
+    night, golden, blueHour: sky.blueHour, snow,
+    windMph: w.windMph, windDeg: w.windFromDeg,
+    sunAzDeg: sky.azDeg, sunAltDeg: sky.altDeg, weather: w.kind,
+  });
+
+  const t = simDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
   const ww = state.weather;
-  const inches = state.weatherMode === 'live' && state.snowDepth != null && state.snowDepth >= 0.01 ? Math.round(state.snowDepth * 39.37) : 0;
-  $('#status').textContent = `Burlington ${t}` + (ww ? ` · ${ww.tempF != null ? ww.tempF + '°F ' : ''}${ww.text.toLowerCase()}` : '')
+  const inches = state.weatherMode === 'live' && state.seasonMode === 'auto' && state.snowDepth != null && state.snowDepth >= 0.01 ? Math.round(state.snowDepth * 39.37) : 0;
+  const wxText = ww ? [ww.tempF != null ? `${ww.tempF}°F` : '', (ww.text || '').toLowerCase()].filter(Boolean).join(' ') : '';
+  $('#status').textContent = `Burlington ${t}` + (wxText ? ` · ${wxText}` : '')
     + (inches ? ` · ${inches}″ of snow on the ground` : '');
+  updateSpatialAudio();
 }
-let weatherAt = -Infinity, weatherTried = -Infinity;      // the last weather that arrived, the last ask
+
+let weatherAt = -Infinity, weatherTried = -Infinity;
 function refreshWeather() {
-  if (document.visibilityState === 'hidden') return;      // nobody is looking: ask when they are
+  if (document.visibilityState === 'hidden') return;
   weatherTried = performance.now();
-  // each is shown as soon as it is in: one slow service does not hold up the other
-  fetchWeather().then(w => { state.weather = w; weatherAt = performance.now(); applySky(); }).catch(() => { /* keep last */ });
-  fetchSnowDepth().then(d => { state.snowDepth = d; applySky(); }).catch(() => { /* keep last */ });
+  fetchWeather().then(w => { state.weather = w; weatherAt = performance.now(); applySky(); }).catch(() => {});
+  fetchSnowDepth().then(d => { state.snowDepth = d; applySky(); }).catch(() => {});
 }
-setInterval(applySky, 30000);
+setInterval(() => { if (!state.timelapse) applySky(); }, 30000);
 setInterval(refreshWeather, 10 * 60000);
-// back in view or back online with no weather from the last ten minutes: ask now (ten seconds apart at most)
 const weatherWake = () => { if (document.visibilityState !== 'hidden' && performance.now() - weatherAt >= 10 * 60000 && performance.now() - weatherTried >= 10000) refreshWeather(); };
 document.addEventListener('visibilitychange', weatherWake); for (const e of ['online', 'pageshow']) addEventListener(e, weatherWake);
 
-// ---------- controls ----------
+// ---------- controls & interactive compass ----------
+$('#compass').addEventListener('click', () => {
+  // Jump straight to North-up (angle 3), or cycle views if already North-up
+  const target = state.angle === 3 ? 0 : 3;
+  rotateTo(target, true, 'compass');
+});
 $('#rot-left').addEventListener('click', () => rotate(-1));
 $('#rot-right').addEventListener('click', () => rotate(1));
 $('#zoom-in').addEventListener('click', () => map.zoomIn());
 $('#zoom-out').addEventListener('click', () => map.zoomOut());
-$('#layers-btn').addEventListener('click', () => { const p = $('#layers'); p.hidden = !p.hidden; $('#layers-btn').setAttribute('aria-expanded', String(!p.hidden)); if (!p.hidden) { hideFix(); closePlacesList(); } });
-document.querySelectorAll('input[name=time]').forEach(i => i.addEventListener('change', () => { state.timeMode = i.value; forgetMoment(); applySky(); saveHash(); }));
+$('#layers-btn').addEventListener('click', () => {
+  const opening = $('#layers').hidden;
+  if (opening) {
+    panels.closeOthers('layers');
+    if (state.scrubMin == null) syncSliderCss(currentBurlingtonMinutes());
+  }
+  $('#layers').hidden = !opening;
+  $('#layers-btn').setAttribute('aria-expanded', String(opening));
+});
+document.querySelectorAll('input[name=time]').forEach(i => i.addEventListener('change', () => {
+  if (i.value !== 'live') { stopTimelapse(); state.scrubMin = null; cars.offsetMs = buses.offsetMs = moments.offsetMs = 0; $('#time-readout').textContent = i.value === 'day' ? 'Day' : 'Night'; $('#time-reset').hidden = true; }
+  else { $('#time-readout').textContent = 'Live'; }
+  state.timeMode = i.value; forgetMoment(); applySky(); saveHash();
+}));
 document.querySelectorAll('input[name=wx]').forEach(i => i.addEventListener('change', () => { state.weatherMode = i.value; applySky(); }));
-// ---------- share a link to this view, save a picture of it ----------
+
+// ---------- share, quick snapshot & Postcard Studio ----------
 let toastTimer;
 function toast(text) {
   const t = $('#toast');
@@ -721,28 +1369,34 @@ $('#share-btn').addEventListener('click', async () => {
   if (how === 'copied') toast('Link to this view copied');
   else if (how === 'failed') toast('Copy the address from the bar above to share this view');
 });
-// the drawing's tiles on screen now, for the picture
 function tilesOnScreen() {
   return [...document.querySelectorAll('.iso-lake-fill, .iso-tiles img')].filter(i => i.complete && i.naturalWidth > 1).map(i => {
     const r = i.getBoundingClientRect();
-    return { src: i.src, x: r.left, y: r.top, w: r.width, h: r.height, under: i.classList.contains('iso-lake-fill') };
+    return { src: i.src, img: i, x: r.left, y: r.top, w: r.width, h: r.height, under: i.classList.contains('iso-lake-fill') };
   }).filter(t => t.x < innerWidth && t.y < innerHeight && t.x + t.w > 0 && t.y + t.h > 0);
+}
+function snapshotOpts(caption = 'isoburlington.com') {
+  const night = +getComputedStyle(document.documentElement).getPropertyValue('--night') || 0;
+  return {
+    width: innerWidth, height: innerHeight, night,
+    snow: document.body.classList.contains('has-snow') ? +getComputedStyle(document.documentElement).getPropertyValue('--snow') || 0 : 0,
+    caption, tiles: tilesOnScreen(),
+    tileUrl: src => (TILE_BASE && src.startsWith(TILE_BASE) ? 'tiles' + src.slice(TILE_BASE.length) : src),
+    layers: [
+      { canvas: $('#water') },
+      { canvas: $('#lights'), blend: 'screen', alpha: +$('#lights').style.opacity || 0 },
+      { canvas: $('#labels') }, { canvas: $('#cars') }, { canvas: $('#buses') },
+      { canvas: $('#moments') }, { canvas: $('#planes') }, { canvas: $('#fx') },
+    ],
+  };
 }
 let snapping = false;
 async function takeSnapshot() {
   if (snapping) return;
   snapping = true; $('#snap-btn').setAttribute('aria-busy', 'true'); $('#snap-btn').disabled = true;
   try {
-    const night = +getComputedStyle(document.documentElement).getPropertyValue('--night') || 0;
-    const { blob, drawn, asked } = await snapshot({
-      width: innerWidth, height: innerHeight, night, snow: document.body.classList.contains('has-snow') ? +getComputedStyle(document.documentElement).getPropertyValue('--snow') || 0 : 0, caption: 'isoburlington.com',
-      tiles: tilesOnScreen(), tileUrl: src => (TILE_BASE && src.startsWith(TILE_BASE) ? 'tiles' + src.slice(TILE_BASE.length) : src),
-      layers: [
-        { canvas: $('#lights'), blend: 'screen', alpha: +$('#lights').style.opacity || 0 },
-        { canvas: $('#labels') }, { canvas: $('#cars') }, { canvas: $('#buses') }, { canvas: $('#moments') }, { canvas: $('#planes') }, { canvas: $('#fx') },
-      ],
-    });
-    if (!blob || (asked && !drawn)) throw new Error('no picture');   // never save a picture with no map in it
+    const { blob, drawn, asked } = await snapshot(snapshotOpts('isoburlington.com'));
+    if (!blob || (asked && !drawn)) throw new Error('no picture');
     const how = await deliver(blob, `isometric-burlington-${new Date().toISOString().slice(0, 10)}.jpg`);
     track('snapshot_saved', { how, tiles: drawn });
     if (how === 'saved') toast('Picture saved');
@@ -752,8 +1406,57 @@ async function takeSnapshot() {
 }
 $('#snap-btn').addEventListener('click', takeSnapshot);
 
-// ---------- tip jar: the Venmo links are in index.html; this counts the clicks ----------
-// auxclick counts a middle-click open too
+// Postcard Studio modal
+const studio = { base: null, framed: null, preset: 'postcard' };
+async function refreshStudioPreview() {
+  if (!studio.base) return;
+  const out = await renderFramedCanvas({
+    baseCanvas: studio.base,
+    preset: studio.preset,
+    title: $('#studio-caption').value,
+    subtitle: `${$('#status').textContent} · isoburlington.com`,
+    northDeg: -GRID.headings[state.angle],
+  });
+  studio.framed = out;
+  const cv = $('#studio-canvas');
+  cv.width = out.width; cv.height = out.height;
+  cv.getContext('2d').drawImage(out, 0, 0);
+}
+async function openStudio() {
+  panels.closeOthers('studio');
+  $('#studio').hidden = false;
+  $('#studio-busy').hidden = false;
+  $('#studio-close').focus();
+  studio.base = await captureBaseCanvas(snapshotOpts(''));
+  $('#studio-busy').hidden = true;
+  if (!studio.base) { toast('Could not capture map for Postcard Studio'); closeStudio(true); return; }
+  await refreshStudioPreview();
+}
+function closeStudio(restoreFocus = false) {
+  if ($('#studio').hidden) return;
+  $('#studio').hidden = true;
+  studio.base = studio.framed = null;
+  if (restoreFocus) $('#layers-btn').focus();
+}
+$('#studio-open').addEventListener('click', openStudio);
+$('#studio-close').addEventListener('click', () => closeStudio(true));
+$('#studio-caption').addEventListener('input', refreshStudioPreview);
+document.querySelectorAll('.studio-presets button').forEach(btn => btn.addEventListener('click', () => {
+  studio.preset = btn.dataset.preset;
+  document.querySelectorAll('.studio-presets button').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+  $('#studio-title-wrap').hidden = studio.preset !== 'postcard';
+  refreshStudioPreview();
+}));
+$('#studio-save').addEventListener('click', async () => {
+  if (!studio.framed) return;
+  try {
+    const how = await exportCanvas(studio.framed, `isometric-burlington-${studio.preset}-${new Date().toISOString().slice(0, 10)}.jpg`);
+    if (how === 'saved') toast('Postcard saved');
+    closeStudio(true);
+  } catch { toast('Could not export postcard'); }
+});
+
+// ---------- tip jar ----------
 for (const ev of ['click', 'auxclick']) {
   $('#tip-link').addEventListener(ev, e => { if (ev === 'click' || e.button === 1) track('tip_clicked', { placement: 'about' }); });
   $('.tip-inline').addEventListener(ev, e => { if (ev === 'click' || e.button === 1) track('tip_clicked', { placement: 'footer' }); });
@@ -761,38 +1464,41 @@ for (const ev of ['click', 'auxclick']) {
 
 // ---------- how to use: a one-time hint, and the ? panel ----------
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
-function showAbout(open) {
+function showAbout(open, restoreFocus = false) {
+  if (open) panels.closeOthers('about');
   $('#about').hidden = !open;
   $('#about-btn').setAttribute('aria-expanded', String(open));
-  if (open) { hideFix(); showMaker(false); closeBuilding(); hideHint(); $('#about-close').focus(); track('about_opened'); }
+  if (open) { hideHint(); $('#about-close').focus(); track('about_opened'); }
+  else if (restoreFocus) $('#about-btn').focus();
 }
 function hideHint() { if (!$('#hint').hidden) { $('#hint').hidden = true; store.set('iso-hint-seen', '1'); } }
 if (!store.get('iso-hint-seen')) {
   $('#hint').hidden = false;
-  // once someone has dragged or zoomed a few times, they've got it
   let moves = 0;
   map.on('dragend', () => { if (++moves >= 2) hideHint(); });
 }
 $('#hint-ok').addEventListener('click', hideHint);
 $('#hint-more').addEventListener('click', () => showAbout(true));
 $('#about-btn').addEventListener('click', () => showAbout($('#about').hidden));
-$('#about-close').addEventListener('click', () => { showAbout(false); $('#about-btn').focus(); });
+$('#about-close').addEventListener('click', () => showAbout(false, true));
 
-// ---------- corrections: a note about the spot under the crosshair ----------
-// one card at a time: the note closes the guide, the place card and the panels, and they close it
-function hideFix() { $('#fix').hidden = true; if ($('#mklist').hidden) $('#fix-aim').hidden = true; }
+// ---------- corrections ----------
+function hideFix(restoreFocus = false) {
+  $('#fix').hidden = true;
+  if ($('#mklist').hidden) $('#fix-aim').hidden = true;
+  if (restoreFocus) $('#about-btn').focus();
+}
 function showFix(open) {
   if (!open) { hideFix(); return; }
-  showMaker(false); showAbout(false); closePlace(); closePlacesList(); closeBuilding(); closeLayers();
-  $('#hint').hidden = true;                 // out of the way for now; it may still show on a later visit
+  panels.closeOthers('fix');
+  $('#hint').hidden = true;
   $('#fix').hidden = $('#fix-aim').hidden = false;
-  // on a phone, a focused box raises the keyboard before the map has been moved: focus the card instead
   (matchMedia('(pointer: coarse)').matches ? $('#fix-title') : $('#fix-note')).focus();
   track('correction_opened');
 }
 $('#fix-open').addEventListener('click', () => showFix(true));
-$('#fix-close').addEventListener('click', () => { showFix(false); $('#about-btn').focus(); });
-$('#fix-cancel').addEventListener('click', () => { showFix(false); $('#about-btn').focus(); });
+$('#fix-close').addEventListener('click', () => hideFix(true));
+$('#fix-cancel').addEventListener('click', () => hideFix(true));
 $('#fix-note').addEventListener('input', e => { $('#fix-send').disabled = !e.target.value.trim(); });
 $('#fix-form').addEventListener('submit', e => {
   e.preventDefault();
@@ -801,20 +1507,29 @@ $('#fix-form').addEventListener('submit', e => {
   if (!c) return;
   track('correction_sent', c);
   $('#fix-note').value = ''; $('#fix-send').disabled = true;
-  showFix(false); $('#about-btn').focus();
+  hideFix(true);
   toast("Thanks, it's on its way.");
 });
 
+// Register all exclusive panels with PanelManager (registration order = Escape dismissal priority)
+panels.register('studio', { isOpen: () => !$('#studio').hidden, close: r => closeStudio(r) });
+panels.register('place', { isOpen: () => !$('#place').hidden, close: r => closePlace(r) });
+panels.register('bldg', { isOpen: () => !$('#bldg').hidden || $('#map').classList.contains('looking'), close: r => closeBuilding(r) });
+panels.register('mklist', { isOpen: () => !$('#mklist').hidden, close: r => showMaker(false, r) });
+panels.register('fix', { isOpen: () => !$('#fix').hidden, close: r => hideFix(r) });
+panels.register('about', { isOpen: () => !$('#about').hidden, close: r => showAbout(false, r) });
+panels.register('placesList', { isOpen: () => !$('#places-list').hidden, close: r => closePlacesList(r) });
+panels.register('layers', { isOpen: () => !$('#layers').hidden, close: r => closeLayers(r) });
+panels.register('tour', { isOpen: () => !$('#tour-bar').hidden, close: r => closeTour(r) });
+panels.register('hunt', { isOpen: () => !$('#hunt-bar').hidden, close: r => closeHunt(r) });
+panels.register('era', { isOpen: () => !$('#era-bar').hidden, close: () => setEraMode(false), exclusive: false });
+panels.register('vlist', { isOpen: () => !$('#vlist').hidden, close: () => closeVisitorList(), exclusive: false });
+
 addEventListener('keydown', e => {
-  if (e.key === 'Escape' && !$('#place').hidden) { closePlace(); return; }
-  if (e.key === 'Escape' && !$('#bldg').hidden) { closeBuilding(); $('#map').focus(); return; }
-  if (e.key === 'Escape' && $('#map').classList.contains('looking')) { closeBuilding(); return; }   // a lookup still out
-  if (e.key === 'Escape' && !$('#mklist').hidden) { showMaker(false); $('#places-btn').focus(); return; }
-  if (e.key === 'Escape' && !$('#fix').hidden) { showFix(false); $('#about-btn').focus(); return; }
-  if (e.key === 'Escape' && !$('#about').hidden) { showAbout(false); $('#about-btn').focus(); return; }
-  if (e.key === 'Escape' && !$('#places-list').hidden) { closePlacesList(); $('#places-btn').focus(); return; }
-  if (e.key === 'Escape' && !$('#vlist').hidden) { closeVisitorList(); return; }
-  // typing, not a shortcut (any box that takes text; a focused checkbox or radio still lets the keys through)
+  if (e.key === 'Escape') {
+    if (panels.handleEscape()) return;
+    if (state.follow) { stopFollow(); return; }
+  }
   if (e.target.closest('textarea, select, [contenteditable]') || (e.target.matches('input') && !/^(checkbox|radio|button|submit|range)$/.test(e.target.type))) return;
   if (e.key === '?') { showAbout($('#about').hidden); return; }
   if (e.key === 'r' || e.key === ']') rotate(1);
@@ -825,14 +1540,12 @@ addEventListener('keydown', e => {
 // ---------- boot ----------
 async function loadManifest() {
   if (!TILE_BASE) return null;
-  // the site ships a copy of the tile bucket's manifest (the bucket's public address sends no CORS headers).
-  // The build also writes it into the page, so the first tiles do not wait for a second request.
   if (window.ISO_CONFIG.manifest) return window.ISO_CONFIG.manifest;
   try { const r = await fetch('manifest.json', { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch { return null; }
 }
 
 (async function boot() {
-  const wantFix = new URLSearchParams(location.hash.slice(1)).has('fix');   // read before anything rewrites the address
+  const wantFix = new URLSearchParams(location.hash.slice(1)).has('fix');
   const listCode = readList(location.hash);
   state.manifest = await loadManifest();
   if (places.list.length) offerPlaces();
@@ -840,14 +1553,12 @@ async function loadManifest() {
   $('#drawing').hidden = !!any;
   const h = readViewHash(location.hash);
   if (h && h.t !== 'live') { state.timeMode = h.t; document.querySelector(`input[name=time][value=${h.t}]`).checked = true; }
-  // a link can ask for a local moment; fireworks and the holiday lights are night things
   state.moment = moments.forced = readMoment(location.hash);
-  if (state.moment && !moments.on) { moments.on = true; $('#show-moments').checked = true; }   // asked for by name: show it, still
+  if (state.moment && !moments.on) { moments.on = true; $('#show-moments').checked = true; }
   if (state.moment && state.moment !== 'champ' && !(h && h.t !== 'live')) { state.timeMode = 'night'; $('input[name=time][value=night]').checked = true; }
   if (h) showAngle(h.a, [h.x, h.y], h.z);
   else {
     showAngle(listCode ? listAngle(location.hash) : 0, null);
-    // open on downtown and the waterfront, or on the moment a link asks for
     if (any) {
       const [lat, lon, u, z] = state.moment === 'fireworks' ? [...FW_SITE, 200, -1.75] : state.moment === 'champ' ? [...CHAMP_SPOTS[0], 0, -1.25] : [44.4759, -73.2160, 32, -2.5];
       const [x, y] = latLonToPx(state.angle, lat, lon, u);
@@ -856,16 +1567,13 @@ async function loadManifest() {
       map.fitBounds(L.latLngBounds(grid.angles[state.angle].region.map(([x, y]) => toLL(x, y))), { padding: [40, 40], animate: false });
     }
   }
-  // the About page's "tell me what's wrong" link opens the note; the link itself is not kept
   if (wantFix) { saveHash(); showFix(true); }
-  // a visitor's list in the link: show it, and fit it to the screen unless the link also names a view
   if (listCode && showVisitorList(listCode, !h)) track('list_opened', { items: vlist.list.items.length });
   else if (listCode) toast('This list link looks cut short: ask for it again');
-  // the names and the rest wait for this first screen of tiles, or for nothing if no tile is on its way
-  // (nothing drawn yet, or a view with none of the main drawing in it)
   if (!state.layer || !state.layer.isLoading()) afterTiles.open();
   setPaper();
+  syncSliderCss(currentBurlingtonMinutes());
   refreshWeather();
   $('#sun').textContent = `Sunset ${sunset().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })}`;
-  window.__iso = { map, state, rotate, goTo, toPx, onMap, latLonToPx, buses, planes, cars, lights, labels, moments, places, snapshot, applySky };
+  window.__iso = { map, state, rotate, goTo, toPx, onMap, latLonToPx, buses, planes, cars, lights, labels, moments, water, places, audio, loop, panels, snapshot, applySky, startTour, startHunt, setEraMode, setEraYear, stopFollow };
 })();

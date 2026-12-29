@@ -1,0 +1,175 @@
+// Unit tests for the modular viewer upgrades: hybrid local search, sky/seasons/scrubber,
+// exclusive panel manager, aircraft classification, 3D building prism geometry, and guided tours.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { buildLocalIndex, searchLocal, mergeSearchResults } from '../viewer/search.js';
+import { skyState, seasonFor, formatMinutes } from '../viewer/sky.js';
+import { PanelManager } from '../viewer/panels.js';
+import { aircraftKind } from '../viewer/planes.js';
+import { prismGeometry } from '../viewer/buildings.js';
+import { TOURS, resolveTour } from '../viewer/tours.js';
+import { llaToEnu } from '../viewer/geo.js';
+import { isOpenWater, isShelteredHarbor, distToBreakwater, pointOfSail, halton } from '../viewer/water.js';
+import { eraColor, milestoneForYear, resolveBuildingYears } from '../viewer/eras.js';
+import { pickHuntDeck, evaluateGuess, formatHuntScorecard } from '../viewer/hunt.js';
+import { renderOgSvg, escapeXml } from '../api/og.js';
+
+const labels = JSON.parse(fs.readFileSync(new URL('../viewer/labels.json', import.meta.url), 'utf8'));
+const places = labels.places.map(([name, note, lat, lon, h]) => ({ name, note, lat, lon, h, offered: true }));
+
+test('hybrid local search ranks Church Street and Church Street Marketplace at the top for "Church"', () => {
+  const index = buildLocalIndex(places, labels);
+  const hits = searchLocal(index, 'Church', 6);
+  assert.ok(hits.length >= 2, `found ${hits.length} local hits for "Church"`);
+  const topNames = hits.slice(0, 2).map(h => h.name);
+  assert.ok(topNames.includes('Church Street Marketplace'), `top hits: ${topNames}`);
+  assert.ok(topNames.includes('Church Street'), `top hits: ${topNames}`);
+  // Merging remote Nominatim churches keeps local landmarks first and deduplicates identical names
+  const remote = [
+    { display_name: 'Church Street Marketplace, Burlington, Vermont', lat: '44.4787', lon: '-73.2127' },
+    { display_name: 'First Congregational Church, Burlington, Vermont', lat: '44.4781', lon: '-73.2089' },
+  ];
+  const merged = mergeSearchResults(hits, remote, 6);
+  assert.equal(merged.filter(m => m.name === 'Church Street Marketplace').length, 1, 'deduplicates marketplace');
+  assert.equal(merged[0].local, true, 'local curated match stays first');
+});
+
+test('skyState computes day, golden hour, and night accurately for Burlington', () => {
+  const noon = skyState(new Date('2026-06-15T16:30:00Z'));        // 12:30 PM EDT
+  const sunsetTime = skyState(new Date('2026-06-16T00:25:00Z'));  // ~8:25 PM EDT near solstice sunset
+  const midnight = skyState(new Date('2026-06-16T05:00:00Z'));    // 1:00 AM EDT
+  assert.equal(noon.night, 0);
+  assert.equal(noon.golden, 0);
+  assert.ok(sunsetTime.golden > 0.3, `golden hour peaks near sunset (${sunsetTime.golden})`);
+  assert.equal(midnight.night, 1);
+  assert.equal(seasonFor(new Date('2026-10-12T16:00:00Z')), 'foliage');
+  assert.equal(seasonFor(new Date('2026-01-15T16:00:00Z')), 'winter');
+  assert.equal(seasonFor(new Date('2026-07-15T16:00:00Z')), 'summer');
+  assert.equal(formatMinutes(0), '12:00 AM');
+  assert.equal(formatMinutes(720), '12:00 PM');
+  assert.equal(formatMinutes(17 * 60 + 30), '5:30 PM');
+});
+
+test('PanelManager enforces exclusivity and Escape priority', () => {
+  const open = new Set();
+  const pm = new PanelManager();
+  pm.register('about', { isOpen: () => open.has('about'), close: () => open.delete('about') });
+  pm.register('placesList', { isOpen: () => open.has('placesList'), close: () => open.delete('placesList') });
+  pm.register('layers', { isOpen: () => open.has('layers'), close: () => open.delete('layers') });
+
+  open.add('placesList');
+  pm.closeOthers('about');
+  open.add('about');
+  assert.equal(open.has('placesList'), false, 'opening about closes placesList');
+  assert.equal(open.has('about'), true);
+  assert.equal(pm.handleEscape(), 'about');
+  assert.equal(open.size, 0);
+});
+
+test('aircraftKind classifies Burlington aircraft types into distinct silhouettes', () => {
+  assert.equal(aircraftKind('F35'), 'fighter');
+  assert.equal(aircraftKind('C172'), 'prop');
+  assert.equal(aircraftKind('R44'), 'heli');
+  assert.equal(aircraftKind('UH60'), 'heli');
+  assert.equal(aircraftKind('A320'), 'jet');
+});
+
+test('prismGeometry extrudes 3D base, roof, and vertical edges for tall buildings', () => {
+  const ring = [[0, 0], [20, 0], [20, 15], [0, 15]];
+  const tall = prismGeometry(ring, 30, 55, 0);
+  assert.equal(tall.roof.length, 4);
+  assert.equal(tall.base.length, 4);
+  assert.equal(tall.walls.length, 4);
+  assert.ok(tall.roof[0][1] < tall.base[0][1], 'roof projects higher up on screen than base');
+  const flat = prismGeometry(ring, 30, 30, 0);
+  assert.equal(flat.base, null);
+  assert.equal(flat.walls.length, 0);
+});
+
+test('guided tours resolve every stop with valid isometric angles', () => {
+  assert.ok(TOURS.length >= 3);
+  for (const raw of TOURS) {
+    const t = resolveTour(raw, places);
+    assert.ok(t.stops.length >= 3, `${t.title} has at least 3 resolved stops`);
+    for (const s of t.stops) {
+      assert.ok([0, 1, 2, 3].includes(s.angle), `valid angle on ${s.name}`);
+      assert.ok(Number.isFinite(s.lat) && Number.isFinite(s.lon), `coords on ${s.name}`);
+    }
+  }
+});
+
+test('Lake Champlain water mask excludes breakwaters, marina, Juniper Island, and land while distinguishing sheltered harbor', () => {
+  const enu = (la, lo) => llaToEnu(la, lo, -0.9).slice(0, 2);
+  assert.equal(isOpenWater(...enu(44.4760, -73.2125)), false, 'downtown land excluded');
+  assert.equal(isOpenWater(...enu(44.4758, -73.22543)), false, 'main breakwater stone excluded');
+  assert.equal(isOpenWater(...enu(44.48055, -73.22978)), false, 'north breakwater light excluded');
+  assert.equal(isOpenWater(...enu(44.4802, -73.2254)), false, 'Burlington Harbor Marina excluded');
+  assert.equal(isOpenWater(...enu(44.4502, -73.2760)), false, 'Juniper Island excluded');
+  assert.ok(distToBreakwater(...enu(44.4758, -73.22543)) < 1, 'breakwater distance near zero on stone');
+
+  const inner = enu(44.4755, -73.2238);
+  assert.equal(isOpenWater(...inner), true, 'inner harbor open water included');
+  assert.equal(isShelteredHarbor(...inner), true, 'inner harbor recognized as sheltered');
+
+  const broad = enu(44.4755, -73.2385);
+  assert.equal(isOpenWater(...broad), true, 'broad Burlington Bay included');
+  assert.equal(isShelteredHarbor(...broad), false, 'broad lake outside breakwater is unsheltered');
+});
+
+test('Halton 2D sampling has near-zero diagonal correlation and pointOfSail classifies sailing angles', () => {
+  let sx = 0, sy = 0, sxy = 0, sxx = 0, syy = 0;
+  const N = 200;
+  for (let i = 1; i <= N; i++) {
+    const x = halton(i, 2), y = halton(i, 3);
+    sx += x; sy += y; sxy += x * y; sxx += x * x; syy += y * y;
+  }
+  const corr = (N * sxy - sx * sy) / Math.sqrt((N * sxx - sx * sx) * (N * syy - sy * sy));
+  assert.ok(Math.abs(corr) < 0.08, `Halton x/y correlation should be near zero (got ${corr.toFixed(3)})`);
+
+  assert.equal(pointOfSail(320, 270).label, 'Close-hauled');
+  assert.equal(pointOfSail(0, 270).label, 'Beam reach');
+  assert.equal(pointOfSail(45, 270).label, 'Broad reach');
+  assert.equal(pointOfSail(90, 270).label, 'Running downwind');
+});
+
+test('Architectural Era resolver maps historic landmarks, honors exact parcel years, and colors era bands', () => {
+  const flynnEnu = llaToEnu(44.47547, -73.21304, 30);
+  const sample = [
+    { ring: [[flynnEnu[0], flynnEnu[1]], [flynnEnu[0] + 10, flynnEnu[1]]], base: 30, top: 48 },
+    { ring: [[0, 0], [10, 0]], base: 30, top: 38 },
+  ];
+  const modeled = resolveBuildingYears(sample);
+  assert.equal(modeled[0], 1930, 'The Flynn footprint resolves to 1930');
+  const exact = resolveBuildingYears(sample, [0, 1888]);
+  assert.equal(exact[1], 1888, 'explicit parcel YearBuilt overrides district model');
+  assert.equal(milestoneForYear(1930).name, 'The Flynn');
+  assert.match(eraColor(1870), /^rgba\(204,82,58,/);
+  assert.match(eraColor(2015), /^rgba\(78,142,224,/);
+});
+
+test('Scavenger Hunt builds deterministic 5-clue decks, evaluates guesses, and formats emoji scorecards', () => {
+  const deck = pickHuntDeck(5, 42);
+  assert.equal(deck.length, 5);
+  assert.equal(new Set(deck.map(c => c.name)).size, 5, 'all 5 clues are unique');
+  const target = deck[0];
+  const hit = evaluateGuess(target, target.e + 20, target.n - 15, false, 1);
+  assert.equal(hit.found, true);
+  assert.equal(hit.points, 200);
+  assert.equal(hit.badge, '🟩');
+  const miss = evaluateGuess(target, target.e - 1200, target.n, false, 1);
+  assert.equal(miss.found, false);
+  assert.match(miss.message, /to the east/);
+  const card = formatHuntScorecard([{ badge: '🟩' }, { badge: '🟨' }, { badge: '⬜' }], 360, 'https://isoburlington.com/');
+  assert.match(card, /🟩🟨⬜/);
+  assert.match(card, /360\/600/);
+});
+
+test('/api/og renders valid 1200x630 SVG travel-poster card with safe XML escaping', () => {
+  const svg = renderOgSvg({ title: 'Church St & <Lake>', sub: 'Burlington "Sunset"', mode: 'fireworks' });
+  assert.match(svg, /^<\?xml/);
+  assert.match(svg, /width="1200" height="630"/);
+  assert.match(svg, /WATERFRONT FIREWORKS/);
+  assert.match(svg, /Church St &amp; &lt;Lake&gt;/);
+  assert.equal(escapeXml(`<script>"'&`), '&lt;script&gt;&quot;&#39;&amp;');
+});

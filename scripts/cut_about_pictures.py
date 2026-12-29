@@ -97,6 +97,8 @@ def main():
     cut_centered(0, -7200, -4680, 1440, 900, "about-winooski-rotary")
 
     # Change-log clickable thumbnails (480x300 2x = 1:1 map pixels, 240x150 1x)
+    # Dec 29: Living world upgrades (time scrubber, seasons, Ride-Along, soundscape, tours, Postcard Studio)
+    cut_centered(0, -240, 140, 480, 300, "log-living-world")
     # Dec 29: Shelburne, Shelburne Point, Essex and Charlotte go live (Shelburne Farm Barn)
     cut_centered(0, 40425, 7645, 480, 300, "log-new-towns", kind="ext-shelburne-a0-1")
     # Dec 29: Cached HTTP/2 tiles, retry fixes, and Lake Champlain bay gap filled (waterfront & lake, view 3)

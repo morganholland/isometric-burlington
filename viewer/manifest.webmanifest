@@ -1,0 +1,17 @@
+{
+  "name": "Isometric Burlington",
+  "short_name": "Iso Burlington",
+  "description": "Burlington, South Burlington and Winooski, Vermont, drawn as an interactive isometric city map with live weather, sunset, buses, Amtrak and planes.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#2f4553",
+  "theme_color": "#2f4553",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

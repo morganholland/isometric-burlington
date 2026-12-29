@@ -56,19 +56,34 @@ export function champAt(epochS) {
 
 // ---------- drawing ----------
 export class MomentLayer {
-  constructor(canvas, map, toLL, getAngle, inRegion) {
-    Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle, inRegion });
+  constructor(canvas, map, toLL, getAngle, inRegion, loop = null) {
+    Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle, inRegion, loop });
     // like the cars, these start switched off for people who ask for less motion
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.on = !this.reduced; this.forced = null; this.night = 0; this.offsetMs = 0; this.zooming = false;
+    this.on = !this.reduced; this.forced = null; this.night = 0; this.offsetMs = 0; this.zooming = false; this.needsClear = false;
     this.shells = []; this.sparks = []; this.nextShell = 0; this.bulbs = null; this.champBox = null;
     this.drawn = { fireworks: 0, champ: false, holiday: 0 };
-    this.onShown = () => {}; this.onFrame = () => {};
+    this.onShown = () => {}; this.onFrame = () => {}; this.onBurst = () => {};
     this.last = performance.now();
     this.resize(); addEventListener('resize', () => this.resize());
-    map.on('zoomstart', () => { this.zooming = true; });
-    map.on('zoomend', () => { this.zooming = false; });
-    requestAnimationFrame(t => this.frame(t));
+    map.on('zoomstart', () => { this.zooming = true; this.clearIdle(); });
+    map.on('zoomend', () => { this.zooming = false; this.loop?.wake(); });
+    map.on('move', () => this.loop?.wake());
+    if (loop) loop.add('moments', this);
+    else {
+      const step = t => { requestAnimationFrame(step); if (this.isActive()) this.frame(t); else if (this.needsClear) this.clearIdle(); };
+      requestAnimationFrame(step);
+    }
+  }
+  isActive() {
+    return this.on && this.map._loaded && !this.zooming;
+  }
+  clearIdle() {
+    this.ctx.clearRect(0, 0, innerWidth, innerHeight);
+    this.drawn = { fireworks: 0, champ: false, holiday: 0 };
+    this.champBox = null;
+    this.shells.length = 0; this.sparks.length = 0;
+    this.needsClear = false;
   }
   resize() {
     const d = Math.min(devicePixelRatio || 1, 2);
@@ -118,7 +133,7 @@ export class MomentLayer {
     return B;
   }
   frame(t) {
-    requestAnimationFrame(tt => this.frame(tt));
+    this.needsClear = true;
     const dt = Math.min(0.05, (t - this.last) / 1000); this.last = t;
     const { ctx } = this;
     ctx.clearRect(0, 0, innerWidth, innerHeight);
@@ -188,6 +203,7 @@ export class MomentLayer {
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.stroke();
       if (k >= 1) {
         s.done = true;
+        this.onBurst(s.e, s.n, s.hue);
         const n = 70, speed = s.kind === 'willow' ? 38 : 58;
         for (let i = 0; i < n; i++) {
           // an even spread over a sphere

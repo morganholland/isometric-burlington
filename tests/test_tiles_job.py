@@ -186,6 +186,46 @@ def test_a_failed_read_of_the_tile_index_stops_the_job_and_leaves_it_alone(monke
     assert store["manifest.json"] == before
 
 
+def test_harmonize_seam_reduces_brightness_jump_and_preserves_interior():
+    import numpy as np
+    import tiles
+
+    neighbor = Image.new("RGBA", (128, 128), (120, 140, 160, 255))
+    block = Image.new("RGBA", (128, 128), (180, 140, 160, 255))
+    out = tiles.harmonize_seam(block, neighbor, side="left", band=32, strength=0.8)
+    arr = np.asarray(out)
+    # Seam column moved strongly toward neighbor's R=120; interior past band stays R=180
+    assert abs(int(arr[64, 0, 0]) - 132) <= 2
+    assert int(arr[64, 64, 0]) == 180
+
+
+def test_normalize_water_shifts_only_masked_water_pixels():
+    import numpy as np
+    import tiles
+
+    block = Image.new("RGBA", (64, 64), (40, 100, 150, 255))
+    mask = np.zeros((64, 64), dtype=bool)
+    mask[:, :32] = True
+    out = tiles.normalize_water(block, mask, target_rgb=(20, 80, 130), blend=0.5)
+    arr = np.asarray(out)
+    assert tuple(arr[10, 10, :3]) == (30, 90, 140)   # water shifted halfway toward target
+    assert tuple(arr[10, 48, :3]) == (40, 100, 150)  # land untouched
+
+
+def test_harmonize_grid_blends_adjacent_blocks():
+    import numpy as np
+    import tiles
+
+    blocks = {
+        (0, 0): Image.new("RGBA", (64, 64), (100, 100, 100, 255)),
+        (1, 0): Image.new("RGBA", (64, 64), (160, 100, 100, 255)),
+    }
+    out = tiles.harmonize_grid(blocks, band=16, strength=0.5)
+    assert set(out.keys()) == {(0, 0), (1, 0)}
+    seam_r = int(np.asarray(out[(1, 0)])[32, 0, 0])
+    assert abs(seam_r - 130) <= 2
+
+
 def test_promote_ext_moves_preview_entries_to_live_without_recutting(monkeypatch, tmp_path):
     job, store, puts = setup(monkeypatch, tmp_path, [])
     store["manifest.json"] = json.dumps({
