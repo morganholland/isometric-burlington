@@ -354,3 +354,22 @@ def test_the_extension_notebook_stops_at_the_owners_ten_hour_mark_and_names_its_
     src = "\n".join("".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code")
     assert "MAX_HOURS = 10 " in src and "'--max-hours', str(MAX_HOURS)" in src
     assert "'--run', f'{AREA}-a{ANGLE}'" in src and "'--angle', str(ANGLE)" in src
+
+
+def test_progress_carries_the_hour_limit_and_a_crash_keeps_the_counts_for_the_queue(world, monkeypatch):
+    """docs/PLAN-laptop-off-runs.md R6 and R8: the drawing queue reads both from progress.json."""
+    store, _, go = world
+    go(limit=1, max_hours=7)
+    p = json.loads(store["runs/r1/progress.json"])
+    assert p["max_hours"] == 7 and p["drawn_now"] == 1
+    monkeypatch.setattr(CR.torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(CR, "gpu_facts", lambda: {"gpu": "test", "gpu_gb": 22.0})
+    monkeypatch.setattr(CR, "R2Store", lambda: type("S", (), {"get": lambda self, k: store.get(k),
+                                                              "put": lambda self, k, d, c: store.put(k, d, c)})())
+    for k in CR.SECRETS:
+        monkeypatch.setenv(k, "x" * 8)
+    monkeypatch.setitem(sys.modules, "qwen", None)              # the model code is missing: the session crashes
+    with pytest.raises(SystemExit):
+        CR.main(["--area", "t", "--run", "r1"])
+    after = json.loads(store["runs/r1/progress.json"])
+    assert after["state"] == "failed" and after["drawn_now"] == 1 and after["max_hours"] == 7 and after["blocks"] == p["blocks"]

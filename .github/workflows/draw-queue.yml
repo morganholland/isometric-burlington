@@ -22,8 +22,8 @@ jobs:
         with: { python-version: '3.12' }
       - id: q
         run: |
-          echo "on=$(jq -r '.enabled or (.probe // false)' queue/draw-queue.json)" >> "$GITHUB_OUTPUT"
-          echo "probe=$(jq -r '.probe // false' queue/draw-queue.json)" >> "$GITHUB_OUTPUT"
+          echo "on=$(jq -r '(.enabled == true) or ((.probe | type) == "number")' queue/draw-queue.json)" >> "$GITHUB_OUTPUT"
+          echo "probe=$(jq -r 'if (.probe | type) == "number" then (.probe | floor) else false end' queue/draw-queue.json)" >> "$GITHUB_OUTPUT"
       - if: steps.q.outputs.on == 'true'
         run: pip install -q google-colab-cli==0.8.1 boto3
       - name: Sign in to Colab
@@ -39,7 +39,8 @@ jobs:
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: python3 pipeline/drawqueue.py probe --minutes "${{ steps.q.outputs.probe }}"
+          MINUTES: ${{ steps.q.outputs.probe }}
+        run: python3 pipeline/drawqueue.py probe --minutes "$MINUTES"
       - name: Tick
         if: steps.q.outputs.on == 'true'
         env:

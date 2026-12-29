@@ -155,7 +155,7 @@ def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, str
                            f"the new blocks could not be joined to them. If they belong to a piece of new ground listed ahead of {area!r}, "
                            f"draw that piece in view {angle} first")
     res = {"run": run_name, "draw_run": draw_run, "area": area, "angle": angle, "blocks": len(blocks), "drawn_before": len(blocks) - len(todo),
-           "drawn_now": 0, "state": "running", **gpu_facts()}
+           "drawn_now": 0, "state": "running", "max_hours": max_hours, **gpu_facts()}
 
     def progress(state, detail=""):
         res["state"] = state
@@ -237,7 +237,9 @@ def main(argv=None):
     except Exception as e:  # noqa: BLE001
         res = {"state": "failed", "error": scrub(f"{type(e).__name__}: {e}"), "trace": scrub(traceback.format_exc())[-6000:], **gpu_facts()}
         try:    # so a watcher of progress.json can tell a crash from a run still going
-            store.put(f"runs/{a.run}/progress.json", json.dumps({"run": a.run, "state": "failed", "detail": type(e).__name__,
+            was = json.loads(store.get(f"runs/{a.run}/progress.json") or b"{}")     # keep the counts: the queue reads them
+            kept = {k: was[k] for k in ("blocks", "drawn_before", "drawn_now", "max_hours") if k in was}
+            store.put(f"runs/{a.run}/progress.json", json.dumps({**kept, "run": a.run, "state": "failed", "detail": type(e).__name__,
                                                                   "t": time.time()}).encode(), "application/json")
         except Exception:  # noqa: BLE001
             pass
