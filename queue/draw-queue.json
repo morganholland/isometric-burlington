@@ -2,6 +2,27 @@
   "enabled": false,
   "min_units": 300,
   "gpu": "L4",
-  "runs": [],
+  "runs": [
+    {
+      "area": "colchester",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "colchester",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "colchester",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "colchester",
+      "angle": 3,
+      "max_hours": 30
+    }
+  ],
   "probe": 20
 }
