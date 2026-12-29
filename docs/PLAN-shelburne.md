@@ -108,6 +108,28 @@ Whole Essex would be 337 blocks and whole Charlotte 390. Whether to draw the cor
 call (asked on a decision card); the cores are subsets, so their renders and drawing are not wasted either way.
 Coverage tests for these: jobs `render-test-essex`, `render-test-charlotte`, `render-test-shelburne2`.
 
+## Colchester (measured 2026-12-29, nothing rendered or drawn)
+Morgan asked only for a measurement and a coverage check. Not yet in `pipeline/ext.py`; adding it there is the
+first step if he says draw. Measured with the same rule as `ext.blocks()`, after every existing piece.
+
+- **Outline measured:** Colchester's boundary (Nominatim relation "Colchester, Chittenden County, Vermont") cut to
+  three boxes (south, west, north, east), `lake_buffer_m=500`:
+  `(44.480, -73.300, 44.578, -73.185)` the Malletts Bay shore, Malletts Head and the north shore;
+  `(44.480, -73.185, 44.560, -73.136)` Severance Corners and the village;
+  `(44.552, -73.320, 44.582, -73.298)` the causeway out to the cut.
+- **Size: 181 new blocks** (44, 45, 45, 47 per view). Without the causeway 158 (38, 39, 40, 41); the causeway is
+  about 20 blocks, nearly all lake. At the real rates so far (18 to 24 minutes a block on a Colab L4) that is
+  about 55 to 72 hours, about 100 to 135 Colab units.
+- **Already on the live map:** the south of town (Airport Park, Porters Point, Exit 16, Fort Ethan Allen, St
+  Michael's) lies in live blocks, so it adds nothing. The whole town would be 317 blocks; a plain box to
+  44.585 N and 73.125 W is 197.
+- **Coverage test passed:** job `render-test-colchester` (11 spots plus Church St): 12 of 12 frames rendered, no
+  empty pixels, full photogrammetry at the village, Severance Corners, the bay's south, west and north shores,
+  Malletts Head and on the causeway itself. No gaps found.
+- **Risk to check before drawing:** the bay is a large stretch of open water further north than the map has drawn
+  (R8, lake pinning), and the marsh at the Winooski delta and Colchester Bog is the kind of ground the model
+  turned into oversized ponds in Charlotte.
+
 ## What it is
 The map grows south along the lake to take in Shelburne village, Shelburne Farms and Shelburne Museum, at
 today's normal detail (23 cm per pixel), in all four views. The rest of Shelburne is a later piece.
