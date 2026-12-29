@@ -1,7 +1,10 @@
 # Plan: drawing runs that need no laptop
 
 ## Status (2026-12-29)
-- **Built, switched off:** the queue's decisions (`pipeline/drawqueue.py`, tests R1 to R14), the half-hourly
+- **Switched on 2026-12-29 about 5:30 PM Eastern** with Charlotte's third and fourth sides (charlotte-west views 2
+  and 3). The Charlotte thread ended its browser session at 5:26 PM; the queue takes the side over once the
+  45-minute rule clears (first start expected at the 6:37 PM check).
+- **Built:** the queue's decisions (`pipeline/drawqueue.py`, tests R1 to R14), the half-hourly
   workflow (`.github/workflows/draw-queue.yml`) and an empty run list (`queue/draw-queue.json`, `"enabled": false`).
 - **Proven (R10, 2026-12-29):** a Colab session keeps running with nothing attached. The proof session was started
   from GitHub at 4:58 PM Eastern, the workflow left two minutes later, and the session wrote all 20 one-minute
