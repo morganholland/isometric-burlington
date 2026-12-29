@@ -1,9 +1,12 @@
 # Plan: drawing runs that need no laptop
 
 ## Status (2026-12-29)
-- **Switched on 2026-12-29 about 5:30 PM Eastern** with Charlotte's third and fourth sides (charlotte-west views 2
-  and 3). The Charlotte thread ended its browser session at 5:26 PM; the queue takes the side over once the
-  45-minute rule clears (first start expected at the 6:37 PM check).
+- **Switched off again 2026-12-29 6:40 PM Eastern.** The queue went on at 5:30 PM with Charlotte's two sides, and
+  its two tries to start view 2 (6:20 and 6:32 PM) both failed the same way: Colab answered "HTTP 503 while
+  allocating L4" to the command-line tool, each time after its own retries. Nothing was left running. The Charlotte
+  thread went back to drawing in Chrome. Open question: is that Colab being out of L4 machines for a while, or does
+  the tool's request for an L4 never work on this account? (The proof session was a CPU one.) The run list stays
+  in the file for when it is switched back on.
 - **Built:** the queue's decisions (`pipeline/drawqueue.py`, tests R1 to R14), the half-hourly
   workflow (`.github/workflows/draw-queue.yml`) and an empty run list (`queue/draw-queue.json`, `"enabled": false`).
 - **Proven (R10, 2026-12-29):** a Colab session keeps running with nothing attached. The proof session was started
