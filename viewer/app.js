@@ -222,7 +222,9 @@ let searchCtl;
 async function search(q) {
   searchCtl?.abort(); searchCtl = new AbortController();
   const url = new URL('https://nominatim.openstreetmap.org/search');
-  url.search = new URLSearchParams({ q, format: 'jsonv2', limit: '6', viewbox: [0, 1, 2, 3].some(a => extFor(a).some(e => e.area === 'essex-core')) ? '-73.33,44.55,-73.02,44.36' : '-73.33,44.55,-73.10,44.39', bounded: '1', addressdetails: '0' });
+  const hasArea = name => [0, 1, 2, 3].some(a => extFor(a).some(e => e.area === name));
+  const viewbox = hasArea('charlotte-west') ? '-73.34,44.55,-73.02,44.25' : hasArea('essex-core') ? '-73.33,44.55,-73.02,44.36' : '-73.33,44.55,-73.10,44.39';
+  url.search = new URLSearchParams({ q, format: 'jsonv2', limit: '6', viewbox, bounded: '1', addressdetails: '0' });
   const r = await fetch(url, { signal: searchCtl.signal, headers: { 'Accept-Language': 'en' } });
   return r.ok ? r.json() : [];
 }
