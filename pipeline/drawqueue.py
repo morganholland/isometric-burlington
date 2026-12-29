@@ -129,7 +129,8 @@ def parse_usage(text):
 
 def public(text):
     """Tool output safe for a public log or bucket: no e-mail addresses, tokens or long opaque strings."""
-    text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<email>", text or "")
+    text = "\n".join(ln for ln in (text or "").splitlines() if "OS keyring" not in ln)   # runner noise on every call
+    text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<email>", text)
     text = re.sub(r"(?i)bearer\s+\S+", "Bearer <hidden>", text)
     text = re.sub(r"(?i)(token|key|secret|authorization)([=:\s\"']+)(?!Bearer <hidden>)[^\s\"'&]+", r"\1\2<hidden>", text)
     return re.sub(r"[A-Za-z0-9_\-./+]{40,}", "<hidden>", text)[-3000:]
@@ -145,6 +146,35 @@ def colab(*args, timeout=180):
         return 124, got.decode("utf-8", "replace") if isinstance(got, bytes) else got
 
 
+def endpoints(colab, hardware=None):
+    """The machines open on the account right now, from `colab sessions`, optionally only those of one hardware
+    kind ("L4", "CPU"). None if Colab did not say."""
+    rc, out = colab("sessions")
+    if rc != 0:
+        return None
+    found = re.findall(r"^\[[^\]]*\]\s+(\S+)\s+\|\s*Hardware:\s*(\S+)", out, re.M)
+    return {e for e, h in found if hardware is None or h.upper() == hardware.upper()}
+
+
+def leftover(colab, before, hardware, sleep=None):
+    """After a start that failed: the one machine of the kind we asked for that was not there before, if any.
+    A request that timed out can still have made a machine, sometimes a little later, so look twice. Returns
+    (endpoint or None, note). With two or more candidates it names none: one of them may be a person's."""
+    if before is None:
+        return None, "could not tell what was open before the start, so nothing is given back"
+    for wait in (0, 20):
+        (sleep or time.sleep)(wait)
+        after = endpoints(colab, hardware)
+        if after is None:
+            return None, "Colab would not list its machines after the failed start: check for one left running"
+        new = sorted(after - before)
+        if len(new) == 1:
+            return new[0], ""
+        if len(new) > 1:
+            return None, f"{len(new)} new machines appeared during the failed start; not guessing which is ours"
+    return None, ""
+
+
 def endpoint_of(session, path=None):
     """The Colab machine behind a session this job just made, from the tool's own notes. None if not found."""
     try:
@@ -156,13 +186,20 @@ def endpoint_of(session, path=None):
     return next((s.get("endpoint") for s in items if isinstance(s, dict) and s.get("name") == session), None)
 
 
-def open_session(session, code, gpu=None, env=os.environ, colab=colab, on_made=lambda endpoint: None):
+def open_session(session, code, gpu=None, env=os.environ, colab=colab, on_made=lambda endpoint: None,
+                 sleep=None):
     """A new Colab session running `code`, left running with nothing attached. Returns (ok, notes).
     If anything fails after the machine exists, the machine is given back at once: it is never left idle."""
+    kind = gpu or "CPU"
+    before = endpoints(colab, kind)
     rc, out = colab("new", "-s", session, *(["--gpu", gpu] if gpu else []), timeout=600)
     notes = [f"new: {rc} {public(out)}"]
     if rc != 0:
-        return False, notes
+        e, note = leftover(colab, before, kind, sleep)
+        if e:
+            rc, out = colab("stop", "-s", e)
+            note = f"gave back a machine the failed start left behind: {rc} {public(out)}"
+        return False, notes + ([note] if note else [])
     on_made(endpoint_of(session))
     with tempfile.TemporaryDirectory() as d:
         keys, f = Path(d) / "keys.json", Path(d) / "launch.py"
@@ -255,7 +292,7 @@ def tick(queue, store, colab=colab, now=time.time, env=os.environ, dry=False):
         ok, notes = open_session(SESSION, launch_code(r), queue.get("gpu", "L4"), env, colab, made)
         print("\n".join(notes), flush=True)
         if not ok:
-            act = {**act, "do": "wait", "why": "the start did not take; trying again next time: " + notes[0][:200]}
+            act = {**act, "do": "wait", "why": "the start did not take; trying again next time: " + " / ".join(notes)[:500]}
     if not dry:
         store.put(LAST_KEY, {**act, "units": units, "sessions": sessions, "t": now()})
     return act
