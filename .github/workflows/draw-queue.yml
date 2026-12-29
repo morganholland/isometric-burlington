@@ -8,14 +8,14 @@ on:
     branches: [main]
     paths: ['queue/**']
   workflow_dispatch:
-concurrency:
-  group: draw-queue
-  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
   tick:
     runs-on: ubuntu-latest
+    concurrency:        # one check at a time; the wait in `again` is outside this, so a merge is checked at once
+      group: draw-queue
+      cancel-in-progress: false
     timeout-minutes: 20
     outputs:
       on: ${{ steps.q.outputs.on }}
@@ -64,7 +64,7 @@ jobs:
   # cancels the older one's wait, so there is only ever one chain. A change under queue/ starts it again.
   again:
     needs: tick
-    if: always() && needs.tick.outputs.on == 'true' && needs.tick.outputs.halted != 'true'
+    if: ${{ !cancelled() && needs.tick.outputs.on != 'false' && needs.tick.outputs.halted != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -76,4 +76,9 @@ jobs:
       - run: sleep 1500
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run draw-queue.yml --repo "$GITHUB_REPOSITORY" --ref main
+        run: |
+          for i in 1 2 3 4; do
+            gh workflow run draw-queue.yml --repo "$GITHUB_REPOSITORY" --ref main && exit 0
+            sleep 60
+          done
+          exit 1

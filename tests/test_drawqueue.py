@@ -165,18 +165,21 @@ class Store(dict):
 class Colab:
     """Records every call. `fail` names the command that fails; `sessions` is what `usage` reports."""
 
-    def __init__(self, tmp_path, fail=None, sessions=0, took=True, leaves=None):
+    def __init__(self, tmp_path, fail=None, sessions=0, took=True, leaves=(), deaf_after_new=False):
         self.calls, self.fail, self.sessions, self.took, self.tmp = [], fail, sessions, took, tmp_path
-        self.uploaded, self.leaves, self.open = None, leaves, ["gpu-l4-someone-elses"]
+        self.uploaded, self.leaves, self.deaf = None, leaves, deaf_after_new
+        self.open = [("gpu-l4-someone-elses", "L4")]
 
     def __call__(self, *args, timeout=180):
         self.calls.append(args)
         cmd = args[0]
         if cmd == "sessions":
-            return 0, "".join(f"[?] {e} | Hardware: L4 | Shape: Standard | Variant: GPU\n" for e in self.open)
+            if self.deaf and "new" in self.names[:-1]:
+                return 1, "[colab] sessions failed"
+            return 0, "".join(f"[?] {e} | Hardware: {h} | Shape: Standard | Variant: GPU\n" for e, h in self.open)
         if cmd == self.fail:
-            if cmd == "new" and self.leaves:
-                self.open.append(self.leaves)
+            if cmd == "new":
+                self.open += list(self.leaves)
             return 1, f"Warning: Could not read the OAuth token from the OS keyring (x).\n[colab] {cmd} failed"
         if cmd == "usage":
             return 0, USAGE.format(n=self.sessions)
@@ -196,6 +199,7 @@ class Colab:
 def one_tick(tmp_path, monkeypatch, store=None, queue=QUEUE, **kw):
     monkeypatch.setattr(Q, "SESSIONS_FILE", tmp_path / "sessions.json")
     store, tool = Store() if store is None else store, Colab(tmp_path, **kw)
+    monkeypatch.setattr(Q.time, "sleep", lambda s: None)
     act = Q.tick(queue, store, colab=tool, now=lambda: NOW, env=KEYS)
     return act, store, tool
 
@@ -224,7 +228,7 @@ def test_r13_a_start_that_fails_after_the_machine_exists_gives_it_back_and_count
 
 def test_r13_no_machine_available_is_not_counted_and_is_tried_again(tmp_path, monkeypatch):
     act, store, tool = one_tick(tmp_path, monkeypatch, fail="new")
-    assert act["do"] == "wait" and tool.names == ["usage", "sessions", "new", "sessions"] and Q.STATE_KEY not in store
+    assert act["do"] == "wait" and tool.names == ["usage", "sessions", "new", "sessions", "sessions"] and Q.STATE_KEY not in store
 
 
 def test_r14_only_the_queues_own_dead_machine_is_ever_given_back(tmp_path, monkeypatch):
@@ -298,10 +302,24 @@ def test_property_a_run_that_never_draws_gets_at_most_three_starts(ticks):
 
 
 def test_r15_a_start_that_fails_but_left_a_machine_gives_exactly_that_machine_back(tmp_path, monkeypatch):
-    act, store, tool = one_tick(tmp_path, monkeypatch, fail="new", leaves="gpu-l4-leftover")
+    act, store, tool = one_tick(tmp_path, monkeypatch, fail="new", leaves=[("gpu-l4-leftover", "L4")])
     assert act["do"] == "wait"
-    assert ("stop", "-s", "gpu-l4-leftover") in tool.calls
-    assert not any(c[0] == "stop" and "someone-elses" in c[2] for c in tool.calls)
+    assert [c for c in tool.calls if c[0] == "stop"] == [("stop", "-s", "gpu-l4-leftover")]
+
+
+def test_r15_a_new_machine_of_another_kind_is_someone_elses_and_is_left_alone(tmp_path, monkeypatch):
+    act, store, tool = one_tick(tmp_path, monkeypatch, fail="new", leaves=[("cpu-a-persons", "CPU")])
+    assert "stop" not in tool.names
+
+
+def test_r15_two_new_machines_are_not_guessed_at(tmp_path, monkeypatch):
+    act, store, tool = one_tick(tmp_path, monkeypatch, fail="new", leaves=[("gpu-l4-one", "L4"), ("gpu-l4-two", "L4")])
+    assert "stop" not in tool.names and "not guessing" in act["why"]
+
+
+def test_r15_if_colab_will_not_list_its_machines_nothing_is_stopped_and_the_report_says_to_look(tmp_path, monkeypatch):
+    act, store, tool = one_tick(tmp_path, monkeypatch, fail="new", leaves=[("gpu-l4-leftover", "L4")], deaf_after_new=True)
+    assert "stop" not in tool.names and "check for one left running" in act["why"]
 
 
 def test_r15_a_start_that_fails_cleanly_stops_nothing_and_says_why_without_the_runner_noise(tmp_path, monkeypatch):

@@ -68,8 +68,10 @@ To stop everything, set `"enabled": false`. After a halt for "three starts drew 
 - Property tests: a start is never on top of a live run or an unknown, never with another session open, never
   below the floor, never inside the grace period, never out of order; a run that never draws gets at most three
   starts.
-- R15 A start that fails gives back any machine it left behind (a request that timed out can still have made
-  one), and only that one. What the queue reports about a failure leaves out the runner's keyring warnings.
+- R15 A start that fails gives back the machine it left behind (a request that timed out can still have made
+  one): only a machine of the kind asked for that was not there before, and only if there is exactly one. A
+  person who opens an L4 session by hand during a failing start could still be mistaken for it, so do not open
+  Colab sessions by hand on this account while the queue is on. What the queue reports about a failure leaves out the runner's keyring warnings.
 
 ## Open points
 - After the proof nobody looked at Colab's session list, so "the session gave its machine back at the end" rests on
@@ -81,6 +83,8 @@ To stop everything, set `"enabled": false`. After a halt for "three starts drew 
   off. The workflow now asks for its own next check 25 minutes after each one (`again` job); the timer stays as a
   second chance. If the chain ever stops (a check that crashes before it can ask), any merge under `queue/`
   restarts it. Cost: one idle GitHub runner while the queue is on, free on a public repo.
+- After the queue stops itself (three starts with no progress, or low units) the half-hourly checks stop too. To
+  restart: fix the cause, then merge any change under `queue/`.
 - GitHub switches off scheduled workflows in a repo with no activity for 60 days.
 - Review of slice 1 (2026-12-29, independent reviewer): nine findings, all fixed in this slice except the two above.
 
