@@ -129,7 +129,8 @@ def parse_usage(text):
 
 def public(text):
     """Tool output safe for a public log or bucket: no e-mail addresses, tokens or long opaque strings."""
-    text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<email>", text or "")
+    text = "\n".join(ln for ln in (text or "").splitlines() if "OS keyring" not in ln)   # runner noise on every call
+    text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<email>", text)
     text = re.sub(r"(?i)bearer\s+\S+", "Bearer <hidden>", text)
     text = re.sub(r"(?i)(token|key|secret|authorization)([=:\s\"']+)(?!Bearer <hidden>)[^\s\"'&]+", r"\1\2<hidden>", text)
     return re.sub(r"[A-Za-z0-9_\-./+]{40,}", "<hidden>", text)[-3000:]
@@ -143,6 +144,12 @@ def colab(*args, timeout=180):
     except subprocess.TimeoutExpired as e:
         got = e.stdout or ""
         return 124, got.decode("utf-8", "replace") if isinstance(got, bytes) else got
+
+
+def endpoints(colab):
+    """The machines open on the account right now, from `colab sessions`. None if Colab did not say."""
+    rc, out = colab("sessions")
+    return None if rc != 0 else set(re.findall(r"^\[[^\]]*\]\s+(\S+)\s+\|", out, re.M))
 
 
 def endpoint_of(session, path=None):
@@ -159,9 +166,14 @@ def endpoint_of(session, path=None):
 def open_session(session, code, gpu=None, env=os.environ, colab=colab, on_made=lambda endpoint: None):
     """A new Colab session running `code`, left running with nothing attached. Returns (ok, notes).
     If anything fails after the machine exists, the machine is given back at once: it is never left idle."""
+    before = endpoints(colab)
     rc, out = colab("new", "-s", session, *(["--gpu", gpu] if gpu else []), timeout=600)
     notes = [f"new: {rc} {public(out)}"]
-    if rc != 0:
+    if rc != 0:     # a request that timed out can still have made a machine: give back any that was not there before
+        after = endpoints(colab)
+        for e in sorted(after - before) if before is not None and after is not None else []:
+            rc, out = colab("stop", "-s", e)
+            notes.append(f"gave back a machine the failed start left behind: {rc} {public(out)}")
         return False, notes
     on_made(endpoint_of(session))
     with tempfile.TemporaryDirectory() as d:
@@ -255,7 +267,7 @@ def tick(queue, store, colab=colab, now=time.time, env=os.environ, dry=False):
         ok, notes = open_session(SESSION, launch_code(r), queue.get("gpu", "L4"), env, colab, made)
         print("\n".join(notes), flush=True)
         if not ok:
-            act = {**act, "do": "wait", "why": "the start did not take; trying again next time: " + notes[0][:200]}
+            act = {**act, "do": "wait", "why": "the start did not take; trying again next time: " + notes[0][:400]}
     if not dry:
         store.put(LAST_KEY, {**act, "units": units, "sessions": sessions, "t": now()})
     return act

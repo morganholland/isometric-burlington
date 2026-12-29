@@ -165,15 +165,19 @@ class Store(dict):
 class Colab:
     """Records every call. `fail` names the command that fails; `sessions` is what `usage` reports."""
 
-    def __init__(self, tmp_path, fail=None, sessions=0, took=True):
+    def __init__(self, tmp_path, fail=None, sessions=0, took=True, leaves=None):
         self.calls, self.fail, self.sessions, self.took, self.tmp = [], fail, sessions, took, tmp_path
-        self.uploaded = None
+        self.uploaded, self.leaves, self.open = None, leaves, ["gpu-l4-someone-elses"]
 
     def __call__(self, *args, timeout=180):
         self.calls.append(args)
         cmd = args[0]
+        if cmd == "sessions":
+            return 0, "".join(f"[?] {e} | Hardware: L4 | Shape: Standard | Variant: GPU\n" for e in self.open)
         if cmd == self.fail:
-            return 1, f"[colab] {cmd} failed"
+            if cmd == "new" and self.leaves:
+                self.open.append(self.leaves)
+            return 1, f"Warning: Could not read the OAuth token from the OS keyring (x).\n[colab] {cmd} failed"
         if cmd == "usage":
             return 0, USAGE.format(n=self.sessions)
         if cmd == "new":
@@ -198,7 +202,7 @@ def one_tick(tmp_path, monkeypatch, store=None, queue=QUEUE, **kw):
 
 def test_r12_a_start_makes_one_gpu_session_hands_it_the_keys_and_remembers_the_machine(tmp_path, monkeypatch):
     act, store, tool = one_tick(tmp_path, monkeypatch)
-    assert act["do"] == "start" and tool.names == ["usage", "new", "upload", "exec"]
+    assert act["do"] == "start" and tool.names == ["usage", "sessions", "new", "upload", "exec"]
     assert tool.calls[1] == ("new", "-s", "draw", "--gpu", "L4") and tool.calls[2][4] == Q.KEYS_AT
     assert tool.calls[3][:5] == ("exec", "-s", "draw", "--timeout", "0") and tool.uploaded == KEYS
     assert store[Q.STATE_KEY] == {"run": "a-a0", "starts": 1, "last_start": NOW, "drawn_at_first": 0, "endpoint": "gpu-l4-abc"}
@@ -220,7 +224,7 @@ def test_r13_a_start_that_fails_after_the_machine_exists_gives_it_back_and_count
 
 def test_r13_no_machine_available_is_not_counted_and_is_tried_again(tmp_path, monkeypatch):
     act, store, tool = one_tick(tmp_path, monkeypatch, fail="new")
-    assert act["do"] == "wait" and tool.names == ["usage", "new"] and Q.STATE_KEY not in store
+    assert act["do"] == "wait" and tool.names == ["usage", "sessions", "new", "sessions"] and Q.STATE_KEY not in store
 
 
 def test_r14_only_the_queues_own_dead_machine_is_ever_given_back(tmp_path, monkeypatch):
@@ -291,3 +295,16 @@ def test_property_a_run_that_never_draws_gets_at_most_three_starts(ticks):
             s, starts = Q.after_start(s, "a-a0", failed_record(), now), starts + 1
         now += 1800
     assert starts <= Q.MAX_STARTS
+
+
+def test_r15_a_start_that_fails_but_left_a_machine_gives_exactly_that_machine_back(tmp_path, monkeypatch):
+    act, store, tool = one_tick(tmp_path, monkeypatch, fail="new", leaves="gpu-l4-leftover")
+    assert act["do"] == "wait"
+    assert ("stop", "-s", "gpu-l4-leftover") in tool.calls
+    assert not any(c[0] == "stop" and "someone-elses" in c[2] for c in tool.calls)
+
+
+def test_r15_a_start_that_fails_cleanly_stops_nothing_and_says_why_without_the_runner_noise(tmp_path, monkeypatch):
+    act, store, tool = one_tick(tmp_path, monkeypatch, fail="new")
+    assert "stop" not in tool.names
+    assert "new failed" in act["why"] and "keyring" not in act["why"]
