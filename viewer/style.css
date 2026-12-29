@@ -299,9 +299,12 @@ input[type=range]#time-scrub:focus-visible{outline:2px solid var(--accent);outli
   .status .credit{display:none}
   .status .credit-short{display:inline;flex:none}
   .controls{grid-template-columns:auto;align-items:end;gap:6px;right:calc(10px + var(--safe-r));bottom:calc(40px + var(--safe-b))}
+  .controls.tools-open{z-index:565}
   .tools-btn{display:grid}
-  .tools-drawer{display:none;position:absolute;right:calc(var(--target-size) + 8px);bottom:0;grid-template-columns:repeat(2,auto);gap:6px;align-items:end;padding:6px;border-radius:12px;background:var(--card);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);box-shadow:0 6px 24px rgba(0,0,0,.22)}
+  .tools-drawer{display:none;position:absolute;right:calc(var(--target-size) + 8px);bottom:0;grid-template-columns:repeat(2,auto);gap:6px;align-items:center;padding:6px;border-radius:12px;background:var(--card);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);box-shadow:0 6px 24px rgba(0,0,0,.22)}
   .controls.tools-open .tools-drawer{display:grid}
+  .tools-drawer .stack{display:contents}
+  .tools-drawer .stack button{background:var(--card);border:1px solid var(--line);border-radius:10px}
   .panel{right:calc(64px + var(--safe-r));left:calc(10px + var(--safe-l));bottom:calc(40px + var(--safe-b));min-width:0;max-width:none;max-height:calc(100vh - 180px - var(--safe-t) - var(--safe-b));z-index:540}
   .hint{left:calc(10px + var(--safe-l));right:calc(64px + var(--safe-r));transform:none;max-width:none;justify-content:space-between;padding:7px 10px;gap:6px;font-size:12.5px}
   .hint-full{display:none}

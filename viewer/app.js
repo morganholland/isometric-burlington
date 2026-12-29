@@ -250,7 +250,7 @@ function updateFlyBtvLink() {
   const [lat, lon] = enuToLla(...pxToEnu(state.angle, x, y, GROUND_U));
   link.href = flyBtvUrl(lat, lon, 'header');
 }
-map.on('moveend', () => { saveHash(); updateFlyBtvLink(); });
+map.on('moveend', () => { if (!state.follow) { saveHash(); updateFlyBtvLink(); } });
 $('#fly-btv')?.addEventListener('click', updateFlyBtvLink);
 // the paper grain shows more the further past the drawing's own resolution (zoom 0) you go
 const setPaper = () => document.documentElement.style.setProperty('--paper', Math.min(1, Math.max(0, (map.getZoom() + 0.5) / 2.5)).toFixed(2));
@@ -742,6 +742,7 @@ function startFollow(kind, hitObj) {
   $('#bus-tip').hidden = true;
   if (map.getZoom() < -2.25) map.setZoom(-1.5, { animate: false });
   saveHash();
+  updateFlyBtvLink();
   loop.wake();
 }
 function stopFollow() {
@@ -752,6 +753,7 @@ function stopFollow() {
   water.followId = null;
   $('#follow-bar').hidden = true;
   saveHash();
+  updateFlyBtvLink();
 }
 function launchRideAlong(spec, silent = false) {
   const [kind, wantId] = String(spec || '').split(':');
@@ -813,32 +815,36 @@ loop.add('director', {
       else setEraYear(nextY);
     }
     if (state.follow) {
-      let pt = null;
+      let pt = null, nextSub = null;
       if (state.follow.kind === 'bus') {
         pt = buses.followPoint();
-        if (pt) {
-          const info = buses.describe({ b: pt.b });
-          $('#follow-sub').textContent = info.followSub || info.long;
-        }
+        if (pt) { const info = buses.describe({ b: pt.b }); nextSub = info.followSub || info.long; }
       } else if (state.follow.kind === 'plane') {
         pt = planes.followPoint(state.follow.id);
-        if (pt) {
-          const info = planes.describe(pt);
-          $('#follow-sub').textContent = info.followSub || info.long;
-        }
+        if (pt) { const info = planes.describe(pt); nextSub = info.followSub || info.long; }
       } else if (state.follow.kind === 'boat') {
         pt = water.followPoint(state.follow.id);
-        if (pt) {
-          const info = water.describe(pt);
-          $('#follow-sub').textContent = info.followSub || info.long;
-        }
+        if (pt) { const info = water.describe(pt); nextSub = info.followSub || info.long; }
       }
       if (!pt) { stopFollow(); return; }
+      if (nextSub && nextSub !== state.follow.sub) {
+        state.follow.sub = nextSub;
+        $('#follow-sub').textContent = nextSub;
+      }
       const targetPx = enuToPx(state.angle, pt.e, pt.n, pt.u);
-      const curPx = toPx(map.getCenter());
-      const [nx, ny] = dampenPoint(curPx, targetPx, dt, 8, !!state.follow.snapNext);
-      state.follow.snapNext = false;
-      map.setView(toLL(nx, ny), map.getZoom(), { animate: false });
+      const snap = !!state.follow.snapNext;
+      const curPx = snap ? targetPx : (state.follow.camPx || toPx(map.getCenter()));
+      const [nx, ny] = dampenPoint(curPx, targetPx, dt, 8, snap);
+      state.follow.camPx = [nx, ny];
+      const scale = 2 ** map.getZoom();
+      const last = state.follow.lastSetPx;
+      const movedPx = last ? Math.hypot(nx - last[0], ny - last[1]) * scale : Infinity;
+      if (snap || (movedPx >= 0.75 && t - (state.follow.lastSetAt || 0) >= 32)) {
+        state.follow.snapNext = false;
+        state.follow.lastSetPx = [nx, ny];
+        state.follow.lastSetAt = t;
+        map.setView(toLL(nx, ny), map.getZoom(), { animate: false });
+      }
     }
   },
 });

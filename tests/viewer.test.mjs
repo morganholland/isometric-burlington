@@ -140,10 +140,21 @@ test('phone: nothing overflows and controls are reachable', async () => {
   const { ctx, page, errors } = await open({ ...devices['iPhone 13'] });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
   assert.equal(overflow, false);
-  for (const sel of ['#q', '#rot-right', '#zoom-in', '#layers-btn', '#share-btn', '#snap-btn', '#compass', '#about-btn']) {
+  for (const sel of ['#q', '#rot-left', '#rot-right', '#zoom-in', '#zoom-out', '#compass', '#tools-btn']) {
     const b = await page.locator(sel).boundingBox();
     assert.ok(b && b.x >= 0 && b.y >= 0 && b.x + b.width <= 390 && b.y + b.height <= 844, `${sel} on screen`);
+    if (sel !== '#q') assert.ok(b.width >= 44 && b.height >= 44, `${sel} at least 44x44px (${b.width}x${b.height})`);
   }
+  const credit = await page.locator('.status .credit-short').boundingBox();
+  assert.ok(credit && credit.x >= 0 && credit.x + credit.width <= 390.5, `footer credit does not clip off right edge (${JSON.stringify(credit)})`);
+  // secondary tools live cleanly inside the expandable mobile tools drawer
+  await page.tap('#tools-btn');
+  for (const sel of ['#layers-btn', '#share-btn', '#snap-btn', '#sound-btn', '#about-btn']) {
+    const b = await page.locator(sel).boundingBox();
+    assert.ok(b && b.x >= 0 && b.y >= 0 && b.x + b.width <= 390 && b.y + b.height <= 844, `${sel} in tools drawer on screen`);
+    assert.ok(b.width >= 44 && b.height >= 44, `${sel} at least 44x44px`);
+  }
+  await page.keyboard.press('Escape');
   // brand and search must not overlap
   const a = await page.locator('.brand').boundingBox(), s = await page.locator('#search').boundingBox();
   assert.ok(a.y + a.height <= s.y + 1, `brand above search (${JSON.stringify(a)} ${JSON.stringify(s)})`);
@@ -353,6 +364,7 @@ test('first visit shows a hint once; ? explains how to use the map', async () =>
   await page.waitForFunction(() => window.__iso && window.__iso.map._loaded);
   await page.waitForTimeout(300);
   assert.ok(await page.isHidden('#hint'), 'the hint shows only once');
+  await page.click('#tools-btn');
   await page.click('#about-btn');
   await page.waitForSelector('#about:not([hidden])');
   assert.ok(await page.isVisible('#tip-link'), 'the Venmo button shows in the guide');
@@ -566,14 +578,15 @@ test('corrections: "Something wrong here?" sends a note with the spot in the mid
 
 test('corrections: one card at a time, and on a phone the note stays clear of the crosshair', async () => {
   const { ctx, page, errors } = await open({ ...devices['iPhone 13'] });
-  const openFix = async () => { await page.click('#about-btn'); await page.click('#fix-open'); await page.waitForSelector('#fix', { state: 'visible' }); };
+  const openTool = async sel => { await page.click('#tools-btn'); await page.click(sel); };
+  const openFix = async () => { await openTool('#about-btn'); await page.click('#fix-open'); await page.waitForSelector('#fix', { state: 'visible' }); };
   await openFix();
   assert.notEqual(await page.evaluate(() => document.activeElement.id), 'fix-note', 'no keyboard before the map is moved');
   // the guide, the layers panel and the places list each close the note
-  await page.click('#about-btn');
+  await openTool('#about-btn');
   assert.ok(await page.isVisible('#about') && await page.isHidden('#fix') && await page.isHidden('#fix-aim'), 'the guide replaces the note');
   await page.click('#fix-open');
-  await page.click('#layers-btn');
+  await openTool('#layers-btn');
   assert.ok(await page.isVisible('#layers') && await page.isHidden('#fix'), 'the layers panel replaces the note');
   await openFix();
   assert.ok(await page.isHidden('#layers'), 'the note replaces the layers panel');
