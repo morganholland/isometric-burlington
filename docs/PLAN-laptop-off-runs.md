@@ -5,7 +5,8 @@
   workflow (`.github/workflows/draw-queue.yml`) and an empty run list (`queue/draw-queue.json`, `"enabled": false`).
 - **Not yet proven (R10):** that a Colab session keeps running after the command-line tool disconnects, and how long
   Colab lets one session live. The proof run answers the first; the queue's restart rule covers the second.
-- **Waiting on Morgan:** the one-time Google sign-in, stored as the GitHub secret `COLAB_CLI_TOKEN` (OWED.md).
+- **Sign-in done (2026-12-29):** Morgan signed in on his Mac; the GitHub secret `COLAB_CLI_TOKEN` holds it. The grant
+  covers Colab, Google Cloud, name and e-mail, and Drive files the tool itself creates.
 - **Stubbed / out of scope:** the queue only draws. The tiles job, deploy and browser check after each side stay
   with the town threads. 
 
