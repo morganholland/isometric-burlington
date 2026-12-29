@@ -70,7 +70,10 @@
   lakes (compare render `renders/a0/77824_4096.png` with its tiles). Morgan was asked (keep drawing and fix later,
   recommended / pause and test a fix / leave as is); drawing continues meanwhile. No fix found yet.
   **2026-12-29 Morgan said "yes go" to getting Shelburne and Essex ready to go live before Charlotte is done;**
-  the public map still changes only on his word.
+  That was overtaken: everything drawn was made live the same morning by `jobs/promote-ext-live.json` (commit 11e6865,
+  PR 71, under Morgan's account, outside this thread). **Later that day Morgan chose "Every side as it finishes":
+  each remaining Charlotte view goes live once drawn and checked** (tiles job, then a `promote_ext` job naming
+  `charlotte-west`, redeploy, browser check, changelog entry). Anything else new still waits on his word.
   Colab tabs hang after a long run: open the notebook in a new tab and set AREA, ANGLE and MAX_HOURS again.
 - **Slice 4 built for Shelburne and Shelburne Point (2026-12-23), on the preview only:** street names, cars, night
   lights, building taps and six places (`data/places.json`). `labels.py` and `buildings.py` reach south to 44.36;
