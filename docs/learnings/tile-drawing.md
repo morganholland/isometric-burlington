@@ -90,3 +90,9 @@
   when the person can be at the tab five minutes later; after the first grant, later runs in the same notebook
   did not ask again.
 - A drawn block is worth opening before spending more units: `drawn/<run>/a<view>/<bx>_<by>.png` is public.
+
+## Wet ground becomes lakes (Charlotte, 2026-12-28)
+- In farmland the model paints marsh, wet meadow and small ponds as large flat blue lakes. In town it barely
+  shows (downtown had a few blue specks among trees); in Charlotte's fields it is the main visible flaw.
+- Catch it early: after the first view of a rural piece, look at the whole piece zoomed out (zoom -4) before
+  drawing the other three views, and compare one suspect block's render with its tiles.

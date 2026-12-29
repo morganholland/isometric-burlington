@@ -64,7 +64,13 @@
   (32 blocks, 12.65 hours), tiles job `tiles-ext-essex-core-a0`. View 1 is drawn (36 blocks, 14.47 hours), tiles job
   `tiles-ext-essex-core-a1`. View 3 is drawn (37 blocks, 14.79 hours), tiles job `tiles-ext-essex-core-a3`:
   all four Essex core views are drawn (137 blocks, 54.6 hours). `charlotte-west` view 0 drawn 2026-12-28
-  (68 blocks, 22.05 hours; tiles job `tiles-ext-charlotte-west-a0`); view 1 started that afternoon, then views 2 and 3.
+  (68 blocks, 22.05 hours; tiles job `tiles-ext-charlotte-west-a0`); view 1 drawn 2026-12-29 (67 blocks, 22.88 hours;
+  `tiles-ext-charlotte-west-a1`); view 2 started that afternoon, then view 3.
+  **Flaw in Charlotte (found 2026-12-28):** the drawing turns small marsh ponds and wet ground into large blue
+  lakes (compare render `renders/a0/77824_4096.png` with its tiles). Morgan was asked (keep drawing and fix later,
+  recommended / pause and test a fix / leave as is); drawing continues meanwhile. No fix found yet.
+  **2026-12-29 Morgan said "yes go" to getting Shelburne and Essex ready to go live before Charlotte is done;**
+  the public map still changes only on his word.
   Colab tabs hang after a long run: open the notebook in a new tab and set AREA, ANGLE and MAX_HOURS again.
 - **Slice 4 built for Shelburne and Shelburne Point (2026-12-23), on the preview only:** street names, cars, night
   lights, building taps and six places (`data/places.json`). `labels.py` and `buildings.py` reach south to 44.36;
