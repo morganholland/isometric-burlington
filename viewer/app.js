@@ -82,14 +82,57 @@ function angleBounds(a) {
 // One layer of the drawing's tiles: the map's own, a piece of new ground, or an area at double detail.
 // `more` holds what that kind of layer does differently.
 const pxBounds = ([x0, y0, x1, y1]) => L.latLngBounds(toLL(x0, y1), toLL(x1, y0));
+const BLOCK = grid.block;
+function hasBlock(a, bx, by) {
+  const g = grid.angles[a];
+  if (!g.blocks || bx < g.x0 || bx >= g.x1 || by < g.y0 || by >= g.y1) return false;
+  const cols = (g.x1 - g.x0) / BLOCK;
+  return g.blocks[((by - g.y0) / BLOCK) * cols + (bx - g.x0) / BLOCK] === '1';
+}
+function hasMainTile(a, c) {
+  const g = grid.angles[a];
+  if (!g.blocks) return true;
+  const span = 512 * (2 ** (-c.z));
+  const px0 = c.x * span, py0 = c.y * span, px1 = px0 + span, py1 = py0 + span;
+  const cols = (g.x1 - g.x0) / BLOCK, rows = (g.y1 - g.y0) / BLOCK;
+  const c0 = Math.max(0, Math.floor((px0 - g.x0) / BLOCK)), c1 = Math.min(cols - 1, Math.floor((px1 - 1 - g.x0) / BLOCK));
+  const r0 = Math.max(0, Math.floor((py0 - g.y0) / BLOCK)), r1 = Math.min(rows - 1, Math.floor((py1 - 1 - g.y0) / BLOCK));
+  for (let r = r0; r <= r1; r++) for (let col = c0; col <= c1; col++) {
+    if (g.blocks[r * cols + col] === '1') return true;
+  }
+  return false;
+}
+// Open-water Lake Champlain blocks missed between the mainland's and Juniper Island's 900 m shore buffers:
+// every bordering tile is uniform style water rgb(4, 73, 123), so an underlay in tilePane fills the bay
+// seamlessly at every zoom level (and picks up the same night/snow filters and snapshot pass).
+const LAKE_TILE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR42mNk8axmYGBgYmBgYGBgAAAJEwDMtltvPQAAAABJRU5ErkJggg==';
+const LAKE_GAPS = [
+  [[0, 8192], [-4096, 12288], [0, 12288]],
+  [[12288, -4096]],
+  [[-4096, -8192], [-4096, -12288], [-4096, -16384], [0, -16384]],
+  [[-16384, 0]],
+];
+function lakeFillFor(a) {
+  const pad = 64;   // overlap slightly under adjacent opaque water tiles to avoid fractional-zoom hairlines
+  return (LAKE_GAPS[a] || []).map(([bx, by]) => L.imageOverlay(LAKE_TILE, pxBounds([
+    bx - (hasBlock(a, bx - BLOCK, by) ? pad : 0),
+    by - (hasBlock(a, bx, by - BLOCK) ? pad : 0),
+    bx + BLOCK + (hasBlock(a, bx + BLOCK, by) ? pad : 0),
+    by + BLOCK + (hasBlock(a, bx, by + BLOCK) ? pad : 0),
+  ]), { pane: 'tilePane', zIndex: 0, interactive: false, className: 'iso-lake-fill' }));
+}
 function tilesFor(a, kind, bounds, more) {
   const Layer = L.TileLayer.extend({
     getTileUrl(c) { return `${TILE_BASE}/${kind}/a${a}/${c.z}/${c.x}/${c.y}.webp`; },
+    _isValidTile(c) {
+      if (!L.TileLayer.prototype._isValidTile.call(this, c)) return false;
+      return !this.options.hasTile || this.options.hasTile(c);
+    },
   });
   const m = state.manifest;
   return retryTiles(new Layer('', {
     tileSize: 512, minZoom: -7, maxZoom: 3, minNativeZoom: m.minZoom, maxNativeZoom: m.maxZoom,
-    bounds, noWrap: true, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', keepBuffer: 3, updateWhenZooming: false, className: 'iso-tiles', ...more,
+    bounds, noWrap: true, zIndex: 1, errorTileUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', keepBuffer: 3, updateWhenZooming: false, className: 'iso-tiles', ...more,
   }));
 }
 
@@ -109,6 +152,8 @@ function showAngle(a, centerPx, zoom) {
   state.angle = a;
   if (state.layer) { map.removeLayer(state.layer); state.layer = null; }
   if (state.detail) { map.removeLayer(state.detail); state.detail = null; }
+  for (const l of state.lake || []) map.removeLayer(l);
+  state.lake = [];
   for (const l of state.ext || []) map.removeLayer(l);
   state.ext = [];
   if (state.outline) { map.removeLayer(state.outline); state.outline = null; }
@@ -118,7 +163,8 @@ function showAngle(a, centerPx, zoom) {
   if (centerPx) map.setView(toLL(...centerPx), zoom ?? map.getZoom(), { animate: false });
   const ready = state.manifest && state.manifest.angles && state.manifest.angles[a];
   if (ready) {
-    state.layer = tilesFor(a, state.manifest.angles[a], mapBounds(a)).addTo(map);
+    state.lake = lakeFillFor(a).map(l => l.addTo(map));
+    state.layer = tilesFor(a, state.manifest.angles[a], mapBounds(a), { hasTile: c => hasMainTile(a, c) }).addTo(map);
     state.layer.once('load', afterTiles.open);
     const d = detailFor(a);
     if (d) state.detail = detailLayerFor(a, d).addTo(map);
@@ -675,9 +721,9 @@ $('#share-btn').addEventListener('click', async () => {
 });
 // the drawing's tiles on screen now, for the picture
 function tilesOnScreen() {
-  return [...document.querySelectorAll('.iso-tiles img')].filter(i => i.complete && i.naturalWidth > 1).map(i => {
+  return [...document.querySelectorAll('.iso-lake-fill, .iso-tiles img')].filter(i => i.complete && i.naturalWidth > 1).map(i => {
     const r = i.getBoundingClientRect();
-    return { src: i.src, x: r.left, y: r.top, w: r.width, h: r.height };
+    return { src: i.src, x: r.left, y: r.top, w: r.width, h: r.height, under: i.classList.contains('iso-lake-fill') };
   }).filter(t => t.x < innerWidth && t.y < innerHeight && t.x + t.w > 0 && t.y + t.h > 0);
 }
 let snapping = false;

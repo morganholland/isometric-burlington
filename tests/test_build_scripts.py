@@ -112,3 +112,33 @@ def test_every_notebook_gets_the_code_from_main():
         assert clones, nb.name
         for line in clones:
             assert " -b " not in line and "--branch" not in line, f"{nb.name} clones a branch other than main"
+
+
+def test_vercel_build_routes_r2_dev_tiles_through_cached_same_origin_proxy():
+    """On Vercel, r2.dev is HTTP/1.1-only, uncached, and rate-limited: build_site.sh fetches the manifest from
+    TILE_BASE but serves tiles via /tiles so Vercel's HTTP/2 CDN caches them. Local builds and custom domains
+    keep TILE_BASE as-is."""
+    env_base = {"PATH": os.environ["PATH"]}
+
+    def run_tile_url(tile_base, vercel=""):
+        return subprocess.run(
+            ["bash", "-c", f'source scripts/tile-url.sh; tile_client_base "{tile_base}"'],
+            cwd=ROOT, capture_output=True, text=True,
+            env={**env_base, **({"VERCEL": vercel} if vercel else {})},
+        )
+
+    r_vercel_r2 = run_tile_url("https://pub-9c551c98dab048f484c2c7e896e92cc0.r2.dev", vercel="1")
+    assert r_vercel_r2.returncode == 0 and r_vercel_r2.stdout.strip() == "/tiles"
+
+    r_local_r2 = run_tile_url("https://pub-9c551c98dab048f484c2c7e896e92cc0.r2.dev", vercel="")
+    assert r_local_r2.returncode == 0 and r_local_r2.stdout.strip() == "https://pub-9c551c98dab048f484c2c7e896e92cc0.r2.dev"
+
+    r_vercel_custom = run_tile_url("https://tiles.isoburlington.com", vercel="1")
+    assert r_vercel_custom.returncode == 0 and r_vercel_custom.stdout.strip() == "https://tiles.isoburlington.com"
+
+    # vercel.json caches immutable versioned tiles at the edge for a year
+    vj = json.loads((ROOT / "vercel.json").read_text())
+    tile_hdr = next(h for h in vj["headers"] if h["source"] == "/tiles/(.*)")
+    cc = next(x["value"] for x in tile_hdr["headers"] if x["key"] == "Cache-Control")
+    assert "s-maxage=31536000" in cc and "immutable" in cc
+
