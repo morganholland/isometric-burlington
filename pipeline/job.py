@@ -290,6 +290,34 @@ def run_tiles_x2(job, out, log):
     return {"angle": a, "kind": kind, "files": n, "tiles": len(t1), "missing": len(missing), "manifest": man}
 
 
+def run_promote_ext(job, out, log):
+    """Move finished new-ground layers from ext_preview to ext in manifest.json without re-cutting tiles.
+    {"type":"promote_ext","name":"promote-ext-live","areas":["shelburne","shelburne-point","essex-core","charlotte-west"]}"""
+    want = set(job["areas"]) if job.get("areas") else None
+    man = json.loads(r2.get_bytes("manifest.json"))
+    preview = man.get("ext_preview") or {}
+    live = man.setdefault("ext", {})
+    promoted = 0
+    for a in list(preview):
+        keep = []
+        for entry in preview[a]:
+            if want is None or entry["area"] in want:
+                live[a] = [e for e in live.get(a, []) if e["area"] != entry["area"]] + [entry]
+                promoted += 1
+            else:
+                keep.append(entry)
+        if keep:
+            preview[a] = keep
+        else:
+            preview.pop(a, None)
+    if not promoted:
+        raise RuntimeError(f"no matching ext_preview entries to promote ({sorted(want) if want else 'all'})")
+    r2.put_bytes("manifest.json", json.dumps(man).encode(), "application/json", cache="no-cache")
+    log.write(f"promoted {promoted} ext_preview entries to live\n"); log.flush()
+    return {"promoted": promoted, "manifest": man}
+
+
+
 def cut_frames(a, frames, outdir, size, log):
     """Write <x>_<y>.png and .h.png for each frame by cropping the render blocks in R2.
     A frame can straddle up to four blocks; a block that does not exist stays transparent."""
@@ -567,7 +595,7 @@ def main(path):
     r2.put_json(f"runs/{name}/status.json", status)
     log = open(out / "log.txt", "w")
     try:
-        result = {"render": run_render, "teacher_set": run_teacher_set, "render_blocks": run_render_blocks, "ls": run_ls, "tiles": run_tiles, "scan_renders": run_scan_renders, "transit_heights": run_transit_heights}[job["type"]](job, out, log)
+        result = {"render": run_render, "teacher_set": run_teacher_set, "render_blocks": run_render_blocks, "ls": run_ls, "tiles": run_tiles, "promote_ext": run_promote_ext, "scan_renders": run_scan_renders, "transit_heights": run_transit_heights}[job["type"]](job, out, log)
         status.update(state="done", result=result)
     except Exception:
         status.update(state="failed", error=traceback.format_exc()[-3000:])
