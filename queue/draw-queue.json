@@ -1,5 +1,5 @@
 {
-  "enabled": true,
+  "enabled": false,
   "min_units": 300,
   "gpu": "L4",
   "runs": [
