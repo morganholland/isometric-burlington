@@ -108,9 +108,11 @@ Whole Essex would be 337 blocks and whole Charlotte 390. Whether to draw the cor
 call (asked on a decision card); the cores are subsets, so their renders and drawing are not wasted either way.
 Coverage tests for these: jobs `render-test-essex`, `render-test-charlotte`, `render-test-shelburne2`.
 
-## Colchester (measured 2026-12-29, nothing rendered or drawn)
-Morgan asked only for a measurement and a coverage check. Not yet in `pipeline/ext.py`; adding it there is the
-first step if he says draw. Measured with the same rule as `ext.blocks()`, after every existing piece.
+## Colchester (measured 2026-12-29; renders started the same day, not yet drawn)
+Morgan first asked only for a measurement and a coverage check, then said (2026-12-29, after seeing the outline
+with the causeway): "Start now in this order. Do the rest of Charlotte, then Colchester, then the other nine
+towns, then Montreal on its own map." It is piece `colchester` in `pipeline/ext.py`; render jobs
+`render-colchester-a<0-3>-s<0-2>`. Drawing waits for Colab to be free of Charlotte.
 
 - **Outline measured:** Colchester's boundary (Nominatim relation "Colchester, Chittenden County, Vermont") cut to
   three boxes (south, west, north, east), `lake_buffer_m=500`:

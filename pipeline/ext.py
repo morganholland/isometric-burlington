@@ -33,6 +33,10 @@ EXTENSIONS = {
         ("Essex", (44.485, -73.115, 44.530, -73.040))]),        # Route 15 to the town centre and Essex Center
     "charlotte-west": dict(run="map2", lake_buffer_m=500, parts=[
         ("Charlotte", (44.250, -73.340, 44.370, -73.200))]),    # the lake side: villages, ferry, Mount Philo
+    "colchester": dict(run="map2", lake_buffer_m=500, parts=[
+        ("Colchester", (44.480, -73.300, 44.578, -73.185)),     # Malletts Bay: the shore all round, Malletts Head
+        ("Colchester", (44.480, -73.185, 44.560, -73.136)),     # Severance Corners and the village
+        ("Colchester", (44.552, -73.320, 44.582, -73.298))]),   # the causeway, out to the cut
 }
 
 # Pieces whose street names, cars, night lights and building taps are built (labels.py, streetlife.py,
