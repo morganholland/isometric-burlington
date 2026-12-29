@@ -22,6 +22,10 @@ SPOTS = {
     "colchester": {"Bayside Park": (44.5460, -73.2165), "Colchester village": (44.5437, -73.1480), "Severance Corners": (44.5270, -73.1850),
                    "Malletts Head": (44.5660, -73.2300), "the bay's north shore": (44.5770, -73.2150),
                    "the causeway": (44.5670, -73.3090)},
+    "williston": {"Taft Corners": (44.4480, -73.1120), "Maple Tree Place": (44.4455, -73.1050), "Williston village": (44.4375, -73.0685),
+                  "Route 2 between them": (44.4420, -73.0880)},
+    "south-hero": {"South Hero village": (44.6455, -73.3040), "Keeler Bay": (44.6550, -73.2950), "the island end of the causeway": (44.5870, -73.3330),
+                   "the west shore": (44.6300, -73.3350)},
 }
 NAMES = list(ext.EXTENSIONS)
 
@@ -35,7 +39,7 @@ def before(name, a):
 
 
 def test_the_pieces_are_the_ones_morgan_asked_for_in_drawing_order():
-    assert NAMES == ["shelburne", "shelburne-point", "essex-core", "charlotte-west", "colchester"]
+    assert NAMES == ["shelburne", "shelburne-point", "essex-core", "charlotte-west", "colchester", "williston", "south-hero"]
     assert set(SPOTS) == set(NAMES)
 
 
@@ -60,6 +64,13 @@ def test_r1_colchester_is_the_size_morgan_was_quoted_and_left_the_earlier_pieces
     """Morgan said yes to 181 blocks with the causeway (2026-12-29). The earlier pieces' renders and drawing exist."""
     assert [len(ext.blocks("colchester", a)) for a in range(4)] == [44, 45, 45, 47]
     assert [sum(len(ext.blocks(n, a)) for a in range(4)) for n in NAMES[:4]] == [116, 7, 137, 266]
+
+
+def test_r1_williston_and_south_hero_are_as_measured_and_left_colchester_alone():
+    """The two towns of Morgan's nine that join the map (docs/PLAN-more-towns.md). Colchester's renders exist."""
+    assert [len(ext.blocks("williston", a)) for a in range(4)] == [29, 26, 30, 26]
+    assert [len(ext.blocks("south-hero", a)) for a in range(4)] == [40, 44, 38, 44]
+    assert [sum(len(ext.blocks(n, a)) for a in range(4)) for n in NAMES[:5]] == [116, 7, 137, 266, 181]
 
 
 def test_r2_every_named_spot_is_drawn_in_every_view_at_ground_and_roof_height():

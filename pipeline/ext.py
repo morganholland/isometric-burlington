@@ -37,6 +37,10 @@ EXTENSIONS = {
         ("Colchester", (44.480, -73.300, 44.578, -73.185)),     # Malletts Bay: the shore all round, Malletts Head
         ("Colchester", (44.480, -73.185, 44.560, -73.136)),     # Severance Corners and the village
         ("Colchester", (44.552, -73.320, 44.582, -73.298))]),   # the causeway, out to the cut
+    "williston": dict(run="map2", lake_buffer_m=500, parts=[
+        ("Williston", (44.415, -73.140, 44.478, -73.050))]),    # Taft Corners, Route 2, the village
+    "south-hero": dict(run="map2", lake_buffer_m=500, parts=[
+        ("South_Hero", (44.560, -73.345, 44.662, -73.270))]),   # the causeway's island end, the village, Keeler Bay
 }
 
 # Pieces whose street names, cars, night lights and building taps are built (labels.py, streetlife.py,
