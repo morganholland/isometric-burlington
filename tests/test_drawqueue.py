@@ -203,8 +203,8 @@ def one_tick(tmp_path, monkeypatch, store=None, queue=QUEUE, **kw):
 def test_r12_a_start_makes_one_gpu_session_hands_it_the_keys_and_remembers_the_machine(tmp_path, monkeypatch):
     act, store, tool = one_tick(tmp_path, monkeypatch)
     assert act["do"] == "start" and tool.names == ["usage", "sessions", "new", "upload", "exec"]
-    assert tool.calls[1] == ("new", "-s", "draw", "--gpu", "L4") and tool.calls[2][4] == Q.KEYS_AT
-    assert tool.calls[3][:5] == ("exec", "-s", "draw", "--timeout", "0") and tool.uploaded == KEYS
+    assert tool.calls[2] == ("new", "-s", "draw", "--gpu", "L4") and tool.calls[3][4] == Q.KEYS_AT
+    assert tool.calls[4][:5] == ("exec", "-s", "draw", "--timeout", "0") and tool.uploaded == KEYS
     assert store[Q.STATE_KEY] == {"run": "a-a0", "starts": 1, "last_start": NOW, "drawn_at_first": 0, "endpoint": "gpu-l4-abc"}
     assert store[Q.LAST_KEY]["do"] == "start" and store[Q.LAST_KEY]["units"] == 1900.39
     assert "tok" not in json.dumps(store) and not any(v in json.dumps(store) for v in KEYS.values())
