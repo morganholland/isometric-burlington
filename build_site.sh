@@ -17,11 +17,14 @@ node scripts/pack-names.mjs viewer/labels.json site/names.json
 node scripts/pack-streetlife.mjs viewer/streets.json site/roads.json viewer/lights.json site/glow.json
 if [ -n "${TILE_BASE:-}" ]; then scripts/fetch-manifest.sh "$TILE_BASE" site/manifest.json; fi
 # the manifest also goes into the page itself, so the first tiles do not wait for a second request
-TILE_BASE="${TILE_BASE:-}" node -e '
+source scripts/tile-url.sh
+CLIENT_TILE_BASE="$(tile_client_base "${TILE_BASE:-}")"
+TILE_BASE="$CLIENT_TILE_BASE" node -e '
 const fs = require("fs");
 let manifest = "null";
 try { manifest = JSON.stringify(JSON.parse(fs.readFileSync("site/manifest.json", "utf8"))).replace(/</g, "\\u003c"); } catch {}
 let html = fs.readFileSync("viewer/index.html", "utf8").replace("__MANIFEST__", () => manifest);
-html = process.env.TILE_BASE ? html.replace(/__TILE_BASE__/g, () => process.env.TILE_BASE) : html.replace(/<link rel="preconnect" href="__TILE_BASE__"[^>]*>\n/, "").replace(/__TILE_BASE__/g, "");
+const base = process.env.TILE_BASE || "";
+html = /^https?:\/\//.test(base) ? html.replace(/__TILE_BASE__/g, () => base) : html.replace(/<link rel="preconnect" href="__TILE_BASE__"[^>]*>\n/, "").replace(/__TILE_BASE__/g, () => base);
 fs.writeFileSync("site/index.html", html);'
-echo "built site/ (tiles: ${TILE_BASE:-none})"
+echo "built site/ (tiles: ${CLIENT_TILE_BASE:-none})"
