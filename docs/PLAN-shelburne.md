@@ -68,7 +68,9 @@
   `tiles-ext-charlotte-west-a1`); view 2 started that afternoon, then view 3.
   **Flaw in Charlotte (found 2026-12-28):** the drawing turns small marsh ponds and wet ground into large blue
   lakes (compare render `renders/a0/77824_4096.png` with its tiles). Morgan was asked (keep drawing and fix later,
-  recommended / pause and test a fix / leave as is); drawing continues meanwhile. No fix found yet.
+  recommended / pause and test a fix / leave as is); drawing continues meanwhile. Cause found 2026-12-29: the lake pin
+  mistook flat marsh for an inland lake; fixed in `water.py` (`INLAND_SD`). Blocks drawn before the fix keep their
+  false ponds until redrawn.
   **2026-12-29 Morgan said "yes go" to getting Shelburne and Essex ready to go live before Charlotte is done;**
   That was overtaken: everything drawn was made live the same morning by `jobs/promote-ext-live.json` (commit 11e6865,
   PR 71, under Morgan's account, outside this thread). **Later that day Morgan chose "Every side as it finishes":

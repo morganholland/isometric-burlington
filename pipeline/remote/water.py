@@ -99,6 +99,7 @@ def water_pixels(h, level_cells):
 
 INLAND_CELLS = 3000            # an inland water surface must be this big (~8 ha) to be pinned
 INLAND_LUM = 110              # ... and as dark as water in the render (roofs and lots are brighter)
+INLAND_SD = 6                 # ... and smooth: the typical cell's brightness varies less than this (marsh ~10)
 
 
 def _components(mask):
@@ -124,9 +125,10 @@ def _components(mask):
     return comps
 
 
-def inland_water(h, rgb):
-    """Big flat dark water surfaces at any height (ponds and lakes other than Champlain): pixels.
-    In the tiles a lake is a level surface; a city has nothing that flat, that big and that dark."""
+def inland_water(h, rgb, level_cells=None):
+    """Big flat dark smooth water surfaces at any height (ponds and lakes other than Champlain): pixels.
+    In the tiles a lake is a level surface; a city has nothing that flat, that big and that dark. Farmland
+    has: a marsh or wet meadow on a level valley floor. That one is textured, and water is smooth."""
     Hc, Wc = h.shape[0] // LAT, h.shape[1] // LAT
     flat = _flat(h) & np.isfinite(h)
     out = np.zeros(h.shape, bool)
@@ -136,6 +138,7 @@ def inland_water(h, rgb):
     edges = np.arange(np.floor(v.min()), np.ceil(v.max()) + 0.4, 0.2)
     hist, edges = np.histogram(v, bins=edges)
     lum = rgb.astype(np.float32) @ LUM
+    cell_sd = lum.reshape(Hc, LAT, Wc, LAT).std(axis=(1, 3))
     done = []
     for i in np.argsort(hist)[::-1]:
         if hist[i] < INLAND_CELLS * LAT * LAT * 0.25:
@@ -151,7 +154,10 @@ def inland_water(h, rgb):
                 continue
             keep = np.zeros((Hc, Wc), bool); keep[ys, xs] = True
             px = m & _up(keep)
-            if lum[px].mean() < INLAND_LUM:
+            # a level valley floor of marsh or wet meadow is as flat, big and dark as a lake, but textured
+            # (within SMOOTH_ABOVE of the lake's level it may be choppy Champlain carried high: no texture test)
+            by_lake = level_cells is not None and pk < float(np.median(level_cells[ys, xs])) + SMOOTH_ABOVE
+            if lum[px].mean() < INLAND_LUM and (by_lake or np.median(cell_sd[ys, xs]) < INLAND_SD):
                 out |= px
     return out
 

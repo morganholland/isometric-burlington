@@ -91,8 +91,16 @@
   did not ask again.
 - A drawn block is worth opening before spending more units: `drawn/<run>/a<view>/<bx>_<by>.png` is public.
 
-## Wet ground becomes lakes (Charlotte, 2026-12-28)
-- In farmland the model paints marsh, wet meadow and small ponds as large flat blue lakes. In town it barely
-  shows (downtown had a few blue specks among trees); in Charlotte's fields it is the main visible flaw.
+## Wet ground becomes lakes (Charlotte, 2026-12-28; cause found 2026-12-29)
+- Not the model's doing. The lake pin (`pipeline/remote/water.py`, `inland_water`) took a level valley floor of
+  marsh for an inland lake: flat, bigger than 8 ha, dark. The texture veto (`water_like`) cleared most of it, and
+  the leftover patches, where the scrub was teal rather than green, were pinned to flat style water. The giveaway
+  in the drawing is a blue shape with 16 px stair-step edges.
+- Fix: an inland surface must also be smooth (`INLAND_SD`: the median cell's brightness varies by less than 6;
+  marsh is about 10, water 1 to 3). Surfaces within 3.5 m of the lake's level skip the test, so choppy
+  Champlain carried high by a tile is still pinned. The test is per surface, not per cell: a pond joined to a
+  larger marsh at the same level loses its pin with it, and the model then draws the pond itself.
+- You can check any block for this without a GPU: `blockdraw.water_plan` needs only the block's colour and height
+  renders from the public bucket. Overlay its weight on the render before drawing a rural piece.
 - Catch it early: after the first view of a rural piece, look at the whole piece zoomed out (zoom -4) before
-  drawing the other three views, and compare one suspect block's render with its tiles.
+  drawing the other three views.
