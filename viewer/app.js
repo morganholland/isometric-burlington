@@ -22,7 +22,7 @@ import { pickHuntDeck, evaluateGuess, formatHuntScorecard } from './hunt.js';
 import { correction } from './fix.js';
 import { groundU, indexBuildings, hitBuilding, lookupPoint, describeBuilding, prismGeometry } from './buildings.js';
 import { encodeList, decodeList, LINK_MAX, LIMITS } from './lists.js';
-import { viewHash, readViewHash, readList, listAngle, readMoment, shareLink, snapshot, deliver } from './share.js';
+import { viewHash, readViewHash, readList, listAngle, readMoment, readScrub, readSeason, readWeather, readFollow, readHunt, flyBtvUrl, shareLink, snapshot, deliver } from './share.js';
 import { captureBaseCanvas, renderFramedCanvas, exportCanvas } from './studio.js';
 import { MomentLayer, groundSnow, fetchSnowDepth, FW_SITE, CHAMP_SPOTS } from './moments.js';
 import { initTracking, track } from './track.js';
@@ -226,13 +226,31 @@ function drawnAt(a, x, y) {
   return inRegion(a, x, y) || extFor(a).some(({ bounds: b }) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]);
 }
 
-// ---------- hash (shareable view) ----------
+// ---------- hash (shareable view) & Lake Effect coordinate bridge ----------
+function followHashValue() {
+  if (!state.follow) return null;
+  if (state.follow.kind === 'bus' && state.follow.isTrain) return 'train';
+  return state.follow.kind;
+}
 function saveHash() {
   if (!map._loaded) return;
   const [x, y] = toPx(map.getCenter());
-  history.replaceState(null, '', viewHash({ angle: state.angle, x, y, zoom: map.getZoom(), time: state.timeMode, moment: state.moment, list: vlist.code }));
+  history.replaceState(null, '', viewHash({
+    angle: state.angle, x, y, zoom: map.getZoom(),
+    time: state.timeMode, moment: state.moment, list: vlist.code,
+    scrub: state.scrubMin, season: state.seasonMode, weather: state.weatherMode,
+    follow: followHashValue(),
+  }));
 }
-map.on('moveend', saveHash);
+function updateFlyBtvLink() {
+  const link = $('#fly-btv');
+  if (!link || !map._loaded) return;
+  const [x, y] = toPx(map.getCenter());
+  const [lat, lon] = enuToLla(...pxToEnu(state.angle, x, y, GROUND_U));
+  link.href = flyBtvUrl(lat, lon, 'header');
+}
+map.on('moveend', () => { saveHash(); updateFlyBtvLink(); });
+$('#fly-btv')?.addEventListener('click', updateFlyBtvLink);
 // the paper grain shows more the further past the drawing's own resolution (zoom 0) you go
 const setPaper = () => document.documentElement.style.setProperty('--paper', Math.min(1, Math.max(0, (map.getZoom() + 0.5) / 2.5)).toFixed(2));
 map.on('zoomend', setPaper);
@@ -1221,6 +1239,7 @@ function setScrubMinutes(min, stopPlay = true) {
   $('#time-reset').hidden = false;
   applySky();
   cars.aim();
+  if (stopPlay) saveHash();
 }
 function clearScrub() {
   stopTimelapse();
@@ -1232,11 +1251,14 @@ function clearScrub() {
   syncSliderCss(currentBurlingtonMinutes());
   applySky();
   cars.aim();
+  saveHash();
 }
 function stopTimelapse() {
+  const was = state.timelapse;
   state.timelapse = false;
   $('#time-play')?.setAttribute('aria-pressed', 'false');
   if ($('#time-play')) $('#time-play').textContent = '▶ Timelapse';
+  if (was && state.scrubMin != null) saveHash();
 }
 $('#time-scrub').addEventListener('input', e => setScrubMinutes(+e.target.value, true));
 $('#time-reset').addEventListener('click', clearScrub);
@@ -1247,12 +1269,15 @@ $('#time-play').addEventListener('click', () => {
   if (state.timelapse) {
     if (state.scrubMin == null) setScrubMinutes(currentBurlingtonMinutes(), false);
     loop.wake();
+  } else if (state.scrubMin != null) {
+    saveHash();
   }
 });
 
 document.querySelectorAll('input[name=season]').forEach(i => i.addEventListener('change', () => {
   state.seasonMode = i.value;
   applySky();
+  saveHash();
 }));
 
 function updateSpatialAudio() {
@@ -1349,6 +1374,26 @@ $('#rot-left').addEventListener('click', () => rotate(-1));
 $('#rot-right').addEventListener('click', () => rotate(1));
 $('#zoom-in').addEventListener('click', () => map.zoomIn());
 $('#zoom-out').addEventListener('click', () => map.zoomOut());
+const controlsEl = $('.controls');
+function setToolsOpen(open, restoreFocus = false) {
+  const isOpen = !!open;
+  controlsEl?.classList.toggle('tools-open', isOpen);
+  $('#tools-btn')?.setAttribute('aria-expanded', String(isOpen));
+  if (!isOpen && restoreFocus) $('#tools-btn')?.focus();
+}
+$('#tools-btn')?.addEventListener('click', e => {
+  e.stopPropagation();
+  const opening = !controlsEl.classList.contains('tools-open');
+  if (opening) panels.closeOthers('tools');
+  setToolsOpen(opening);
+});
+$('#tools-drawer')?.addEventListener('click', e => {
+  if (e.target.closest('button')) setToolsOpen(false);
+});
+document.addEventListener('click', e => {
+  if (controlsEl?.classList.contains('tools-open') && !e.target.closest('.controls')) setToolsOpen(false);
+});
+
 $('#layers-btn').addEventListener('click', () => {
   const opening = $('#layers').hidden;
   if (opening) {
@@ -1363,7 +1408,7 @@ document.querySelectorAll('input[name=time]').forEach(i => i.addEventListener('c
   else { $('#time-readout').textContent = 'Live'; }
   state.timeMode = i.value; forgetMoment(); applySky(); saveHash();
 }));
-document.querySelectorAll('input[name=wx]').forEach(i => i.addEventListener('change', () => { state.weatherMode = i.value; applySky(); }));
+document.querySelectorAll('input[name=wx]').forEach(i => i.addEventListener('change', () => { state.weatherMode = i.value; applySky(); saveHash(); }));
 
 // ---------- share, quick snapshot & Postcard Studio ----------
 let toastTimer;
@@ -1458,6 +1503,13 @@ document.querySelectorAll('.studio-presets button').forEach(btn => btn.addEventL
   $('#studio-title-wrap').hidden = studio.preset !== 'postcard';
   refreshStudioPreview();
 }));
+$('#studio-copy-link')?.addEventListener('click', async () => {
+  saveHash();
+  const how = await shareLink(location.href);
+  track('view_shared', { how, via: 'studio' });
+  if (how === 'copied') toast('Link to this view copied');
+  else if (how === 'failed') toast('Copy the address from the bar above to share this view');
+});
 $('#studio-save').addEventListener('click', async () => {
   if (!studio.framed) return;
   try {
@@ -1531,6 +1583,7 @@ panels.register('fix', { isOpen: () => !$('#fix').hidden, close: r => hideFix(r)
 panels.register('about', { isOpen: () => !$('#about').hidden, close: r => showAbout(false, r) });
 panels.register('placesList', { isOpen: () => !$('#places-list').hidden, close: r => closePlacesList(r) });
 panels.register('layers', { isOpen: () => !$('#layers').hidden, close: r => closeLayers(r) });
+panels.register('tools', { isOpen: () => !!controlsEl?.classList.contains('tools-open'), close: r => setToolsOpen(false, r) });
 panels.register('tour', { isOpen: () => !$('#tour-bar').hidden, close: r => closeTour(r) });
 panels.register('hunt', { isOpen: () => !$('#hunt-bar').hidden, close: r => closeHunt(r) });
 panels.register('era', { isOpen: () => !$('#era-bar').hidden, close: () => setEraMode(false), exclusive: false });
@@ -1556,20 +1609,34 @@ async function loadManifest() {
 }
 
 (async function boot() {
-  const wantFix = new URLSearchParams(location.hash.slice(1)).has('fix');
-  const listCode = readList(location.hash);
+  const initialHash = location.hash;
+  const wantFix = new URLSearchParams(initialHash.slice(1)).has('fix');
+  const listCode = readList(initialHash);
+  const initScrub = readScrub(initialHash);
+  const initSeason = readSeason(initialHash);
+  const initWeather = readWeather(initialHash);
   state.manifest = await loadManifest();
   if (places.list.length) offerPlaces();
   const any = state.manifest && state.manifest.angles && state.manifest.angles.some(Boolean);
   $('#drawing').hidden = !!any;
-  const h = readViewHash(location.hash);
+  const h = readViewHash(initialHash);
   if (h && h.t !== 'live') { state.timeMode = h.t; document.querySelector(`input[name=time][value=${h.t}]`).checked = true; }
-  state.moment = moments.forced = readMoment(location.hash);
+  state.moment = moments.forced = readMoment(initialHash);
   if (state.moment && !moments.on) { moments.on = true; $('#show-moments').checked = true; }
   if (state.moment && state.moment !== 'champ' && !(h && h.t !== 'live')) { state.timeMode = 'night'; $('input[name=time][value=night]').checked = true; }
+  if (initSeason !== 'auto') {
+    state.seasonMode = initSeason;
+    const seRadio = document.querySelector(`input[name=season][value=${initSeason}]`);
+    if (seRadio) seRadio.checked = true;
+  }
+  if (initWeather !== 'live') {
+    state.weatherMode = initWeather;
+    const wxRadio = document.querySelector(`input[name=wx][value=${initWeather}]`);
+    if (wxRadio) wxRadio.checked = true;
+  }
   if (h) showAngle(h.a, [h.x, h.y], h.z);
   else {
-    showAngle(listCode ? listAngle(location.hash) : 0, null);
+    showAngle(listCode ? listAngle(initialHash) : 0, null);
     if (any) {
       const [lat, lon, u, z] = state.moment === 'fireworks' ? [...FW_SITE, 200, -1.75] : state.moment === 'champ' ? [...CHAMP_SPOTS[0], 0, -1.25] : [44.4759, -73.2160, 32, -2.5];
       const [x, y] = latLonToPx(state.angle, lat, lon, u);
@@ -1578,12 +1645,16 @@ async function loadManifest() {
       map.fitBounds(L.latLngBounds(grid.angles[state.angle].region.map(([x, y]) => toLL(x, y))), { padding: [40, 40], animate: false });
     }
   }
+  if (initScrub != null && state.timeMode === 'live') {
+    setScrubMinutes(initScrub, true);
+  }
   if (wantFix) { saveHash(); showFix(true); }
   if (listCode && showVisitorList(listCode, !h)) track('list_opened', { items: vlist.list.items.length });
   else if (listCode) toast('This list link looks cut short: ask for it again');
   if (!state.layer || !state.layer.isLoading()) afterTiles.open();
   setPaper();
-  syncSliderCss(currentBurlingtonMinutes());
+  if (state.scrubMin == null) syncSliderCss(currentBurlingtonMinutes());
+  updateFlyBtvLink();
   refreshWeather();
   $('#sun').textContent = `Sunset ${sunset().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })}`;
   window.__iso = { map, state, rotate, goTo, toPx, onMap, latLonToPx, buses, planes, cars, lights, labels, moments, water, places, audio, loop, panels, snapshot, applySky, startTour, startHunt, setEraMode, setEraYear, stopFollow };

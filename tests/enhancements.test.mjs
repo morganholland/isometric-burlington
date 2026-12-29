@@ -13,9 +13,10 @@ import { llaToEnu } from '../viewer/geo.js';
 import { isOpenWater, isShelteredHarbor, distToBreakwater, pointOfSail, halton } from '../viewer/water.js';
 import { eraColor, milestoneForYear, resolveBuildingYears, eraSourceLabel } from '../viewer/eras.js';
 import { pickHuntDeck, evaluateGuess, formatHuntScorecard } from '../viewer/hunt.js';
-import { renderOgSvg, escapeXml } from '../api/og.js';
+import ogHandler, { renderOgSvg, escapeXml } from '../api/og.js';
 import { momentsAt } from '../viewer/moments.js';
 import { stormFlashLevel } from '../viewer/fx.js';
+import { viewHash, readViewHash, readFollow, readHunt, flyBtvUrl } from '../viewer/share.js';
 
 const labels = JSON.parse(fs.readFileSync(new URL('../viewer/labels.json', import.meta.url), 'utf8'));
 const places = labels.places.map(([name, note, lat, lon, h]) => ({ name, note, lat, lon, h, offered: true }));
@@ -212,4 +213,66 @@ test('stormFlashLevel yields subtle lightning flashes and stays strictly 0 under
   assert.ok(maxFlash > 0.1, `storm produces at least one subtle lightning flash (got ${maxFlash})`);
   assert.equal(maxReduced, 0, 'prefers-reduced-motion disables lightning flashes');
 });
+
+test('viewHash and readViewHash stay backwards compatible and round-trip sc, se, w, f, and h', () => {
+  const legacy = viewHash({ angle: 1, x: 100.4, y: -200.6, zoom: -1, time: 'night', moment: 'fireworks', list: 'abc_1' });
+  assert.equal(legacy, '#a=1&x=100&y=-201&z=-1&t=night&m=fireworks&l=abc_1');
+  const parsedLegacy = readViewHash(legacy);
+  assert.deepEqual(
+    { a: parsedLegacy.a, x: parsedLegacy.x, y: parsedLegacy.y, z: parsedLegacy.z, t: parsedLegacy.t },
+    { a: 1, x: 100, y: -201, z: -1, t: 'night' },
+  );
+  assert.equal(parsedLegacy.sc, null);
+  assert.equal(parsedLegacy.se, 'auto');
+  assert.equal(parsedLegacy.w, 'live');
+  assert.equal(parsedLegacy.f, null);
+
+  const rich = viewHash({
+    angle: 2, x: 420, y: -88, zoom: -1.5, time: 'live',
+    scrub: 1125, season: 'foliage', weather: 'storm', follow: 'plane',
+  });
+  assert.equal(rich, '#a=2&x=420&y=-88&z=-1.5&sc=1125&se=foliage&w=storm&f=plane');
+  const parsed = readViewHash(rich);
+  assert.equal(parsed.sc, 1125);
+  assert.equal(parsed.se, 'foliage');
+  assert.equal(parsed.w, 'storm');
+  assert.equal(parsed.f, 'plane');
+
+  // Invalid values are ignored safely
+  const bad = readViewHash('#a=0&x=10&y=20&z=-1&sc=9999&se=monsoon&w=lava&f=ufo!');
+  assert.equal(bad.sc, null);
+  assert.equal(bad.se, 'auto');
+  assert.equal(bad.w, 'live');
+  assert.equal(bad.f, null);
+
+  // Standalone follow and hunt hash readers work without coordinates
+  assert.equal(readFollow('#f=bus'), 'bus');
+  assert.equal(readFollow('#f=boat:spirit'), 'boat:spirit');
+  assert.equal(readHunt('#h=daily'), 'daily');
+  assert.equal(readHunt('#h=waterfront'), 'waterfront');
+  assert.equal(readHunt('#h=invalid!'), null);
+});
+
+test('flyBtvUrl passes current map center coordinates cleanly to Lake Effect', () => {
+  const url = flyBtvUrl(44.4759123, -73.2160456, 'header');
+  assert.equal(url, 'https://flyburlington.com/?utm_source=isoburlington&utm_medium=header&lat=44.4759&lon=-73.216');
+  assert.equal(flyBtvUrl(NaN, -73.2, 'about'), 'https://flyburlington.com/?utm_source=isoburlington&utm_medium=about');
+});
+
+test('/api/og handler honors season, weather, scrub time, and follow params cleanly', () => {
+  const headers = {};
+  let statusCode = 0;
+  let body = '';
+  const res = {
+    setHeader(k, v) { headers[k] = v; },
+    status(c) { statusCode = c; return this; },
+    send(s) { body = s; },
+  };
+  ogHandler({ url: '/api/og?title=Waterfront&se=winter&w=snow&sc=1260&f=bus' }, res);
+  assert.equal(statusCode, 200);
+  assert.match(headers['Content-Type'], /image\/svg\+xml/);
+  assert.match(body, /WINTER ON THE LAKE/);
+  assert.match(body, /Waterfront/);
+});
+
 

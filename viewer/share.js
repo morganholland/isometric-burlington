@@ -3,11 +3,31 @@
 // The address of a view. `time` is 'live', 'day' or 'night': a forced time of day travels with the link,
 // so a night view opens as night. `moment` ('fireworks', 'champ' or 'holiday') asks for a local moment on any day.
 export const MOMENTS = ['fireworks', 'champ', 'holiday'];
+export const SEASONS = ['summer', 'foliage', 'winter'];
+export const WEATHERS = ['clear', 'rain', 'snow', 'fog', 'storm'];
+const FOLLOW_RE = /^(bus|train|plane|boat)(:[A-Za-z0-9_-]{1,40})?$/;
+const HUNT_RE = /^(daily|all|waterfront|downtown|beyond)$/;
 const params = hash => new URLSearchParams(String(hash).replace(/^#/, ''));
 const quarter = a => ((a % 4) + 4) % 4;      // any whole number of turns, as view 0..3
-export function viewHash({ angle, x, y, zoom, time, moment, list }) {
-  return `#a=${angle}&x=${Math.round(x)}&y=${Math.round(y)}&z=${zoom}` + (time === 'day' || time === 'night' ? `&t=${time}` : '')
-    + (MOMENTS.includes(moment) ? `&m=${moment}` : '') + (list && /^[A-Za-z0-9_-]+$/.test(list) ? `&l=${list}` : '');
+
+function cleanScrub(v) {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > 1439) return null;
+  return Math.round(n);
+}
+
+export function viewHash({ angle, x, y, zoom, time, moment, list, scrub, season, weather, follow, hunt }) {
+  const sc = time === 'day' || time === 'night' ? null : cleanScrub(scrub);
+  return `#a=${angle}&x=${Math.round(x)}&y=${Math.round(y)}&z=${zoom}`
+    + (time === 'day' || time === 'night' ? `&t=${time}` : '')
+    + (MOMENTS.includes(moment) ? `&m=${moment}` : '')
+    + (list && /^[A-Za-z0-9_-]+$/.test(list) ? `&l=${list}` : '')
+    + (sc != null ? `&sc=${sc}` : '')
+    + (SEASONS.includes(season) ? `&se=${season}` : '')
+    + (WEATHERS.includes(weather) ? `&w=${weather}` : '')
+    + (typeof follow === 'string' && FOLLOW_RE.test(follow) ? `&f=${follow}` : '')
+    + (typeof hunt === 'string' && HUNT_RE.test(hunt) ? `&h=${hunt}` : '');
 }
 // a visitor's list (see lists.js) travels in the link as `l`
 export function readList(hash) {
@@ -23,12 +43,50 @@ export function readMoment(hash) {
   const m = params(hash).get('m');
   return MOMENTS.includes(m) ? m : null;
 }
+export function readScrub(hash) {
+  return cleanScrub(params(hash).get('sc'));
+}
+export function readSeason(hash) {
+  const s = params(hash).get('se');
+  return SEASONS.includes(s) ? s : 'auto';
+}
+export function readWeather(hash) {
+  const w = params(hash).get('w');
+  return WEATHERS.includes(w) ? w : 'live';
+}
+export function readFollow(hash) {
+  const f = params(hash).get('f');
+  return f && FOLLOW_RE.test(f) ? f : null;
+}
+export function readHunt(hash) {
+  const h = params(hash).get('h');
+  return h && HUNT_RE.test(h) ? h : null;
+}
 export function readViewHash(hash) {
   const p = params(hash);
   if (!p.has('x')) return null;
   const n = k => { const v = Number(p.get(k)); return Number.isFinite(v) ? v : 0; };
   const t = p.get('t');
-  return { a: quarter(Math.round(n('a'))), x: n('x'), y: n('y'), z: Math.min(3, Math.max(-6.5, n('z'))), t: t === 'day' || t === 'night' ? t : 'live' };
+  const time = t === 'day' || t === 'night' ? t : 'live';
+  return {
+    a: quarter(Math.round(n('a'))),
+    x: n('x'),
+    y: n('y'),
+    z: Math.min(3, Math.max(-6.5, n('z'))),
+    t: time,
+    sc: time === 'live' ? readScrub(hash) : null,
+    se: readSeason(hash),
+    w: readWeather(hash),
+    f: readFollow(hash),
+    h: readHunt(hash),
+  };
+}
+
+// Coordinate-aware link to Lake Effect (flyburlington.com), preserving clean base URL if coords unavailable
+export function flyBtvUrl(lat, lon, medium = 'header') {
+  const base = `https://flyburlington.com/?utm_source=isoburlington&utm_medium=${encodeURIComponent(medium)}`;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return base;
+  return `${base}&lat=${+lat.toFixed(4)}&lon=${+lon.toFixed(4)}`;
 }
 
 // Hand the link to the phone's share sheet where there is one, else copy it. Resolves to how it went:

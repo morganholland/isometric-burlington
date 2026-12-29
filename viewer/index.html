@@ -61,7 +61,7 @@
 <header class="card brand">
   <div class="brand-top">
     <div class="brand-title">Isometric Burlington</div>
-    <a class="brand-sister" href="https://flyburlington.com/?utm_source=isoburlington&amp;utm_medium=header" target="_blank" rel="noopener" title="Play Lake Effect: fly over Burlington as a gull">Fly BTV ↗</a>
+    <a id="fly-btv" class="brand-sister" href="https://flyburlington.com/?utm_source=isoburlington&amp;utm_medium=header" target="_blank" rel="noopener" title="Play Lake Effect: fly over Burlington as a gull">Fly BTV ↗</a>
   </div>
   <div class="brand-sub">Burlington · Shelburne · Essex · Charlotte<span class="sun-sep"> · </span><span id="sun"></span></div>
 </header>
@@ -86,14 +86,17 @@
     <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
     <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
   </div>
-  <div class="card stack">
-    <button id="share-btn" type="button" title="Share this view" aria-label="Share a link to this view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2M4.5 5.5 8 2l3.5 3.5M3 8.5V14h10V8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-    <button id="snap-btn" type="button" title="Save a picture of this view" aria-label="Save a picture of this view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h2.6l1-1.6h4.8l1 1.6H14v7.6H2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="8.6" r="2.3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+  <div id="tools-drawer" class="tools-drawer" role="group" aria-label="Map tools">
+    <div class="card stack">
+      <button id="share-btn" type="button" title="Share this view" aria-label="Share a link to this view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2M4.5 5.5 8 2l3.5 3.5M3 8.5V14h10V8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="snap-btn" type="button" title="Save a picture of this view" aria-label="Save a picture of this view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h2.6l1-1.6h4.8l1 1.6H14v7.6H2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="8.6" r="2.3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+    </div>
+    <button id="sound-btn" class="card single" type="button" aria-pressed="false" title="Ambient city &amp; lake soundscape" aria-label="Toggle ambient soundscape"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.2h2.6L8.8 3.2v9.6L5.1 9.8H2.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path class="sound-waves" d="M11.2 5.4a3.6 3.6 0 0 1 0 5.2M13 3.7a6 6 0 0 1 0 8.6" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/><path class="sound-mute" d="M11 6l3.5 4M14.5 6 11 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
+    <button id="places-btn" class="card single" type="button" aria-expanded="false" aria-controls="places-list" title="Places &amp; guided tours" hidden>★</button>
+    <button id="layers-btn" class="card single" type="button" aria-expanded="false" aria-controls="layers" title="Time, seasons, weather &amp; layers">◐</button>
+    <button id="about-btn" class="card single" type="button" aria-expanded="false" aria-controls="about" title="How to use this map">?</button>
   </div>
-  <button id="sound-btn" class="card single" type="button" aria-pressed="false" title="Ambient city &amp; lake soundscape" aria-label="Toggle ambient soundscape"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.2h2.6L8.8 3.2v9.6L5.1 9.8H2.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path class="sound-waves" d="M11.2 5.4a3.6 3.6 0 0 1 0 5.2M13 3.7a6 6 0 0 1 0 8.6" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/><path class="sound-mute" d="M11 6l3.5 4M14.5 6 11 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
-  <button id="places-btn" class="card single" type="button" aria-expanded="false" aria-controls="places-list" title="Places &amp; guided tours" hidden>★</button>
-  <button id="layers-btn" class="card single" type="button" aria-expanded="false" aria-controls="layers" title="Time, seasons, weather &amp; layers">◐</button>
-  <button id="about-btn" class="card single" type="button" aria-expanded="false" aria-controls="about" title="How to use this map">?</button>
+  <button id="tools-btn" class="card single tools-btn" type="button" aria-expanded="false" aria-controls="tools-drawer" aria-label="More map tools" title="More map tools">⋯</button>
 </div>
 
 <div id="toast" class="card toast" role="status" aria-live="polite" hidden></div>
@@ -119,7 +122,8 @@
 </section>
 
 <div id="hint" class="card hint" role="note" hidden>
-  <span><b>Drag</b> to explore, <b>⟳</b> to turn the city, and <b>tap a bus, train or plane</b> to ride along.</span>
+  <span class="hint-full"><b>Drag</b> to explore, <b>⟳</b> to turn the city, and <b>tap a bus, train or plane</b> to ride along.</span>
+  <span class="hint-short"><b>Drag</b>, <b>⟳</b> turn, <b>tap</b> transit to ride.</span>
   <span class="hint-actions"><button id="hint-more" type="button">How to use</button><button id="hint-ok" type="button">Got it</button></span>
 </div>
 
@@ -165,6 +169,7 @@
   </div>
   <label class="mk-field" id="studio-title-wrap"><span>Postcard title</span><input id="studio-caption" maxlength="60" value="Burlington, Vermont"></label>
   <div class="studio-actions">
+    <button id="studio-copy-link" type="button" class="btn-secondary">Copy share link</button>
     <button id="studio-save" type="button" class="btn-primary">Save picture</button>
   </div>
 </section>
