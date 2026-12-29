@@ -1,9 +1,14 @@
 # Plan: add Montreal (later)
 
 ## Status (2026-12-29)
-- **Plan only.** Morgan asked for it on 2026-12-29 ("make a plan to add Montreal later"). Nothing is built, rendered
-  or drawn, and nothing here starts until he says so.
-- **Not yet decided by Morgan:** the five questions under "Decisions for Morgan". Each has a recommended answer.
+- **Morgan decided 2026-12-29:** Montreal goes in the drawing order "on its own map", after the rest of Charlotte,
+  Colchester and the other nine towns. That answers decision 1. Nothing is built, rendered or drawn yet.
+- **Working defaults until Morgan says otherwise:** decisions 2 to 5 below, at their recommended answers. He has
+  not spoken to them. A new domain is still new money and still needs its own yes.
+- **When:** last in the order, probably some weeks away. The towns use Colab and the shared map files until then,
+  so slice 0 waits for a gap between drawing runs and go-lives (see "Order against other work").
+- **Background drawing:** Morgan also asked for drawing to run without his laptop staying on. That is being worked
+  out for the towns; Montreal uses whatever that becomes, and "What only Morgan can do" below changes with it.
 - **Not yet measured:** every block count below is a rough figure from ground area. Slice 1 replaces them with
   real counts before any hour is quoted as firm.
 
@@ -33,7 +38,7 @@ So Montreal gets its own flat sheet pinned in Montreal, its own four views, its 
 ## Decisions for Morgan
 Numbered so they can be answered by number. "Yes" takes the recommended answer.
 
-1. **Own map or joined?** Recommended: own map, same code and same site design. (The section above is why.)
+1. **Own map or joined?** Decided 2026-12-29: its own map. Same code and same site design.
 2. **Where does it live?** Recommended: at `isoburlington.com/montreal` while it is a preview, and decide the
    final address at go-live. A new domain (for example an "iso Montreal" name) is the only thing in this whole
    plan that costs new money, about 15 dollars a year, so it needs a separate yes.
