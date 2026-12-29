@@ -100,16 +100,18 @@ export async function snapshot({ width, height, tiles, tileUrl, night, snow = 0,
     ctx.drawImage(l.canvas, 0, 0, width, height);
   }
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-  // a small caption, bottom right
-  const size = Math.max(12, Math.min(16, width / 60));
-  ctx.font = `600 ${size}px "IBM Plex Sans", system-ui, sans-serif`;
-  const tw = ctx.measureText(caption).width, padX = size * 0.75, bh = size * 2, bx = width - tw - padX * 2 - 12, by = height - bh - 12;
-  ctx.fillStyle = 'rgba(17,26,33,0.82)';
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(bx, by, tw + padX * 2, bh, 7); else ctx.rect(bx, by, tw + padX * 2, bh);
-  ctx.fill();
-  ctx.fillStyle = '#f2f5f6'; ctx.textBaseline = 'middle';
-  ctx.fillText(caption, bx + padX, by + bh / 2 + 0.5);
+  if (caption) {
+    // a small caption, bottom right
+    const size = Math.max(12, Math.min(16, width / 60));
+    ctx.font = `600 ${size}px "IBM Plex Sans", system-ui, sans-serif`;
+    const tw = ctx.measureText(caption).width, padX = size * 0.75, bh = size * 2, bx = width - tw - padX * 2 - 12, by = height - bh - 12;
+    ctx.fillStyle = 'rgba(17,26,33,0.82)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx, by, tw + padX * 2, bh, 7); else ctx.rect(bx, by, tw + padX * 2, bh);
+    ctx.fill();
+    ctx.fillStyle = '#f2f5f6'; ctx.textBaseline = 'middle';
+    ctx.fillText(caption, bx + padX, by + bh / 2 + 0.5);
+  }
   const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92));
   return { blob, drawn, asked: tiles.length };
 }

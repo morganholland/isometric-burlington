@@ -214,25 +214,35 @@ export function isHidden(l, a, s) {
 }
 
 export class CarLayer {
-  constructor(canvas, map, toLL, getAngle, inRegion) {
-    Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle, inRegion });
+  constructor(canvas, map, toLL, getAngle, inRegion, loop = null) {
+    Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle, inRegion, loop });
     this.on = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.night = 0; this.offsetMs = 0; this.sim = null; this.loading = false; this.zooming = false; this.last = 0; this.shown = 0;
+    this.night = 0; this.offsetMs = 0; this.sim = null; this.loading = false; this.zooming = false; this.last = 0; this.shown = 0; this.needsClear = false;
     this.resize(); addEventListener('resize', () => { this.resize(); this.aim(); });
-    map.on('zoomstart', () => { this.zooming = true; });
+    map.on('zoomstart', () => { this.zooming = true; this.clearIdle(); });
     map.on('zoomend', () => { this.zooming = false; this.aim(); });
     map.on('moveend', () => this.aim());
-    requestAnimationFrame(t => this.frame(t));
+    if (loop) loop.add('cars', this);
+    else {
+      const step = t => { requestAnimationFrame(step); if (this.isActive()) this.frame(t); else if (this.needsClear) this.clearIdle(); };
+      requestAnimationFrame(step);
+    }
   }
   resize() {
     const d = Math.min(devicePixelRatio || 1, 2);
     this.c.width = innerWidth * d; this.c.height = innerHeight * d; this.ctx.setTransform(d, 0, 0, d, 0, 0);
   }
   active() { return this.on && this.map._loaded && this.map.getZoom() >= CAR_MIN_ZOOM; }
+  isActive() { return !!this.sim && this.active() && !this.zooming; }
+  clearIdle() {
+    this.ctx.clearRect(0, 0, innerWidth, innerHeight);
+    this.shown = 0;
+    this.needsClear = false;
+  }
   clock() { return burlingtonClock(new Date(Date.now() + this.offsetMs)); }
   // tell the simulation which streets are in view (call after the map moves, turns or the layer is switched)
   aim() {
-    if (!this.active()) { this.sim?.setArea(null); return; }
+    if (!this.active()) { this.sim?.setArea(null); if (this.needsClear) this.clearIdle(); return; }
     if (!this.sim) { this.load(); return; }
     const a = this.getAngle(), es = [], ns = [];
     for (const [x, y] of [[0, 0], [innerWidth, 0], [0, innerHeight], [innerWidth, innerHeight]]) {
@@ -241,6 +251,7 @@ export class CarLayer {
     }
     const inner = [Math.min(...es), Math.min(...ns), Math.max(...es), Math.max(...ns)];
     this.sim.setArea([inner[0] - 90, inner[1] - 90, inner[2] + 90, inner[3] + 90], inner, trafficLevel(this.clock()));
+    this.loop?.wake();
   }
   async load() {
     if (this.loading) return;
@@ -254,7 +265,7 @@ export class CarLayer {
     } catch { setTimeout(() => { this.loading = false; }, 60000); /* no streets, no cars; ask again in a minute */ }
   }
   frame(t) {
-    requestAnimationFrame(tt => this.frame(tt));
+    this.needsClear = true;
     const { ctx } = this;
     const dt = Math.min(0.1, (t - this.last) / 1000 || 0); this.last = t;
     ctx.clearRect(0, 0, innerWidth, innerHeight);

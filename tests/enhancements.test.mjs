@@ -1,0 +1,95 @@
+// Unit tests for the modular viewer upgrades: hybrid local search, sky/seasons/scrubber,
+// exclusive panel manager, aircraft classification, 3D building prism geometry, and guided tours.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { buildLocalIndex, searchLocal, mergeSearchResults } from '../viewer/search.js';
+import { skyState, seasonFor, formatMinutes } from '../viewer/sky.js';
+import { PanelManager } from '../viewer/panels.js';
+import { aircraftKind } from '../viewer/planes.js';
+import { prismGeometry } from '../viewer/buildings.js';
+import { TOURS, resolveTour } from '../viewer/tours.js';
+
+const labels = JSON.parse(fs.readFileSync(new URL('../viewer/labels.json', import.meta.url), 'utf8'));
+const places = labels.places.map(([name, note, lat, lon, h]) => ({ name, note, lat, lon, h, offered: true }));
+
+test('hybrid local search ranks Church Street and Church Street Marketplace at the top for "Church"', () => {
+  const index = buildLocalIndex(places, labels);
+  const hits = searchLocal(index, 'Church', 6);
+  assert.ok(hits.length >= 2, `found ${hits.length} local hits for "Church"`);
+  const topNames = hits.slice(0, 2).map(h => h.name);
+  assert.ok(topNames.includes('Church Street Marketplace'), `top hits: ${topNames}`);
+  assert.ok(topNames.includes('Church Street'), `top hits: ${topNames}`);
+  // Merging remote Nominatim churches keeps local landmarks first and deduplicates identical names
+  const remote = [
+    { display_name: 'Church Street Marketplace, Burlington, Vermont', lat: '44.4787', lon: '-73.2127' },
+    { display_name: 'First Congregational Church, Burlington, Vermont', lat: '44.4781', lon: '-73.2089' },
+  ];
+  const merged = mergeSearchResults(hits, remote, 6);
+  assert.equal(merged.filter(m => m.name === 'Church Street Marketplace').length, 1, 'deduplicates marketplace');
+  assert.equal(merged[0].local, true, 'local curated match stays first');
+});
+
+test('skyState computes day, golden hour, and night accurately for Burlington', () => {
+  const noon = skyState(new Date('2026-06-15T16:30:00Z'));        // 12:30 PM EDT
+  const sunsetTime = skyState(new Date('2026-06-16T00:25:00Z'));  // ~8:25 PM EDT near solstice sunset
+  const midnight = skyState(new Date('2026-06-16T05:00:00Z'));    // 1:00 AM EDT
+  assert.equal(noon.night, 0);
+  assert.equal(noon.golden, 0);
+  assert.ok(sunsetTime.golden > 0.3, `golden hour peaks near sunset (${sunsetTime.golden})`);
+  assert.equal(midnight.night, 1);
+  assert.equal(seasonFor(new Date('2026-10-12T16:00:00Z')), 'foliage');
+  assert.equal(seasonFor(new Date('2026-01-15T16:00:00Z')), 'winter');
+  assert.equal(seasonFor(new Date('2026-07-15T16:00:00Z')), 'summer');
+  assert.equal(formatMinutes(0), '12:00 AM');
+  assert.equal(formatMinutes(720), '12:00 PM');
+  assert.equal(formatMinutes(17 * 60 + 30), '5:30 PM');
+});
+
+test('PanelManager enforces exclusivity and Escape priority', () => {
+  const open = new Set();
+  const pm = new PanelManager();
+  pm.register('about', { isOpen: () => open.has('about'), close: () => open.delete('about') });
+  pm.register('placesList', { isOpen: () => open.has('placesList'), close: () => open.delete('placesList') });
+  pm.register('layers', { isOpen: () => open.has('layers'), close: () => open.delete('layers') });
+
+  open.add('placesList');
+  pm.closeOthers('about');
+  open.add('about');
+  assert.equal(open.has('placesList'), false, 'opening about closes placesList');
+  assert.equal(open.has('about'), true);
+  assert.equal(pm.handleEscape(), 'about');
+  assert.equal(open.size, 0);
+});
+
+test('aircraftKind classifies Burlington aircraft types into distinct silhouettes', () => {
+  assert.equal(aircraftKind('F35'), 'fighter');
+  assert.equal(aircraftKind('C172'), 'prop');
+  assert.equal(aircraftKind('R44'), 'heli');
+  assert.equal(aircraftKind('UH60'), 'heli');
+  assert.equal(aircraftKind('A320'), 'jet');
+});
+
+test('prismGeometry extrudes 3D base, roof, and vertical edges for tall buildings', () => {
+  const ring = [[0, 0], [20, 0], [20, 15], [0, 15]];
+  const tall = prismGeometry(ring, 30, 55, 0);
+  assert.equal(tall.roof.length, 4);
+  assert.equal(tall.base.length, 4);
+  assert.equal(tall.walls.length, 4);
+  assert.ok(tall.roof[0][1] < tall.base[0][1], 'roof projects higher up on screen than base');
+  const flat = prismGeometry(ring, 30, 30, 0);
+  assert.equal(flat.base, null);
+  assert.equal(flat.walls.length, 0);
+});
+
+test('guided tours resolve every stop with valid isometric angles', () => {
+  assert.ok(TOURS.length >= 3);
+  for (const raw of TOURS) {
+    const t = resolveTour(raw, places);
+    assert.ok(t.stops.length >= 3, `${t.title} has at least 3 resolved stops`);
+    for (const s of t.stops) {
+      assert.ok([0, 1, 2, 3].includes(s.angle), `valid angle on ${s.name}`);
+      assert.ok(Number.isFinite(s.lat) && Number.isFinite(s.lon), `coords on ${s.name}`);
+    }
+  }
+});

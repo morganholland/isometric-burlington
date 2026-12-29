@@ -1667,3 +1667,98 @@ test('R12 only the airport is lit as an airfield, and a radio beacon is not a li
   assert.ok(pts(d.field).every(p => km(p, BTV) < 3.5), 'every runway and taxiway light is at BTV (not on a grass strip in Shelburne)');
   assert.ok(pts(d.beacons).every(p => km(p, [44.39711, -73.18263]) > 0.3), 'the VOR south of the airport does not flash');
 });
+
+test('living world & UX overhaul: hybrid search, exclusive panels, night UI, time scrubber, seasons, compass, tours, Ride-Along and Postcard Studio', async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1280, height: 800 } });
+  await page.waitForFunction(() => window.__iso.labels.data && window.__iso.places.list.length >= 20);
+
+  // 1. Favicon serves cleanly (no 404)
+  assert.equal((await page.request.get(URL0 + 'favicon.ico')).status(), 200, 'favicon.ico returns 200');
+  assert.equal((await page.request.get(URL0 + 'favicon.svg')).status(), 200, 'favicon.svg returns 200');
+
+  // 2. Hybrid local-first search: "Church" immediately surfaces Church Street / Church Street Marketplace without waiting on Nominatim
+  await page.route('https://nominatim.openstreetmap.org/**', () => {});
+  await page.fill('#q', 'Church');
+  await page.waitForSelector('#results button', { timeout: 2000 });
+  const topHits = await page.locator('#results button b').allTextContents();
+  assert.ok(topHits.slice(0, 2).some(t => /Church Street/.test(t)), `instant local hits: ${topHits}`);
+  await page.fill('#q', '');
+
+  // 3. Exclusive panel manager: opening Help (?) closes an open Places (★) panel
+  await page.click('#places-btn');
+  assert.equal(await page.isVisible('#places-list'), true);
+  await page.click('#about-btn');
+  assert.equal(await page.isVisible('#about'), true);
+  assert.equal(await page.isHidden('#places-list'), true, 'opening ? closes ★');
+  await page.click('#about-close');
+
+  // 4. Interactive compass jumps straight to North-up (angle 3)
+  assert.equal(await page.evaluate(() => window.__iso.state.angle), 0);
+  await page.click('#compass');
+  assert.equal(await page.evaluate(() => window.__iso.state.angle), 3, 'compass turns North up');
+  assert.match(await page.getAttribute('#compass', 'aria-label'), /up/);
+
+  // 5. Night-adaptive UI, time scrubber, and Vermont seasons
+  await page.click('#layers-btn');
+  await page.check('input[name=time][value=night]');
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('is-night')), true, 'root enters night theme');
+  await page.check('input[name=time][value=day]');
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('is-night')), false);
+
+  await page.locator('#time-scrub').evaluate(el => { el.value = '1080'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  assert.equal(await page.textContent('#time-readout'), '6:00 PM');
+  assert.equal(await page.isVisible('#time-reset'), true);
+  await page.click('#time-reset');
+  assert.equal(await page.textContent('#time-readout'), 'Live');
+
+  await page.check('input[name=season][value=foliage]', { force: true });
+  assert.equal(await page.evaluate(() => document.body.classList.contains('season-foliage')), true, 'Peak Foliage filter active');
+  await page.check('input[name=season][value=summer]', { force: true });
+  assert.equal(await page.evaluate(() => document.body.classList.contains('season-foliage')), false);
+
+  // 6. Postcard Studio opens with rendered canvas and switches presets
+  await page.click('#studio-open');
+  await page.waitForSelector('#studio:not([hidden])');
+  await page.waitForFunction(() => document.querySelector('#studio-canvas').width > 100, null, { timeout: 6000 });
+  await page.click('.studio-presets button[data-preset="wallpaper"]');
+  assert.equal(await page.getAttribute('.studio-presets button[data-preset="wallpaper"]', 'aria-pressed'), 'true');
+  await page.click('#studio-close');
+
+  // 7. Guided Tour starts from ★, jumps to stop angle, steps Next, and closes
+  await page.click('#places-btn');
+  await page.click('#tours-picks button >> nth=0');
+  await page.waitForSelector('#tour-bar:not([hidden])');
+  assert.equal(await page.textContent('#tour-count'), '1 / 5');
+  assert.equal(await page.evaluate(() => window.__iso.state.angle), 3, 'Church St stop uses angle 3');
+  await page.click('#tour-next');
+  assert.equal(await page.textContent('#tour-count'), '2 / 5');
+  await page.click('#tour-close');
+
+  // 8. Ride-Along follow mode on live plane
+  await page.evaluate(() => window.__iso.goTo(44.4759, -73.2121, 'Downtown'));
+  await page.waitForTimeout(1300);
+  await page.evaluate(() => window.__iso.map.setZoom(-3, { animate: false }));
+  await page.waitForFunction(() => window.__iso.planes.drawn.length === 1, null, { timeout: 8000 });
+  await page.evaluate(() => {
+    const d = window.__iso.planes.drawn[0];
+    window.__iso.map.panBy([d.x - innerWidth / 2, d.y - innerHeight / 2], { animate: false });
+  });
+  await page.waitForTimeout(150);
+  const p = await page.evaluate(() => { const d = window.__iso.planes.drawn[0]; return [d.x, d.y]; });
+  await page.mouse.click(p[0], p[1]);
+  await page.waitForSelector('#follow-bar:not([hidden])', { timeout: 3000 });
+  assert.equal(await page.textContent('#follow-name'), 'JBU1234');
+  await page.click('#follow-stop');
+  assert.equal(await page.isHidden('#follow-bar'), true);
+
+  // 9. Living water layer & soundscape toggle
+  assert.ok(await page.evaluate(() => window.__iso.water.on), 'living water active');
+  await page.click('#sound-btn');
+  assert.equal(await page.getAttribute('#sound-btn', 'aria-pressed'), 'true');
+  await page.click('#sound-btn');
+  assert.equal(await page.getAttribute('#sound-btn', 'aria-pressed'), 'false');
+
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+

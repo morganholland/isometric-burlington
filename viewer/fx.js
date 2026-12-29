@@ -1,12 +1,26 @@
 // Screen-space weather: rain, snow, fog and drifting cloud shadows, drawn on one canvas.
 export class WeatherFX {
-  constructor(canvas) {
-    this.c = canvas; this.ctx = canvas.getContext('2d');
+  constructor(canvas, loop = null) {
+    this.c = canvas; this.ctx = canvas.getContext('2d'); this.loop = loop;
     this.kind = 'clear'; this.heavy = false; this.wind = { x: 0.4, y: 0 }; this.parts = []; this.clouds = [];
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.last = performance.now();
+    this.needsClear = false;
     this.resize(); addEventListener('resize', () => this.resize());
-    requestAnimationFrame(t => this.frame(t));
+    if (loop) loop.add('fx', this);
+    else requestAnimationFrame(t => this._solo(t));
+  }
+  _solo(t) {
+    if (this.isActive()) this.frame(t);
+    else if (this.needsClear) this.clearIdle();
+    requestAnimationFrame(tt => this._solo(tt));
+  }
+  isActive() {
+    return this.kind !== 'clear' && (this.clouds.length > 0 || this.parts.length > 0 || this.kind === 'fog');
+  }
+  clearIdle() {
+    this.ctx.clearRect(0, 0, this.w, this.h);
+    this.needsClear = false;
   }
   resize() {
     const d = Math.min(devicePixelRatio || 1, 2);
@@ -22,6 +36,8 @@ export class WeatherFX {
     const changed = kind !== this.kind || heavy !== this.heavy;
     this.kind = kind; this.heavy = heavy;
     if (changed) this.reseed();
+    if (this.isActive()) this.loop?.wake();
+    else if (this.needsClear) this.clearIdle();
   }
   reseed() {
     const area = this.w * this.h / 1e4;
@@ -35,6 +51,7 @@ export class WeatherFX {
     return { x: Math.random() * this.w, y: anywhere ? Math.random() * this.h : -10, z: 0.4 + Math.random() * 0.6, p: Math.random() * 6.28 };
   }
   frame(t) {
+    this.needsClear = true;
     const dt = Math.min(0.05, (t - this.last) / 1000); this.last = t;
     const { ctx, w, h } = this;
     ctx.clearRect(0, 0, w, h);
@@ -75,6 +92,5 @@ export class WeatherFX {
         ctx.beginPath(); ctx.arc(p.x, p.y, 1 + p.z * 1.6, 0, 6.283); ctx.fill();
       }
     }
-    requestAnimationFrame(tt => this.frame(tt));
   }
 }

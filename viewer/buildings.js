@@ -3,7 +3,7 @@
 // building stands some way in front of that point. hitBuilding follows the line of sight down from the tap and
 // stops at the first footprint tall enough to reach it (viewer/buildings.json, from pipeline/buildings.py).
 // With no building in the way, the tap is on the ground: a yard, a street or the lake.
-import { pxToEnu, enuToLla, llaToEnu, GROUND_U } from './geo.js';
+import { pxToEnu, enuToPx, enuToLla, llaToEnu, GROUND_U } from './geo.js';
 
 const NEAR_STREET_M = 150;
 const CELL = 50;                                  // metres, the footprint index's grid
@@ -93,3 +93,15 @@ export function describeBuilding(r) {
   const use = r.use && r.use !== r.kind ? r.use : null;
   return { title: r.address, town: r.town || '', line, use, source: r.source || '' };
 }
+
+// Project a building footprint + base/top heights into 3D isometric roof, base, and vertical wall
+// corner segments for an extruded highlight that hugs the visible building volume.
+export function prismGeometry(ring, base, top, angle) {
+  const roof = ring.map(([e, n]) => enuToPx(angle, e, n, top));
+  if (base == null || top == null || top - base < 1.5) return { roof, base: null, walls: [] };
+  const floor = ring.map(([e, n]) => enuToPx(angle, e, n, base));
+  // Draw vertical edges for every corner of the footprint (subtle translucent lines)
+  const walls = floor.map((p, i) => [p, roof[i]]);
+  return { roof, base: floor, walls };
+}
+

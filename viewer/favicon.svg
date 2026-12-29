@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#1e3c52"/>
+  <path d="M6 46 Q20 40 32 45 T58 44 L58 58 Q58 60 56 60 L8 60 Q6 60 6 58 Z" fill="#17527c"/>
+  <path d="M12 52 Q24 49 36 52 T54 51" fill="none" stroke="#8fd0eb" stroke-width="2" stroke-linecap="round" opacity=".65"/>
+  <!-- Isometric brick landmark block -->
+  <polygon points="32,12 50,21 32,30 14,21" fill="#e68c6e" stroke="#13202a" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="14,21 32,30 32,46 14,37" fill="#b8462d" stroke="#13202a" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="50,21 32,30 32,46 50,37" fill="#8f3420" stroke="#13202a" stroke-width="2" stroke-linejoin="round"/>
+  <!-- Lit windows -->
+  <polygon points="19,27 23,29 23,33 19,31" fill="#ffe6a3"/>
+  <polygon points="25,30 29,32 29,36 25,34" fill="#ffe6a3"/>
+  <polygon points="36,32 40,30 40,34 36,36" fill="#ffd479"/>
+  <polygon points="42,29 46,27 46,31 42,33" fill="#ffd479"/>
+</svg>
