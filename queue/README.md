@@ -1,0 +1,13 @@
+# The drawing queue
+
+`draw-queue.json` is the list of sides the queue draws on Colab, in order, with nobody's laptop on. How it works and
+its rules: [`docs/PLAN-laptop-off-runs.md`](../docs/PLAN-laptop-off-runs.md).
+
+- `enabled`: `false` stops the queue from starting anything (a side already drawing carries on).
+- `min_units`: the queue stops itself when the Colab balance falls below this.
+- `runs`: one entry per side, `{"area", "angle", "max_hours"}`. The run is called `<area>-a<angle>`. Add new sides
+  at the end; the queue draws them top to bottom and skips the ones that report done.
+- Merging any change in this folder makes the queue check at once.
+- What the queue last decided: `runs/draw-queue/last.json` in the public bucket. Each side's progress:
+  `runs/<area>-a<angle>/progress.json`.
+- The queue only draws. The tiles job, deploy and browser check after each side belong to whoever queued it.
