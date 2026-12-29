@@ -17,7 +17,7 @@ import { CarLayer } from './traffic.js';
 import { LightLayer, litShare } from './lights.js';
 import { Soundscape } from './audio.js';
 import { TOURS, resolveTour } from './tours.js';
-import { eraColor, milestoneForYear, resolveBuildingYears } from './eras.js';
+import { eraColor, milestoneForYear, resolveBuildingYears, eraSourceLabel } from './eras.js';
 import { pickHuntDeck, evaluateGuess, formatHuntScorecard } from './hunt.js';
 import { correction } from './fix.js';
 import { groundU, indexBuildings, hitBuilding, lookupPoint, describeBuilding, prismGeometry } from './buildings.js';
@@ -68,15 +68,17 @@ const map = L.map('map', {
   maxBoundsViscosity: 0.8,
 });
 
-// the paper grain, golden wash and night tint sit over the drawing, heights/lights above them,
-// names above those, and place pins (Leaflet's marker pane, 600) on top
+// the paper grain, golden wash and night tint sit over the drawing, era/height fills in normal blend above them,
+// night lights in screen blend above that, names above those, and place pins (Leaflet's marker pane, 600) on top
 map.createPane('snow').style.zIndex = 240;   // snow lying on the ground: lightens the drawing, under the night tint
 map.createPane('tint').style.zIndex = 250;
+map.createPane('eras').style.zIndex = 280;   // building era and height fills: normal blend so colors stay vivid by day and night
 map.createPane('glow').style.zIndex = 300;   // what is lit at night: over the tint, under the names
 map.createPane('ink').style.zIndex = 450;
 map.getPane('snow').append($('#snowcover'));
 map.getPane('tint').append($('#paper'), $('#golden'), $('#night'));
-map.getPane('glow').append($('#heights'), $('#lights'));
+map.getPane('eras').append($('#heights'));
+map.getPane('glow').append($('#lights'));
 map.getPane('ink').append($('#labels'));
 // Leaflet moves its panes while dragging; keep the tint fixed to the screen
 function pinTint() {
@@ -861,13 +863,21 @@ let erasLoading = null;
 function loadParcelEras() {
   if (erasLoading) return erasLoading;
   erasLoading = fetch('eras.json').then(r => r.ok ? r.json() : null).then(d => {
-    if (d && Array.isArray(d.years) && bldg.index && d.years.length === bldg.index.list.length) {
+    const total = bldg.index ? bldg.index.list.length : 0;
+    const matched = Number(d?.matched) || 0;
+    if (d && Array.isArray(d.years) && bldg.index && d.years.length === total && matched > 0) {
       state.eraYears = resolveBuildingYears(bldg.index.list, d.years);
       state.eraExact = true;
-      $('#era-source').textContent = d.source || 'City of Burlington assessor';
+      $('#era-source').textContent = eraSourceLabel(matched, total);
       if (state.showEras) drawHeights();
+    } else {
+      state.eraExact = false;
+      $('#era-source').textContent = eraSourceLabel(0, total);
     }
-  }).catch(() => {});
+  }).catch(() => {
+    state.eraExact = false;
+    $('#era-source').textContent = eraSourceLabel(0, 0);
+  });
   return erasLoading;
 }
 
@@ -885,8 +895,8 @@ function drawHeights() {
   heightsCtx.setTransform(1, 0, 0, 1, 0, 0);
   heightsCtx.clearRect(0, 0, heightsCanvas.width, heightsCanvas.height);
   if ((!state.showHeights && !state.showEras) || !bldg.index || !map._loaded) return;
-  if (state.showHeights && !state.showEras && map.getZoom() < -3) return;
-  if (state.showEras && map.getZoom() < -3.75) return;
+  if (state.showHeights && !state.showEras && map.getZoom() < -3.5) return;
+  if (state.showEras && map.getZoom() < -4.5) return;
   const p = map.containerPointToLayerPoint([0, 0]);
   heightsCanvas.style.transform = `translate3d(${p.x}px,${p.y}px,0)`;
   heightsCtx.setTransform(d, 0, 0, d, 0, 0);
@@ -907,9 +917,9 @@ function drawHeights() {
       const b = bldg.index.list[idx];
       const [sx, sy] = P(b.ring[0][0], b.ring[0][1], b.top);
       if (sx < -80 || sy < -80 || sx > W + 80 || sy > H + 80) continue;
-      // Newly built structures within 8 years of the scrubber year glow brighter!
+      // Newly built structures within 8 years of the scrubber year stand out more strongly
       const fresh = cutoff - yr <= 8 && cutoff < 2026;
-      heightsCtx.fillStyle = eraColor(yr, fresh ? 0.78 : 0.50);
+      heightsCtx.fillStyle = eraColor(yr, fresh ? 0.84 : 0.62);
       heightsCtx.beginPath();
       b.ring.forEach(([e, n], i) => {
         const [x, y] = P(e, n, b.top);
@@ -922,7 +932,7 @@ function drawHeights() {
     return;
   }
 
-  const palette = h => h >= 22 ? 'rgba(235,96,74,0.52)' : h >= 14 ? 'rgba(242,165,65,0.48)' : h >= 9 ? 'rgba(230,214,116,0.42)' : 'rgba(116,185,204,0.34)';
+  const palette = h => h >= 22 ? 'rgba(235,96,74,0.62)' : h >= 14 ? 'rgba(242,165,65,0.56)' : h >= 9 ? 'rgba(230,214,116,0.50)' : 'rgba(116,185,204,0.42)';
   for (const b of bldg.index.list) {
     const hgt = Math.max(0, b.top - b.base);
     const [sx, sy] = P(b.ring[0][0], b.ring[0][1], b.top);
@@ -966,7 +976,7 @@ async function setEraMode(on) {
     $('#era-bar').hidden = false;
     if (!bldg.index) await buildingIndex();
     loadParcelEras();
-    if (map.getZoom() < -3.25) map.setZoom(-2.5, { animate: false });
+    if (map.getZoom() < -4.25) map.setZoom(-2.5, { animate: false });
     setEraYear(state.eraYear);
     track('era_mode_opened');
   } else {
@@ -1283,7 +1293,7 @@ function applySky() {
   document.body.classList.toggle('is-night', isNight);
   document.body.classList.toggle('has-golden', golden > 0.02);
 
-  buses.night = night; planes.night = night; cars.night = night; moments.night = night; labels.night = night; labels.draw();
+  buses.night = night; planes.night = night; cars.night = night; moments.night = night; moments.seasonMode = state.seasonMode; labels.night = night; labels.draw();
   const simHour = burlingtonClock(simDate).s / 3600;
   lights.set(night, state.timeMode === 'night' ? 1 : litShare(simHour));
   const w = state.weatherMode === 'live' ? (state.weather || { kind: 'clear' }) : { kind: state.weatherMode, heavy: false, windMph: 8, windFromDeg: 300 };
@@ -1384,6 +1394,7 @@ function snapshotOpts(caption = 'isoburlington.com') {
     tileUrl: src => (TILE_BASE && src.startsWith(TILE_BASE) ? 'tiles' + src.slice(TILE_BASE.length) : src),
     layers: [
       { canvas: $('#water') },
+      ...(state.showEras || state.showHeights ? [{ canvas: $('#heights') }] : []),
       { canvas: $('#lights'), blend: 'screen', alpha: +$('#lights').style.opacity || 0 },
       { canvas: $('#labels') }, { canvas: $('#cars') }, { canvas: $('#buses') },
       { canvas: $('#moments') }, { canvas: $('#planes') }, { canvas: $('#fx') },

@@ -142,7 +142,8 @@
   <p><button id="fix-open" class="fix-open" type="button">Something wrong here? Tell me</button></p>
   <p>The sky follows Burlington's real sunset, golden hour and current weather at BTV, and the map turns white when there is snow lying on the ground. Buses move along their routes on GMT's published timetable, not live GPS. Planes are live positions from ADS-B receivers.</p>
   <p>The cars are simulated, not tracked: they drive OpenStreetMap's streets and stop at its traffic lights, and there are more or fewer of them by the hour, the way a typical day goes. At night the street lamps and lit windows are placed to suit each street and building, not surveyed; the runway and breakwater lights follow OpenStreetMap.</p>
-  <p>Some things are just for fun: sailboats in Burlington Bay, fireworks over the waterfront on the evening of July 3 and at midnight on New Year's Eve, Church Street's holiday lights from late November to New Year's Day, and Champ, who is a legend, not a sighting.</p>
+  <p>Some things are just for fun: sailboats in Burlington Bay, fireworks over the waterfront on the evening of July 3 and at midnight on New Year's Eve, Church Street's holiday lights from late November to New Year's Day (and in Winter season mode as an illustrative seasonal preview), and Champ, who is a legend, not a sighting. Season modes like Foliage and Winter are illustrative previews.</p>
+  <p>The Historic Era map uses City of Burlington assessor parcel records where available plus an estimated historic district model for surrounding towns (South Burlington, Winooski, and neighboring areas).</p>
   <h3>Credits</h3>
   <p class="credits">Inspired by <a href="https://iso.sloptoronto.ca" target="_blank" rel="noopener">Isometric Toronto</a> by John Fewell. 3D map imagery © Google, via Cesium ion. Drawn with Qwen-Image. Search, street names, the streets the cars drive and the lights at night © OpenStreetMap contributors (ODbL). Weather from the National Weather Service; snow depth from <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0). Bus schedule from Green Mountain Transit. Flights from adsb.lol (ODbL).</p>
   <h3>Made by</h3>
@@ -210,7 +211,7 @@
   </div>
   <div class="era-actions">
     <button id="era-play" type="button" aria-pressed="false">▶ Play 1800→2026</button>
-    <span id="era-source" class="era-src">Historic district model</span>
+    <span id="era-source" class="era-src">Estimated historic district model (not parcel records)</span>
   </div>
 </section>
 
@@ -300,11 +301,13 @@
       <label class="pill-opt"><input type="radio" name="season" value="foliage"><span>Foliage</span></label>
       <label class="pill-opt"><input type="radio" name="season" value="winter"><span>Winter</span></label>
     </div>
+    <p class="season-note">Illustrative seasonal preview (Winter lights Church St).</p>
   </fieldset>
   <fieldset><legend>Weather</legend>
     <label><input type="radio" name="wx" value="live" checked> Live from BTV</label>
     <label><input type="radio" name="wx" value="clear"> Clear</label>
     <label><input type="radio" name="wx" value="rain"> Rain</label>
+    <label><input type="radio" name="wx" value="storm"> Storm</label>
     <label><input type="radio" name="wx" value="snow"> Snow</label>
     <label><input type="radio" name="wx" value="fog"> Fog</label>
   </fieldset>

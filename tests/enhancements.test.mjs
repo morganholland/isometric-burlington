@@ -11,9 +11,11 @@ import { prismGeometry } from '../viewer/buildings.js';
 import { TOURS, resolveTour } from '../viewer/tours.js';
 import { llaToEnu } from '../viewer/geo.js';
 import { isOpenWater, isShelteredHarbor, distToBreakwater, pointOfSail, halton } from '../viewer/water.js';
-import { eraColor, milestoneForYear, resolveBuildingYears } from '../viewer/eras.js';
+import { eraColor, milestoneForYear, resolveBuildingYears, eraSourceLabel } from '../viewer/eras.js';
 import { pickHuntDeck, evaluateGuess, formatHuntScorecard } from '../viewer/hunt.js';
 import { renderOgSvg, escapeXml } from '../api/og.js';
+import { momentsAt } from '../viewer/moments.js';
+import { stormFlashLevel } from '../viewer/fx.js';
 
 const labels = JSON.parse(fs.readFileSync(new URL('../viewer/labels.json', import.meta.url), 'utf8'));
 const places = labels.places.map(([name, note, lat, lon, h]) => ({ name, note, lat, lon, h, offered: true }));
@@ -173,3 +175,41 @@ test('/api/og renders valid 1200x630 SVG travel-poster card with safe XML escapi
   assert.match(svg, /Church St &amp; &lt;Lake&gt;/);
   assert.equal(escapeXml(`<script>"'&`), '&lt;script&gt;&quot;&#39;&amp;');
 });
+
+test('eraSourceLabel honestly distinguishes partial Burlington parcels from model-only fallback', () => {
+  assert.equal(
+    eraSourceLabel(0, 22456),
+    'Estimated historic district model (not parcel records)',
+  );
+  assert.equal(
+    eraSourceLabel(8500, 22456),
+    'Burlington assessor parcels + estimated model for surrounding towns',
+  );
+  assert.equal(
+    eraSourceLabel(500, 500),
+    'City of Burlington assessor parcels',
+  );
+});
+
+test('winter season mode activates Church Street holiday lights even outside late Nov to Jan 1', () => {
+  const julyNight = new Date('2026-07-15T02:00:00Z');
+  assert.equal(momentsAt(julyNight).holiday, false, 'ordinary July night has no holiday lights');
+  assert.equal(momentsAt(julyNight, { seasonMode: 'winter' }).holiday, true, 'winter preview turns on holiday lights');
+  assert.equal(momentsAt(julyNight, { seasonMode: 'summer' }).holiday, false);
+});
+
+test('stormFlashLevel yields subtle lightning flashes and stays strictly 0 under reduced motion', () => {
+  let maxFlash = 0;
+  let maxReduced = 0;
+  for (let ms = 0; ms < 40000; ms += 50) {
+    const t = ms / 1000;
+    const f = stormFlashLevel(t, false);
+    const r = stormFlashLevel(t, true);
+    assert.ok(f >= 0 && f <= 0.35, `flash level ${f} stays subtle`);
+    if (f > maxFlash) maxFlash = f;
+    if (r > maxReduced) maxReduced = r;
+  }
+  assert.ok(maxFlash > 0.1, `storm produces at least one subtle lightning flash (got ${maxFlash})`);
+  assert.equal(maxReduced, 0, 'prefers-reduced-motion disables lightning flashes');
+});
+

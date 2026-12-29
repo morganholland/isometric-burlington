@@ -70,6 +70,14 @@ export function milestoneForYear(year) {
   return latest;
 }
 
+export function eraSourceLabel(matched, total = 0) {
+  const m = Number(matched) || 0;
+  const t = Number(total) || 0;
+  if (m <= 0) return 'Estimated historic district model (not parcel records)';
+  if (t > 0 && m < t) return 'Burlington assessor parcels + estimated model for surrounding towns';
+  return 'City of Burlington assessor parcels';
+}
+
 // Compute a year array (Uint16Array) aligned 1:1 with `index.list` from buildings.json.
 // When `parcelYears` (from viewer/eras.json) supplies a real assessor YearBuilt (> 1700), use it directly.
 export function resolveBuildingYears(buildings, parcelYears = null) {
