@@ -18,7 +18,15 @@
   (piece `south-hero`, 166 blocks: 40, 44, 38, 44) are in `pipeline/ext.py` after `colchester`, both joined to
   the map with no gap. South Hero's outline reaches down to the island end of the causeway so it meets
   Colchester's causeway. Render jobs `render-williston-a<0-3>-s<0-1>` and `render-south-hero-a<0-3>-s<0-2>`
-  started. Not yet done for either: water check, drawing.
+  finished: all 111 and 166 renders exist.
+- **Water check passed for both (2026-12-29, every block, all four views).** South Hero: the lake is pinned all
+  round the island and at the causeway, fields and the central swamp are not; one dark shadow on the water
+  beside a small island off the shore is left unpinned (the model draws it). Williston: nothing is pinned, as
+  expected (no lake; the Winooski along the north edge is left to the model).
+- **Williston has two seasons in Google's imagery.** West of a north-south line near I-89's bend the photos are
+  early spring (brown, leaves off); east of it they are summer green. The line is sharp. Look at the first drawn
+  side at zoom -4 before spending hours on the other three.
+- **Queued 2026-12-29** after Colchester: williston views 0 to 3, then south-hero views 0 to 3, 30 hours each.
 - **Nothing else in this plan is built yet.** Slices are listed below in the order they land.
 
 ## The towns
