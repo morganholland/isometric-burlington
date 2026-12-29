@@ -27,4 +27,7 @@ Tiny London; imagery Google Photorealistic 3D Tiles via Cesium ion; drawn with Q
 ## Tests
 `npm test` – grid/renderer/viewer registration + desktop and phone browser checks. The browser checks run as two shares side by side (`VIEWER_SHARDS=1 npm test` for one piece); see [docs/learnings/tests-and-checks.md](docs/learnings/tests-and-checks.md).
 
+## Changelog
+Always append every user-facing change to both the `#changes` section of `viewer/how.html` (with a 1x/2x WebP thumbnail via `scripts/cut_about_pictures.py`, verified by `tests/about.test.mjs`) and [`CHANGELOG.md`](CHANGELOG.md).
+
 Licences: Google 3D Tiles and Qwen-Image-2.1 (research licence) – non-commercial hobby project.

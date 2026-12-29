@@ -31,15 +31,15 @@ def fetch(rel: str) -> bytes:
     return data
 
 
-def stitch_level0(angle: int, x0: int, y0: int, w: int, h: int) -> Image.Image:
-    """Stitch level-0 tiles covering [x0, x0+w) x [y0, y0+h) at native 1:1 resolution."""
+def stitch_level0(angle: int, x0: int, y0: int, w: int, h: int, kind: str = "map-v1", z: int = 0) -> Image.Image:
+    """Stitch tiles covering [x0, x0+w) x [y0, y0+h) at native 1:1 resolution for `kind` at zoom `z`."""
     tx0, tx1 = math.floor(x0 / T), math.floor((x0 + w - 1) / T)
     ty0, ty1 = math.floor(y0 / T), math.floor((y0 + h - 1) / T)
     coords = [(tx, ty) for ty in range(ty0, ty1 + 1) for tx in range(tx0, tx1 + 1)]
 
     def get_tile(c):
         tx, ty = c
-        data = fetch(f"map-v1/a{angle}/0/{tx}/{ty}.webp")
+        data = fetch(f"{kind}/a{angle}/{z}/{tx}/{ty}.webp")
         return tx, ty, Image.open(BytesIO(data)).convert("RGB")
 
     canvas = Image.new("RGB", ((tx1 - tx0 + 1) * T, (ty1 - ty0 + 1) * T))
@@ -67,8 +67,8 @@ def save_pair(im_2x: Image.Image, stem: str, quality: int = 84):
     print(f"{stem:26s} 2x={w2}x{h2} ({p2.stat().st_size/1024:5.1f} KB, q={q})  1x={w1}x{h1} ({p1.stat().st_size/1024:5.1f} KB)")
 
 
-def cut_centered(angle: int, cx: int, cy: int, w: int, h: int, stem: str, quality: int = 84):
-    im = stitch_level0(angle, cx - w // 2, cy - h // 2, w, h)
+def cut_centered(angle: int, cx: int, cy: int, w: int, h: int, stem: str, quality: int = 84, kind: str = "map-v1", z: int = 0):
+    im = stitch_level0(angle, cx - w // 2, cy - h // 2, w, h, kind=kind, z=z)
     save_pair(im, stem, quality=quality)
 
 
@@ -97,6 +97,14 @@ def main():
     cut_centered(0, -7200, -4680, 1440, 900, "about-winooski-rotary")
 
     # Change-log clickable thumbnails (480x300 2x = 1:1 map pixels, 240x150 1x)
+    # Dec 29: Shelburne, Shelburne Point, Essex and Charlotte go live (Shelburne Farm Barn)
+    cut_centered(0, 40425, 7645, 480, 300, "log-new-towns", kind="ext-shelburne-a0-1")
+    # Dec 29: Cached HTTP/2 tiles, retry fixes, and Lake Champlain bay gap filled (waterfront & lake, view 3)
+    cut_centered(3, -3200, 1200, 480, 300, "log-tiles")
+    # Dec 27: Eleven speedups (waterfront & downtown)
+    cut_centered(0, -1100, 900, 480, 300, "log-speed")
+    # Dec 18: Downtown at double detail (Church Street Marketplace in 2x coordinates)
+    cut_centered(0, -2706, -66, 480, 300, "log-downtown-2x", kind="x2-downtown-1", z=1)
     # Nov 23: Amtrak train at Union Station
     cut_centered(0, 60, 1260, 480, 300, "log-amtrak")
     # Nov 23: Waterfront moments (fireworks / Champ / snow)
@@ -113,3 +121,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

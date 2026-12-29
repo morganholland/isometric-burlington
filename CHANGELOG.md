@@ -1,0 +1,37 @@
+# Changelog
+
+All notable user-facing changes to [Isometric Burlington](https://isoburlington.com/) are recorded here and in the **Changes** section of [`viewer/how.html`](viewer/how.html) (newest first).
+
+## 2026-12-29
+
+- **Shelburne, Shelburne Point, Essex & Charlotte go live**: Promoted Shelburne (all 4 views), Shelburne Point (views 0 and 2), Essex Junction / Essex Center (all 4 views), and Charlotte lake side (view 0; views 1–3 still drawing) from `?ext` preview to the live map, with street names, simulated cars, night lights, building records, and Shelburne landmarks. Extended place search bounds to cover Charlotte.
+- **Faster, more reliable tile loading & Lake Champlain bay gap filled**: Routed `r2.dev` tiles on Vercel through the same-origin `/tiles` HTTP/2 CDN edge cache (`public, max-age=31536000, s-maxage=31536000, immutable`), fixed the `retryTiles` timer-cancellation bug and staggered batch retries, shipped a per-angle block bitmask so empty border tiles are skipped instead of requesting `404`s, and filled the open-water Lake Champlain bay gaps seamlessly beneath the tiles.
+
+## 2026-12-27
+
+- **Eleven speed and reliability upgrades**: Load map tiles before street names, buses, cars, and night lights; delta- and text-pack bus timetables, street names, road networks, and night lights; fetch only on-screen tiles when rotating; recover tiles and data automatically after dropped connections; drop identity day-time CSS filters; cache clock formatters; optimize per-frame car/region checks and night-light projection; pause weather/plane polling while the tab is hidden.
+
+## 2026-12-18
+
+- **Downtown Burlington at double detail**: Redrew the downtown core (Battery St to South Union St, Pearl St to Maple St) at 11.5 cm/px (zoom level 1) in the default view.
+
+## 2026-11-23
+
+- **Amtrak, building records, visitor lists & corrections**: Added Amtrak's Ethan Allen Express on its timetable at Union Station, tap-a-building public records (address, use, year built—never owners or values), shareable visitor lists under ★, and the "Something wrong here?" correction pin.
+- **Seasonal & local moments**: Live snow depth turns the map white; July 3 & New Year's Eve waterfront fireworks; Church Street holiday lights; and Champ surfacing in Lake Champlain.
+
+## 2026-11-13
+
+- **Street life, night lights & sharing**: Simulated cars driving OpenStreetMap streets, street lamps and lit building windows at night, plus share-view links and downloadable map snapshots.
+
+## 2026-11-11
+
+- **Crisp names, paper grain & landmarks**: OpenStreetMap street, neighbourhood, park, and water labels drawn crisp at any zoom, zoom-responsive paper grain, and hand-picked places (★).
+
+## 2026-11-10
+
+- **Launch at isoburlington.com**: Full Burlington, South Burlington, and Winooski drawn from four isometric views with real sunset lighting, live NWS weather, GMT buses on timetable, and live ADS-B planes.
+
+## 2026-11-09
+
+- **First test renders**: Initial test pictures of downtown Burlington, UVM, and Winooski from Google 3D Tiles.
