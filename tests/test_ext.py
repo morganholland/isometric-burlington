@@ -19,6 +19,9 @@ SPOTS = {
     "essex-core": {"Five Corners": (44.4906, -73.1110), "the fairgrounds": (44.4936, -73.1260), "Essex town centre": (44.5075, -73.0790),
                    "Essex Center": (44.5120, -73.0590)},
     "charlotte-west": {"the ferry landing": (44.2807, -73.2920), "Charlotte village": (44.3098, -73.2610), "Mount Philo": (44.2783, -73.2160)},
+    "colchester": {"Bayside Park": (44.5460, -73.2165), "Colchester village": (44.5437, -73.1480), "Severance Corners": (44.5270, -73.1850),
+                   "Malletts Head": (44.5660, -73.2300), "the bay's north shore": (44.5770, -73.2150),
+                   "the causeway": (44.5670, -73.3090)},
 }
 NAMES = list(ext.EXTENSIONS)
 
@@ -32,7 +35,7 @@ def before(name, a):
 
 
 def test_the_pieces_are_the_ones_morgan_asked_for_in_drawing_order():
-    assert NAMES == ["shelburne", "shelburne-point", "essex-core", "charlotte-west"]
+    assert NAMES == ["shelburne", "shelburne-point", "essex-core", "charlotte-west", "colchester"]
     assert set(SPOTS) == set(NAMES)
 
 
@@ -51,6 +54,12 @@ def test_r1_adding_pieces_did_not_change_the_first_one():
     assert [len(ext.blocks("shelburne", a)) for a in range(4)] == [30, 28, 30, 28]
     listed = json.dumps([[list(b) for b in ext.blocks("shelburne", a)] for a in range(4)]).encode()
     assert hashlib.sha256(listed).hexdigest()[:16] == "b6ec6f0bc0c8c8e2"      # the very blocks, not only how many
+
+
+def test_r1_colchester_is_the_size_morgan_was_quoted_and_left_the_earlier_pieces_alone():
+    """Morgan said yes to 181 blocks with the causeway (2026-12-29). The earlier pieces' renders and drawing exist."""
+    assert [len(ext.blocks("colchester", a)) for a in range(4)] == [44, 45, 45, 47]
+    assert [sum(len(ext.blocks(n, a)) for a in range(4)) for n in NAMES[:4]] == [116, 7, 137, 266]
 
 
 def test_r2_every_named_spot_is_drawn_in_every_view_at_ground_and_roof_height():
