@@ -73,3 +73,69 @@ def pyramid(angle_dir, tiles0, min_zoom, quality):
         tiles = parents
         print(f"  z={z}: {len(parents)} tiles")
     return tiles
+
+
+def harmonize_seam(block, neighbor, side, band=64, strength=0.7):
+    """Feather per-channel brightness/hue drift along a shared block border (`left`, `right`, `top`, `bottom`).
+
+    Measures the mean RGB delta over opaque pixels in a narrow strip along the seam and smoothly
+    ramps a corrective offset into `block` over `band` pixels using a raised-cosine falloff so
+    adjacent AI-drawn blocks meet without visible rectangular exposure steps.
+    """
+    import numpy as np
+
+    a = np.asarray(block.convert("RGBA"), dtype=np.float32).copy()
+    b = np.asarray(neighbor.convert("RGBA"), dtype=np.float32)
+    h, w, _ = a.shape
+    band = max(2, min(int(band), w if side in ("left", "right") else h))
+    probe = min(12, band)
+
+    if side == "left":
+        sa, sb = a[:, :probe, :], b[:, -probe:, :]
+    elif side == "right":
+        sa, sb = a[:, -probe:, :], b[:, :probe, :]
+    elif side == "top":
+        sa, sb = a[:probe, :, :], b[-probe:, :, :]
+    elif side == "bottom":
+        sa, sb = a[-probe:, :, :], b[:probe, :, :]
+    else:
+        raise ValueError(f"side must be left/right/top/bottom, got {side!r}")
+
+    mask = (sa[..., 3] > 200) & (sb[..., 3] > 200)
+    if not np.any(mask):
+        return block.copy()
+
+    delta = (sb[..., :3][mask].mean(axis=0) - sa[..., :3][mask].mean(axis=0)) * float(strength)
+    t = np.linspace(0.0, 1.0, band, dtype=np.float32)
+    weight = 0.5 * (1.0 + np.cos(np.pi * t))   # 1.0 at the seam, 0.0 at `band` pixels inward
+
+    if side == "left":
+        a[:, :band, :3] += weight[None, :, None] * delta[None, None, :]
+    elif side == "right":
+        a[:, -band:, :3] += weight[None, ::-1, None] * delta[None, None, :]
+    elif side == "top":
+        a[:band, :, :3] += weight[:, None, None] * delta[None, None, :]
+    elif side == "bottom":
+        a[-band:, :, :3] += weight[::-1, None, None] * delta[None, None, :]
+
+    a[..., :3] = np.clip(a[..., :3], 0, 255)
+    return Image.fromarray(a.astype(np.uint8), mode="RGBA")
+
+
+def normalize_water(block, water_mask, target_rgb=(18, 82, 130), blend=0.35):
+    """Gently harmonize open-water pixels toward a uniform Lake Champlain hue to remove water tile seams."""
+    import numpy as np
+
+    a = np.asarray(block.convert("RGBA"), dtype=np.float32).copy()
+    m = np.asarray(water_mask, dtype=bool)
+    if m.shape != a.shape[:2]:
+        raise ValueError(f"water_mask shape {m.shape} does not match block {a.shape[:2]}")
+    valid = m & (a[..., 3] > 200)
+    if not np.any(valid):
+        return block.copy()
+    target = np.asarray(target_rgb, dtype=np.float32)
+    mean_rgb = a[..., :3][valid].mean(axis=0)
+    shift = (target - mean_rgb) * float(blend)
+    a[..., :3][valid] = np.clip(a[..., :3][valid] + shift, 0, 255)
+    return Image.fromarray(a.astype(np.uint8), mode="RGBA")
+

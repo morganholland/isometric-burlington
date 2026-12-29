@@ -184,3 +184,30 @@ def test_a_failed_read_of_the_tile_index_stops_the_job_and_leaves_it_alone(monke
     with pytest.raises(RuntimeError, match="Connect timeout"):
         job.run_tiles({"angle": 1, "kind": "map-v2", "min_zoom": -1}, tmp_path, open(tmp_path / "log", "w"))
     assert store["manifest.json"] == before
+
+
+def test_harmonize_seam_reduces_brightness_jump_and_preserves_interior():
+    import numpy as np
+    import tiles
+
+    neighbor = Image.new("RGBA", (128, 128), (120, 140, 160, 255))
+    block = Image.new("RGBA", (128, 128), (180, 140, 160, 255))
+    out = tiles.harmonize_seam(block, neighbor, side="left", band=32, strength=0.8)
+    arr = np.asarray(out)
+    # Seam column moved strongly toward neighbor's R=120; interior past band stays R=180
+    assert abs(int(arr[64, 0, 0]) - 132) <= 2
+    assert int(arr[64, 64, 0]) == 180
+
+
+def test_normalize_water_shifts_only_masked_water_pixels():
+    import numpy as np
+    import tiles
+
+    block = Image.new("RGBA", (64, 64), (40, 100, 150, 255))
+    mask = np.zeros((64, 64), dtype=bool)
+    mask[:, :32] = True
+    out = tiles.normalize_water(block, mask, target_rgb=(20, 80, 130), blend=0.5)
+    arr = np.asarray(out)
+    assert tuple(arr[10, 10, :3]) == (30, 90, 140)   # water shifted halfway toward target
+    assert tuple(arr[10, 48, :3]) == (40, 100, 150)  # land untouched
+
