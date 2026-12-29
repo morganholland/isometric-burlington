@@ -27,6 +27,13 @@
   early spring (brown, leaves off); east of it they are summer green. The line is sharp. Look at the first drawn
   side at zoom -4 before spending hours on the other three.
 - **Queued 2026-12-29** after Colchester: williston views 0 to 3, then south-hero views 0 to 3, 30 hours each.
+- **Richmond and Milton join the map after all (2026-12-29).** Richmond reaches Williston along Route 2 and
+  I-89 (piece `richmond`, 127 blocks: 30, 34, 29, 34; it was 96 as an island). Milton reaches Colchester up
+  Route 7 through Checkerberry (piece `milton`, 200 blocks: 49, 50, 50, 51; it was 138 as an island). The extra
+  81 blocks, about 27 hours, buy one unbroken map and no new code for either town. Render jobs
+  `render-richmond-a<0-3>-s<0-1>` and `render-milton-a<0-3>-s<0-2>` started. Not yet done: water check
+  (Milton has Arrowhead Mountain Lake and the Lamoille; Richmond has the Winooski), queueing, drawing.
+- **True islands left:** Waterbury and Montpelier, plus Barre and St. Albans if Morgan takes the swap.
 - **Nothing else in this plan is built yet.** Slices are listed below in the order they land.
 
 ## The towns
@@ -36,11 +43,11 @@ each centre, all four views; final outlines are set when each piece is added.
 | Town | Blocks (rough) | Joins the map? | Ground vs the map's flat plane |
 |---|---|---|---|
 | Williston | 111 | yes, at South Burlington | about +100 m |
-| Richmond | 96 | island (or through Williston along I-89) | about +40 m |
+| Richmond | 127 | yes, through Williston | about +40 m |
 | Waterbury | 77 | island | -20 to +80 m |
 | Montpelier | 88 | island | about -90 m |
 | South Hero | 166 | yes, by the Colchester causeway | about 0 m |
-| Milton | 138 | island (Colchester's north edge is close) | about +50 m |
+| Milton | 200 | yes, up Route 7 from Colchester | about +50 m |
 | Hinesburg (stand-in) | to measure | close to Charlotte and Shelburne | about +52 m |
 | St. Albans (stand-in) | to measure | island | about -18 m |
 | Barre (stand-in) | to measure | island; could join Montpelier | -130 to -167 m |
@@ -90,7 +97,7 @@ A piece that touches drawn ground works today exactly as Shelburne did. An islan
    jobs), queued behind Colchester. Hinesburg too if Morgan says yes and it reaches Charlotte or Shelburne.
 2. **Island outlines:** R1, R2, R3 in `ext.py` and `tests/test_ext.py`. Shared files, lands alone.
 3. **Island drawing order:** R4, R5 in `colab_run.py`. Tell the queue thread if the notebook's arguments change.
-4. **First island on the preview:** Richmond, the nearest. Photograph, water check, draw view 0, build tiles,
+4. **First island on the preview:** Waterbury, the nearest true island. Photograph, water check, draw view 0, build tiles,
    look at it in a real browser. This is the test of whether an island's first block draws well.
 5. **Jump-to control and tile cost:** R6, R7 in the viewer, with the changelog entry.
 6. **Overlays per town:** R8.
