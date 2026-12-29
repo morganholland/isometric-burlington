@@ -41,6 +41,11 @@ EXTENSIONS = {
         ("Williston", (44.415, -73.140, 44.478, -73.050))]),    # Taft Corners, Route 2, the village
     "south-hero": dict(run="map2", lake_buffer_m=500, parts=[
         ("South_Hero", (44.560, -73.345, 44.662, -73.270))]),   # the causeway's island end, the village, Keeler Bay
+    "richmond": dict(run="map2", lake_buffer_m=500, parts=[
+        ("Richmond", (44.385, -73.060, 44.425, -72.970))]),     # from Williston's edge along Route 2 and I-89 to the village
+    "milton": dict(run="map2", lake_buffer_m=500, parts=[
+        ("Milton", (44.571, -73.150, 44.620, -73.110)),         # Route 7 up from Colchester: Checkerberry
+        ("Milton", (44.618, -73.145, 44.680, -73.085))]),       # the village
 }
 
 # Pieces whose street names, cars, night lights and building taps are built (labels.py, streetlife.py,
