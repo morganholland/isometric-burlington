@@ -1,0 +1,98 @@
+# Plan: Colchester's neighbours and the far-away towns
+
+## Status (2026-12-29)
+- **Asked for by Morgan 2026-12-29:** "Start now in this order. Do the rest of Charlotte, then Colchester, then
+  the other nine towns, then Montreal on its own map." Each town goes public once all four sides are drawn and
+  checked, with no further ask. Drawing runs through the queue (`docs/PLAN-colab-draw.md`), with no check-in at
+  10 hours; the queue stops itself below 300 Colab units.
+- **Colchester** is piece `colchester` in `pipeline/ext.py`; its plan and risks are in `docs/PLAN-shelburne.md`.
+- **Coverage tested for 18 towns** (jobs `render-test-<town>`, judged by the height pictures; see
+  `docs/learnings/map-data.md`):
+  - Full 3D: Williston, Richmond, Waterbury, Montpelier, South Hero, Milton, Hinesburg, Jericho, St. Albans,
+    Barre, Grand Isle.
+  - Flat photo over terrain, no building or tree shapes: Vergennes, Stowe, Middlebury, Bristol, Morrisville,
+    Ferrisburgh, Waterbury Center and the road toward Stowe. The drawing method needs shapes, so these wait.
+- **Open with Morgan:** swap Stowe, Middlebury and Vergennes for St. Albans, Barre and Hinesburg (asked
+  2026-12-29, recommended yes; Jericho and Grand Isle are alternates).
+- **Nothing in this plan is built yet.** Slices are listed below in the order they land.
+
+## The towns
+Order as Morgan gave it, with the flat ones replaced if he says yes. Block counts are first rough boxes around
+each centre, all four views; final outlines are set when each piece is added.
+
+| Town | Blocks (rough) | Joins the map? | Ground vs the map's flat plane |
+|---|---|---|---|
+| Williston | 111 | yes, at South Burlington | about +100 m |
+| Richmond | 96 | island (or through Williston along I-89) | about +40 m |
+| Waterbury | 77 | island | -20 to +80 m |
+| Montpelier | 88 | island | about -90 m |
+| South Hero | 144 | yes, by the Colchester causeway | about 0 m |
+| Milton | 138 | island (Colchester's north edge is close) | about +50 m |
+| Hinesburg (stand-in) | to measure | close to Charlotte and Shelburne | about +52 m |
+| St. Albans (stand-in) | to measure | island | about -18 m |
+| Barre (stand-in) | to measure | island; could join Montpelier | -130 to -167 m |
+
+"Ground vs the flat plane" is the height in the map's single flat frame at Church Street. Far towns sit below
+it because the Earth curves away (Montpelier's 160 m of real altitude reads as about -90 m).
+
+## What is different about an island
+A piece that touches drawn ground works today exactly as Shelburne did. An island breaks four assumptions:
+
+1. **Where its blocks are.** `ext.region_px` projects the outline at height 0 and `_blocks` pads 600 px on the
+   uphill side only. Ground 100 m above or 150 m below the plane lands up to about 560 px away from where the
+   outline says, in either direction, so blocks can be missed.
+2. **The join test.** `tests/test_ext.py` R3 requires every new block to be reached from the existing map.
+3. **Drawing order.** `colab_run.outward` falls back to raster order for an island, so its first block is drawn
+   with no finished neighbour. That is how downtown's first block was drawn, but it has not been tried at the
+   edge of an extension run.
+4. **Finding it.** The viewer opens on Burlington; an island tens of kilometres away is a long empty drag.
+   Names, cars and night lights are built for one bounding box.
+
+## Requirements
+- **R1** Each piece may give a ground height. Its blocks are those the ground at that height, plus or minus the
+  town's real relief, falls in. Test: for hand-picked spots in each town, at the town's lowest and highest
+  ground, the block under the spot is in the piece, in all four views.
+- **R2** Giving no height changes nothing: every existing piece keeps exactly its blocks. Test: totals
+  `[116, 7, 137, 266, 181]` and the saved grid are unchanged.
+- **R3** A piece is either joined or declared an island. A joined piece must still be reached from the map with
+  no gap. An island must be one connected group of blocks in each view, and must not touch any other ground
+  (otherwise it should have been joined). Test: property test over all pieces and views.
+- **R4** Drawing an island starts from the block nearest its centre and works outward, so every block after
+  the first has a finished side-neighbour. Test: for any connected island, every block in the order after the
+  first touches an earlier one (property test with random connected shapes).
+- **R5** A town's blocks never overwrite live blocks. Already tested for joined pieces; the same test runs for
+  islands.
+- **R6** The viewer has a "jump to" list of the towns on the map; picking one moves the view there and the
+  link in the address bar reopens there. Zoom is not capped. Browser test: pick a town, see its tiles, reload.
+- **R7** Empty space between islands costs nothing: no tiles are requested where no ground is drawn. Test:
+  count tile requests while flying between two islands.
+- **R8** Names, cars, night lights and building taps are built per town, not for one box that spans every
+  town. Test: the built files hold streets for each town with overlays and none for the gaps between.
+- **R9** Before any GPU hour on a town: its coverage test shows real 3D, all its photographs exist, and the
+  water check (`blockdraw.water_plan` on CPU) shows lakes, rivers and marsh handled. Checked by hand per town
+  and recorded in the Status block.
+
+## Slices
+1. **Joined towns first, no new code:** Williston and South Hero as ordinary pieces (outline, tests, render
+   jobs), queued behind Colchester. Hinesburg too if Morgan says yes and it reaches Charlotte or Shelburne.
+2. **Island outlines:** R1, R2, R3 in `ext.py` and `tests/test_ext.py`. Shared files, lands alone.
+3. **Island drawing order:** R4, R5 in `colab_run.py`. Tell the queue thread if the notebook's arguments change.
+4. **First island on the preview:** Richmond, the nearest. Photograph, water check, draw view 0, build tiles,
+   look at it in a real browser. This is the test of whether an island's first block draws well.
+5. **Jump-to control and tile cost:** R6, R7 in the viewer, with the changelog entry.
+6. **Overlays per town:** R8.
+7. **The remaining islands** in Morgan's order, each going public when all four sides are drawn and checked.
+
+## Shared files this plan touches
+`pipeline/ext.py`, `tests/test_ext.py`, `data/grid_ext.json`, `viewer/ext-lite.json`,
+`pipeline/remote/colab_run.py`, `viewer/app.js`, `queue/draw-queue.json`, `jobs/`.
+
+## Risks
+- **Drawing with no neighbour** may give an island a slightly different palette from the main map. Slice 4
+  exists to see this on one view before spending hours on the rest.
+- **Rivers at the far towns** (the Winooski at Richmond, Waterbury and Montpelier) are not at lake level, so
+  they go through the inland-water path fixed in PR 81; check each on CPU first (R9).
+- **Render distance.** The camera sees about 59 km along the view. Every town above is inside that; anything
+  farther (Rutland, St. Johnsbury) is not.
+- **Units.** Roughly 650 blocks for the six confirmed towns is about 215 hours and 390 units; the three
+  stand-ins are not measured yet. Morgan's balance was 1,900 on 2026-12-29 and units expire after 90 days.
