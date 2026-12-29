@@ -1,0 +1,80 @@
+# Plan: drawing runs that need no laptop
+
+## Status (2026-12-29)
+- **Built, switched off:** the queue's decisions (`pipeline/drawqueue.py`, tests R1 to R14), the half-hourly
+  workflow (`.github/workflows/draw-queue.yml`) and an empty run list (`queue/draw-queue.json`, `"enabled": false`).
+- **Not yet proven (R10):** that a Colab session keeps running after the command-line tool disconnects, and how long
+  Colab lets one session live. The proof run answers the first; the queue's restart rule covers the second.
+- **Waiting on Morgan:** the one-time Google sign-in, stored as the GitHub secret `COLAB_CLI_TOKEN` (OWED.md).
+- **Stubbed / out of scope:** the queue only draws. The tiles job, deploy and browser check after each side stay
+  with the town threads. 
+
+## Why
+Runs were started by clicking through the Colab notebook in Morgan's Chrome, so the Mac had to stay awake for days
+and every new side waited for someone to press Run all. Morgan (2026-12-29): "Figure out how to keep these running
+in the background so I don't have to keep my laptop on."
+
+## What was checked (2026-12-29)
+- Colab's browser "background execution" is on Morgan's Google AI plan, but Google publishes no time limit for that
+  plan (its FAQ: 12 hours in general, 24 on Pro+ with units). A Charlotte side takes 22 to 23 hours, and the next
+  run would still need a browser. Not enough alone.
+- Google's official Colab CLI (`google-colab-cli`, github.com/googlecolab/google-colab-cli) starts GPU sessions and
+  runs code from a terminal. Its docs say a session stays alive while its kernel is busy, with nothing attached.
+  It signs in once in a browser; the token refreshes itself afterwards.
+- This repo is public (free scheduled workflows) and already holds the storage keys as Actions secrets.
+
+## How it works
+Every half hour GitHub runs `python3 pipeline/drawqueue.py tick`:
+1. Read `queue/draw-queue.json`, each queued run's `runs/<area>-a<view>/progress.json`, and the queue's own memory
+   (`runs/draw-queue/state.json`) from storage, with the storage keys.
+2. If the queue's own earlier machine is no longer drawing, give exactly that machine back.
+3. Ask Colab for the units left and how many sessions are open (`colab usage`).
+4. `decide()` picks the first run not done and answers idle, wait, halt or start. In doubt it waits.
+5. On start: a fresh L4 session through the CLI runs the same command as `notebooks/colab_extend.ipynb`, then the
+   workflow leaves. The session gives its machine back when the run ends, whatever happens.
+6. The decision is written to `runs/draw-queue/last.json` (public). A halt turns the workflow red.
+
+To queue work, add `{"area": "<piece in pipeline/ext.py>", "angle": 0..3, "max_hours": 30}` to `runs`, in order.
+To stop everything, set `"enabled": false`. After a halt for "three starts drew nothing", delete
+`runs/draw-queue/state.json` in the bucket to let it try again.
+
+## Requirements (tests in `tests/test_drawqueue.py`)
+- R1 Switched off, empty or all drawn: do nothing, and never call Colab.
+- R2 Start the first run not done, in the file's order.
+- R3 Never start while any queued run is being drawn (progress newer than 45 minutes) or any other Colab session
+  is open on the account, whether the queue or a person started it.
+- R4 Restart a run whose session died or failed; finished blocks are skipped by the run itself.
+- R5 Give a new session 40 minutes before judging it.
+- R6 Three starts in a row that draw nothing stop the queue; drawn blocks reset the count, also after a crash
+  (`colab_run.py` keeps the counts in its failure record).
+- R7 Stop below the unit floor (300, Morgan 2026-12-29).
+- R8 A run paused at its hour limit stops the queue, never skipped, until the queue file allows more hours than
+  the run was given (`colab_run.py` writes `max_hours` into progress).
+- R9 The session runs the notebook's command, deletes its keys file, and always gives the machine back.
+- R10 Proof run: a CPU session writes a heartbeat to `runs/draw-queue/probe.json` each minute for 20 minutes after
+  the tool has left. Set `"probe": 20` in the queue file on main to run it once, then remove it.
+- R11 Storage or Colab that fails to answer is never read as "nothing there": wait.
+- R12 A start makes one GPU session, hands it the keys, and remembers which machine it is. No key or token is
+  written to storage or the log (`public()` hides e-mail addresses, tokens and long opaque strings).
+- R13 A start that fails after the machine exists gives it back at once and counts; no machine available is not
+  counted and is tried again next time.
+- R14 The queue only ever gives back its own machine, by its saved name, and never a live run.
+- Property tests: a start is never on top of a live run or an unknown, never with another session open, never
+  below the floor, never inside the grace period, never out of order; a run that never draws gets at most three
+  starts.
+
+## Open points
+- Who GitHub e-mails when the workflow turns red is not confirmed; until it is, the threads read
+  `runs/draw-queue/last.json`.
+- GitHub switches off scheduled workflows in a repo with no activity for 60 days.
+- Review of slice 1 (2026-12-29, independent reviewer): nine findings, all fixed in this slice except the two above.
+
+## Morgan's decisions (2026-12-29)
+Yes to: build the queue; the one-time sign-in stored as a GitHub secret (it lets this repo use Colab and Google
+Cloud on that account; revoke at myaccount.google.com/permissions); queued sides draw to the end with no 10-hour
+check-in, and the queue stops below 300 units.
+
+## Slices
+1. Decisions, tests, workflow, switched off. (this PR)
+2. Sign-in, proof run on a CPU session beside the live Charlotte run, fix what it shows.
+3. First real side through the queue, watched; then hand the run list to the town threads.

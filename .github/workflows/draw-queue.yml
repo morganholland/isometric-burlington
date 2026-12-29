@@ -1,0 +1,52 @@
+# The drawing queue (docs/PLAN-laptop-off-runs.md): every half hour, start the next Colab drawing run if none is
+# going. No browser and no laptop. A red run here means the queue stopped itself and needs a person.
+name: draw-queue
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  push:
+    branches: [main]
+    paths: ['queue/**']
+concurrency:
+  group: draw-queue
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - id: q
+        run: |
+          echo "on=$(jq -r '(.enabled == true) or ((.probe | type) == "number")' queue/draw-queue.json)" >> "$GITHUB_OUTPUT"
+          echo "probe=$(jq -r 'if (.probe | type) == "number" then (.probe | floor) else false end' queue/draw-queue.json)" >> "$GITHUB_OUTPUT"
+      - if: steps.q.outputs.on == 'true'
+        run: pip install -q google-colab-cli==0.8.1 boto3
+      - name: Sign in to Colab
+        if: steps.q.outputs.on == 'true'
+        env:
+          COLAB_CLI_TOKEN: ${{ secrets.COLAB_CLI_TOKEN }}
+        run: |
+          mkdir -p ~/.config/colab-cli && umask 077
+          printf '%s' "$COLAB_CLI_TOKEN" > ~/.config/colab-cli/token.json
+      - name: Proof run (a tiny CPU session), only on the push that asks for it
+        if: steps.q.outputs.probe != 'false' && github.event_name == 'push'
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          MINUTES: ${{ steps.q.outputs.probe }}
+        run: python3 pipeline/drawqueue.py probe --minutes "$MINUTES"
+      - name: Tick
+        if: steps.q.outputs.on == 'true'
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: python3 pipeline/drawqueue.py tick
+      - if: always()
+        run: rm -f ~/.config/colab-cli/token.json

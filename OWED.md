@@ -11,3 +11,6 @@ One line per thing only Morgan can do. Delete the line when it is done.
   bucket (needs the domain's DNS at Cloudflare), faster "save a picture" (a setting on the bucket at Cloudflare),
   loading the visit counter later, and night windows arriving in strips. Reply in the thread "Speed up the
   Burlington map" with the ones to build.
+- **One-time Google sign-in for laptop-free drawing** (asked 2026-12-29): press Allow on the card in the thread
+  "Keep map drawing without the laptop", then Allow on Google's page for the account with the Colab plan. It is
+  saved as the GitHub secret `COLAB_CLI_TOKEN`. Plan: docs/PLAN-laptop-off-runs.md.
