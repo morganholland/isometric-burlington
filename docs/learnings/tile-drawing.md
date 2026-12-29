@@ -117,4 +117,10 @@
 - This cloud container cannot reach GitHub's Actions API. Start the queue's workflow by merging a change under
   `queue/`, and read what it did from `runs/draw-queue/last.json` in the public bucket (with curl; Python's default
   client gets a 403).
+- The tool cannot get an L4 (2026-12-29, version 0.8.1): `colab new --gpu L4` answers "HTTP 503 while allocating
+  L4" on a paid account where the browser gets one in 30 seconds. Known and unanswered on the tool's issue list;
+  CPU works, T4 is reported to. Prove a GPU start before building on it: our proof session was CPU only, which is
+  why this was found late.
+- GitHub's `schedule` trigger may simply not fire (it did not for four hours here). A workflow that must tick
+  should ask for its own next run.
 - Run names use the view number: Charlotte's third side is `charlotte-west-a2`, its fourth `charlotte-west-a3`.

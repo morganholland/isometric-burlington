@@ -1,12 +1,23 @@
 # Plan: drawing runs that need no laptop
 
 ## Status (2026-12-29)
-- **Switched off again 2026-12-29 6:40 PM Eastern.** The queue went on at 5:30 PM with Charlotte's two sides, and
-  its two tries to start view 2 (6:20 and 6:32 PM) both failed the same way: Colab answered "HTTP 503 while
-  allocating L4" to the command-line tool, each time after its own retries. Nothing was left running. The Charlotte
-  thread went back to drawing in Chrome. Open question: is that Colab being out of L4 machines for a while, or does
-  the tool's request for an L4 never work on this account? (The proof session was a CPU one.) The run list stays
-  in the file for when it is switched back on.
+- **Switched off since 2026-12-29 6:40 PM Eastern, and blocked on Google.** The queue went on at 5:30 PM with
+  Charlotte's two sides, and its two tries to start view 2 (6:20 and 6:32 PM) both failed the same way: Colab
+  answered "HTTP 503 while allocating L4" to the command-line tool, each time after its own retries. Nothing was
+  left running and no units were spent. It is not a shortage: at 6:38 PM the Charlotte thread got an L4 in Chrome
+  within 30 seconds on the same account. The tool's public issue list (googlecolab/google-colab-cli issues 273,
+  282, 398, read 2026-12-29) has many paid accounts reporting the same thing on versions 0.7.4 to 0.8.1: L4, A100
+  and G4 answer 503 from the tool while the browser connects, CPU and usually T4 work. Nobody from Google has
+  answered and no version fixes it. The run list stays in the file for when it is switched back on.
+- **Ways forward, in the order to try them:**
+  1. Colab's own "background execution" (on Morgan's plan): start each side in Chrome as now and let it run with the
+     tab closed and the Mac asleep. Being tested on Charlotte's view 2. If it holds, the Mac is needed for a few
+     minutes per side and the queue is not needed for L4 at all.
+  2. Switch the queue back on when a tool version gets L4. Test first with one start; the rest is built.
+  3. Not chosen: an unmerged outside copy of the tool that talks to Google's newer Colab API (reported to get an
+     L4). It would mean running code nobody at Google has reviewed with Morgan's Google sign-in, a Google Cloud
+     project and a second sign-in. Ask Morgan before going there.
+  4. Not viable: a T4 from the tool. The drawing model is staged to fit an L4's 23 GB; a T4 has 15 GB.
 - **Built:** the queue's decisions (`pipeline/drawqueue.py`, tests R1 to R14), the half-hourly
   workflow (`.github/workflows/draw-queue.yml`) and an empty run list (`queue/draw-queue.json`, `"enabled": false`).
 - **Proven (R10, 2026-12-29):** a Colab session keeps running with nothing attached. The proof session was started
@@ -77,6 +88,9 @@ To stop everything, set `"enabled": false`. After a halt for "three starts drew 
   Colab sessions by hand on this account while the queue is on. What the queue reports about a failure leaves out the runner's keyring warnings.
 
 ## Open points
+- Others report that a refused GPU start can leave a paid machine running that the tool's list shows only some
+  30 seconds later (issue 398). The queue looks at 0 and 20 seconds. Before switching the queue back on, add a
+  later look (60 seconds) and compare the units balance on the next check.
 - After the proof nobody looked at Colab's session list, so "the session gave its machine back at the end" rests on
   the code (`runtime.unassign()`, the same call the notebook uses). The first tick with the queue on shows the
   count of open sessions in `runs/draw-queue/last.json`: check it there.
