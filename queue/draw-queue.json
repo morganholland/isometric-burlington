@@ -12,6 +12,26 @@
       "area": "charlotte-west",
       "angle": 3,
       "max_hours": 30
+    },
+    {
+      "area": "colchester",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "colchester",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "colchester",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "colchester",
+      "angle": 3,
+      "max_hours": 30
     }
   ]
 }

@@ -114,6 +114,14 @@ call (asked on a decision card); the cores are subsets, so their renders and dra
 Coverage tests for these: jobs `render-test-essex`, `render-test-charlotte`, `render-test-shelburne2`.
 
 ## Colchester (measured 2026-12-29; renders started the same day, not yet drawn)
+
+- **Photographed and water-checked 2026-12-29.** All 181 renders exist (jobs `render-colchester-a<0-3>-s<0-2>`).
+  CPU lake check (`blockdraw.water_plan` over every block, all four views): Malletts Bay, the open lake round
+  the causeway and Colchester Pond are pinned as lake; the Malletts Creek marsh, the bog and the fields are
+  not. Two things to look at after the first drawn side: a dark patch in the bay's north arm that is left
+  unpinned (the model draws it), and the east end of Colchester Pond, also unpinned.
+- **Queued:** `queue/draw-queue.json` holds colchester views 0 to 3, 30 hours each. They sit after
+  Charlotte's last two sides, so view 0 starts by itself when Charlotte is drawn (Morgan's order).
 Morgan first asked only for a measurement and a coverage check, then said (2026-12-29, after seeing the outline
 with the causeway): "Start now in this order. Do the rest of Charlotte, then Colchester, then the other nine
 towns, then Montreal on its own map." It is piece `colchester` in `pipeline/ext.py`; render jobs
