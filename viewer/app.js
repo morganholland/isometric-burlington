@@ -9,7 +9,7 @@ import { FrameLoop } from './loop.js';
 import { PanelManager } from './panels.js';
 import { buildLocalIndex, searchLocal, mergeSearchResults } from './search.js';
 import { WeatherFX } from './fx.js';
-import { WaterLayer } from './water.js';
+import { WaterLayer, isOpenWater } from './water.js';
 import { BusLayer, burlingtonClock } from './transit.js';
 import { PlaneLayer } from './planes.js';
 import { LabelLayer } from './labels.js';
@@ -641,7 +641,7 @@ cars.wait = afterNames;
 const moments = new MomentLayer($('#moments'), map, toLL, () => state.angle, (x, y) => inRegion(state.angle, x, y), loop);
 const momentsSeen = new Set();
 moments.onShown = k => { if (!momentsSeen.has(k)) { momentsSeen.add(k); track('moment_shown', { moment: k, asked: state.moment === k }); } };
-moments.onBurst = () => audio.playFireworkBurst();
+moments.onBurst = (e, n, hue) => { audio.playFireworkBurst(); water.addFireworkGlow(e, n, hue); };
 const lights = new LightLayer($('#lights'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y));
 lights.wait = afterNames;
 $('#show-cars').checked = cars.on;
@@ -654,12 +654,17 @@ function startFollow(kind, hitObj) {
     state.follow = { kind: 'bus', trip: hitObj.b.trip, si: hitObj.b.si, color: info.color, name: info.name, sub: info.long };
     buses.followTrip = hitObj.b.trip;
     buses.highlightShape = { si: hitObj.b.si, color: info.color };
-    planes.followId = null;
+    planes.followId = null; water.followId = null;
   } else if (kind === 'plane') {
     const info = planes.describe(hitObj);
     state.follow = { kind: 'plane', id: hitObj.a.id, color: '#8fd0eb', name: info.name, sub: info.long };
     planes.followId = hitObj.a.id;
-    buses.followTrip = null; buses.highlightShape = null;
+    buses.followTrip = null; buses.highlightShape = null; water.followId = null;
+  } else if (kind === 'boat') {
+    const info = water.describe(hitObj);
+    state.follow = { kind: 'boat', id: hitObj.v.id, color: info.color, name: info.name, sub: info.long };
+    water.followId = hitObj.v.id;
+    buses.followTrip = null; buses.highlightShape = null; planes.followId = null;
   } else return;
   $('#follow-bar .sw').style.background = state.follow.color;
   $('#follow-name').textContent = state.follow.name;
@@ -673,6 +678,7 @@ function stopFollow() {
   state.follow = null;
   buses.followTrip = null; buses.highlightShape = null;
   planes.followId = null;
+  water.followId = null;
   $('#follow-bar').hidden = true;
 }
 $('#follow-stop').addEventListener('click', stopFollow);
@@ -701,6 +707,12 @@ loop.add('director', {
           const info = planes.describe(pt);
           $('#follow-sub').textContent = info.long;
         }
+      } else if (state.follow.kind === 'boat') {
+        pt = water.followPoint(state.follow.id);
+        if (pt) {
+          const info = water.describe(pt);
+          $('#follow-sub').textContent = info.long;
+        }
       }
       if (!pt) { stopFollow(); return; }
       const [px, py] = enuToPx(state.angle, pt.e, pt.n, pt.u);
@@ -714,6 +726,7 @@ function showTip() {
   let d = tipAt && planes.on && planes.hit(tipAt.x, tipAt.y), layer = planes, key = d && d.a.id;
   if (!d) { d = tipAt && moments.on && moments.hit(tipAt.x, tipAt.y); layer = moments; key = d && 'champ'; }
   if (!d) { d = tipAt && buses.on && buses.data && buses.hit(tipAt.x, tipAt.y); layer = buses; key = d && d.b.trip; }
+  if (!d) { d = tipAt && water.on && water.hit(tipAt.x, tipAt.y); layer = water; key = d && `boat:${d.v.id}`; }
   if (!d) {
     tip.hidden = true; tipBus = null;
     if (!state.follow) buses.highlightShape = null;
@@ -745,9 +758,12 @@ map.on('click', e => {
   const ph = planes.on && planes.hit(x, y);
   if (ph) { startFollow('plane', ph); return; }
   const bh = buses.on && buses.data && buses.hit(x, y);
-  if (bh) { startFollow('bus', bh); }
+  if (bh) { startFollow('bus', bh); return; }
+  const wh = water.on && water.hit(x, y);
+  if (wh) { startFollow('boat', wh); return; }
+  if (water.on && !busyElsewhere() && water.splashAt(x, y)) { audio.playWaterPlop(); }
 });
-buses.onFrame = moments.onFrame = () => { if (tipAt && !$('#bus-tip').hidden) showTip(); };
+buses.onFrame = moments.onFrame = water.onFrame = () => { if (tipAt && !$('#bus-tip').hidden) showTip(); };
 map.on('mousemove', busTip);
 map.on('click', busTip);
 
@@ -896,7 +912,9 @@ map.on('click', e => {
     return;
   }
   if (map.getZoom() < -1.5 || !$('#mklist').hidden || !$('#fix').hidden || !$('#studio').hidden) return;
-  if ((planes.on && planes.hit(x, y)) || (moments.on && moments.hit(x, y)) || (buses.on && buses.data && buses.hit(x, y))) return;
+  if ((planes.on && planes.hit(x, y)) || (moments.on && moments.hit(x, y)) || (buses.on && buses.data && buses.hit(x, y)) || (water.on && water.hit(x, y))) return;
+  const lakePt = water.screenToLakeEnu(x, y);
+  if (lakePt && isOpenWater(lakePt[0], lakePt[1], 16)) return;
   bldg.timer = setTimeout(() => openBuilding(x, y), 300);
 });
 map.on('dblclick zoomstart movestart', () => clearTimeout(bldg.timer));
@@ -1027,7 +1045,11 @@ function applySky() {
   // by day with no snow and no foliage filter the drawing carries no colour filter
   document.body.classList.toggle('plain-tiles', +night.toFixed(3) === 0 && +snow.toFixed(3) === 0 && !isFoliage);
 
-  water.setEnv({ night, golden, snow, windMph: w.windMph, windDeg: w.windFromDeg });
+  water.setEnv({
+    night, golden, blueHour: sky.blueHour, snow,
+    windMph: w.windMph, windDeg: w.windFromDeg,
+    sunAzDeg: sky.azDeg, sunAltDeg: sky.altDeg, weather: w.kind,
+  });
 
   const t = simDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
   const ww = state.weather;

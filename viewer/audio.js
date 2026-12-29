@@ -139,4 +139,19 @@ export class Soundscape {
     osc.connect(g).connect(this.nodes.master);
     osc.start(t); osc.stop(t + 0.3);
   }
+  // Gentle acoustic water-drop plop when splashing open Lake Champlain water
+  playWaterPlop() {
+    if (!this.on || !this.ctx || !this.nodes) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    const f0 = 310 + Math.random() * 90;
+    osc.frequency.setValueAtTime(f0, t);
+    osc.frequency.exponentialRampToValueAtTime(f0 * 1.65, t + 0.085);
+    g.gain.setValueAtTime(0.08, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    osc.connect(g).connect(this.nodes.master);
+    osc.start(t); osc.stop(t + 0.13);
+  }
 }

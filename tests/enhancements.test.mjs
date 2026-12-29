@@ -9,6 +9,8 @@ import { PanelManager } from '../viewer/panels.js';
 import { aircraftKind } from '../viewer/planes.js';
 import { prismGeometry } from '../viewer/buildings.js';
 import { TOURS, resolveTour } from '../viewer/tours.js';
+import { llaToEnu } from '../viewer/geo.js';
+import { isOpenWater, isShelteredHarbor, distToBreakwater, pointOfSail, halton } from '../viewer/water.js';
 
 const labels = JSON.parse(fs.readFileSync(new URL('../viewer/labels.json', import.meta.url), 'utf8'));
 const places = labels.places.map(([name, note, lat, lon, h]) => ({ name, note, lat, lon, h, offered: true }));
@@ -92,4 +94,38 @@ test('guided tours resolve every stop with valid isometric angles', () => {
       assert.ok(Number.isFinite(s.lat) && Number.isFinite(s.lon), `coords on ${s.name}`);
     }
   }
+});
+
+test('Lake Champlain water mask excludes breakwaters, marina, Juniper Island, and land while distinguishing sheltered harbor', () => {
+  const enu = (la, lo) => llaToEnu(la, lo, -0.9).slice(0, 2);
+  assert.equal(isOpenWater(...enu(44.4760, -73.2125)), false, 'downtown land excluded');
+  assert.equal(isOpenWater(...enu(44.4758, -73.22543)), false, 'main breakwater stone excluded');
+  assert.equal(isOpenWater(...enu(44.48055, -73.22978)), false, 'north breakwater light excluded');
+  assert.equal(isOpenWater(...enu(44.4802, -73.2254)), false, 'Burlington Harbor Marina excluded');
+  assert.equal(isOpenWater(...enu(44.4502, -73.2760)), false, 'Juniper Island excluded');
+  assert.ok(distToBreakwater(...enu(44.4758, -73.22543)) < 1, 'breakwater distance near zero on stone');
+
+  const inner = enu(44.4755, -73.2238);
+  assert.equal(isOpenWater(...inner), true, 'inner harbor open water included');
+  assert.equal(isShelteredHarbor(...inner), true, 'inner harbor recognized as sheltered');
+
+  const broad = enu(44.4755, -73.2385);
+  assert.equal(isOpenWater(...broad), true, 'broad Burlington Bay included');
+  assert.equal(isShelteredHarbor(...broad), false, 'broad lake outside breakwater is unsheltered');
+});
+
+test('Halton 2D sampling has near-zero diagonal correlation and pointOfSail classifies sailing angles', () => {
+  let sx = 0, sy = 0, sxy = 0, sxx = 0, syy = 0;
+  const N = 200;
+  for (let i = 1; i <= N; i++) {
+    const x = halton(i, 2), y = halton(i, 3);
+    sx += x; sy += y; sxy += x * y; sxx += x * x; syy += y * y;
+  }
+  const corr = (N * sxy - sx * sy) / Math.sqrt((N * sxx - sx * sx) * (N * syy - sy * sy));
+  assert.ok(Math.abs(corr) < 0.08, `Halton x/y correlation should be near zero (got ${corr.toFixed(3)})`);
+
+  assert.equal(pointOfSail(320, 270).label, 'Close-hauled');
+  assert.equal(pointOfSail(0, 270).label, 'Beam reach');
+  assert.equal(pointOfSail(45, 270).label, 'Broad reach');
+  assert.equal(pointOfSail(90, 270).label, 'Running downwind');
 });

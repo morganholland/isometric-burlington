@@ -203,7 +203,7 @@ export class MomentLayer {
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.stroke();
       if (k >= 1) {
         s.done = true;
-        this.onBurst();
+        this.onBurst(s.e, s.n, s.hue);
         const n = 70, speed = s.kind === 'willow' ? 38 : 58;
         for (let i = 0; i < n; i++) {
           // an even spread over a sphere

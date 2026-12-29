@@ -1751,8 +1751,29 @@ test('living world & UX overhaul: hybrid search, exclusive panels, night UI, tim
   await page.click('#follow-stop');
   assert.equal(await page.isHidden('#follow-bar'), true);
 
-  // 9. Living water layer & soundscape toggle
+  // 9. Living water layer (swells, surf, boats, click splash, winter ice, night reflections) & soundscape toggle
   assert.ok(await page.evaluate(() => window.__iso.water.on), 'living water active');
+  await page.evaluate(() => {
+    const I = window.__iso;
+    const [x, y] = I.latLonToPx(0, 44.4765, -73.231, 0);
+    I.map.setView([-y, x], -1.75, { animate: false });
+  });
+  await page.waitForFunction(() => window.__iso.water.drawn.ripples > 10 && window.__iso.water.drawn.boats >= 1 && window.__iso.water.drawn.surf >= 1, null, { timeout: 4000 });
+  // Click open Lake Champlain water -> spawns interactive concentric ripple without opening building card
+  const splashOk = await page.evaluate(() => window.__iso.water.splashAt(innerWidth / 2, innerHeight / 2));
+  assert.ok(splashOk, 'open water click spawns splash ripple');
+  assert.ok(await page.evaluate(() => window.__iso.water.splashes.length >= 1));
+  // Winter freezes the harbor & spawns drifting ice floes while tucking boats away
+  await page.click('#layers-btn');
+  await page.check('input[name=season][value=winter]', { force: true });
+  await page.waitForFunction(() => window.__iso.water.drawn.iceFloes > 0 && window.__iso.water.drawn.boats === 0, null, { timeout: 4000 });
+  // Night reflects breakwater lighthouses & waterfront lamps on the water
+  await page.check('input[name=time][value=night]');
+  await page.waitForFunction(() => window.__iso.water.drawn.reflections > 0, null, { timeout: 4000 });
+  await page.check('input[name=season][value=summer]', { force: true });
+  await page.check('input[name=time][value=day]');
+  await page.click('#layers-btn');
+
   await page.click('#sound-btn');
   assert.equal(await page.getAttribute('#sound-btn', 'aria-pressed'), 'true');
   await page.click('#sound-btn');
