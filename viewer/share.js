@@ -74,7 +74,7 @@ export async function snapshot({ width, height, tiles, tileUrl, night, snow = 0,
     } catch { return null; /* a missing tile leaves the background */ }
   }));
   let drawn = 0;
-  tiles.map((t, i) => [t, bmps[i]]).filter(p => p[1]).sort((p, q) => q[0].w - p[0].w)     // coarser tiles underneath
+  tiles.map((t, i) => [t, bmps[i]]).filter(p => p[1]).sort((p, q) => (q[0].under ? 1 : 0) - (p[0].under ? 1 : 0) || q[0].w - p[0].w)     // underlay and coarser tiles underneath
     .forEach(([t, bmp]) => { ctx.drawImage(bmp, t.x, t.y, t.w, t.h); drawn++; });
   if (snow > 0.01) {
     // snow lying on the ground, as the page does it (style.css): the drawing brightened, flattened and

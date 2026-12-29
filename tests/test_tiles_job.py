@@ -226,3 +226,29 @@ def test_harmonize_grid_blends_adjacent_blocks():
     assert abs(seam_r - 130) <= 2
 
 
+def test_promote_ext_moves_preview_entries_to_live_without_recutting(monkeypatch, tmp_path):
+    job, store, puts = setup(monkeypatch, tmp_path, [])
+    store["manifest.json"] = json.dumps({
+        "minZoom": -7, "maxZoom": 0, "angles": ["map-v1"] * 4,
+        "x2": {"0": {"kind": "x2-downtown-1", "zoom": 1, "bounds": [0, 0, 1, 1], "area": "downtown"}},
+        "ext": {"0": [{"kind": "ext-shelburne-old", "area": "shelburne", "bounds": [0, 0, 1, 1]}]},
+        "ext_preview": {
+            "0": [
+                {"kind": "ext-shelburne-a0-1", "area": "shelburne", "bounds": [1, 1, 2, 2]},
+                {"kind": "ext-keep-preview", "area": "future", "bounds": [3, 3, 4, 4]},
+            ],
+            "1": [{"kind": "ext-essex-a1-1", "area": "essex-core", "bounds": [5, 5, 6, 6]}],
+        },
+    }).encode()
+    res = job.run_promote_ext({"type": "promote_ext", "name": "promote-test", "areas": ["shelburne", "essex-core"]},
+                              tmp_path, open(tmp_path / "log", "w"))
+    man = json.loads(store["manifest.json"])
+    assert res["promoted"] == 2 and puts == {}
+    assert man["x2"]["0"]["kind"] == "x2-downtown-1"
+    assert man["ext"]["0"] == [{"kind": "ext-shelburne-a0-1", "area": "shelburne", "bounds": [1, 1, 2, 2]}]
+    assert man["ext"]["1"] == [{"kind": "ext-essex-a1-1", "area": "essex-core", "bounds": [5, 5, 6, 6]}]
+    assert man["ext_preview"] == {"0": [{"kind": "ext-keep-preview", "area": "future", "bounds": [3, 3, 4, 4]}]}
+    with pytest.raises(RuntimeError, match="no matching"):
+        job.run_promote_ext({"type": "promote_ext", "name": "promote-none", "areas": ["missing"]},
+                            tmp_path, open(tmp_path / "log", "w"))
+

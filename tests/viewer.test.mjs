@@ -1805,3 +1805,45 @@ test('living world & UX overhaul: hybrid search, exclusive panels, night UI, tim
   await ctx.close();
 });
 
+test('empty blocks inside the bounding box are skipped instead of requesting 404 tiles', async () => {
+  const { ctx, page, errors, asked } = await openWithTiles(BASE_MAN, '', { inline: true });
+  await page.click('#rot-left');                                  // view 3
+  await page.waitForFunction(() => window.__iso.state.angle === 3);
+  asked.length = 0;
+  // top-right empty corner of view 3's bounding box (24576, -16384): no drawn blocks here
+  await page.evaluate(() => window.__iso.map.setView([16384, 24576], -2, { animate: false }));
+  await page.waitForTimeout(500);
+  const cornerAsked = asked.filter(p => p.startsWith('/map-v1/a3/-2/'));
+  assert.deepEqual(cornerAsked, [], `expected 0 tile requests over empty corner, got: ${cornerAsked.join(', ')}`);
+
+  // Lake Champlain gap block [-16384, 0] in view 3: no tile request for tiles strictly inside that missing block
+  asked.length = 0;
+  await page.evaluate(() => window.__iso.map.setView([-2048, -14336], -1, { animate: false }));
+  await page.waitForTimeout(500);
+  // at z=-1, block [-16384, 0] is tiles x=-16..-13, y=0..3
+  const holeAsked = asked.filter(p => {
+    const m = /^\/map-v1\/a3\/-1\/(-?\d+)\/(-?\d+)\.webp$/.exec(p);
+    return m && +m[1] >= -16 && +m[1] <= -13 && +m[2] >= 0 && +m[2] <= 3;
+  });
+  assert.deepEqual(holeAsked, [], `expected 0 tile requests inside missing lake block, got: ${holeAsked.join(', ')}`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Lake Champlain bay gaps are filled with matching lake water under the tiles at every zoom', async () => {
+  const { ctx, page, errors } = await openWithTiles(BASE_MAN, '', { inline: true });
+  for (const a of [0, 1, 2, 3]) {
+    await page.evaluate(a => { while (window.__iso.state.angle !== a) window.__iso.rotate(1); }, a);
+    await page.evaluate(() => window.__iso.map.setZoom(-5.75, { animate: false }));
+    await page.waitForTimeout(200);
+    const fill = await page.evaluate(() => {
+      const imgs = [...document.querySelectorAll('.leaflet-tile-pane img.iso-lake-fill')];
+      return imgs.map(i => ({ w: i.naturalWidth, h: i.naturalHeight, z: getComputedStyle(i.parentElement).zIndex || getComputedStyle(i).zIndex }));
+    });
+    assert.ok(fill.length > 0, `view ${a} has lake-gap fill overlay(s) in the tile pane`);
+    assert.ok(fill.every(f => f.w > 1 && f.h > 1), `view ${a} lake fill images are valid for snapshots`);
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
