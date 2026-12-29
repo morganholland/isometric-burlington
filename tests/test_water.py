@@ -247,3 +247,16 @@ def test_a_big_flat_marsh_or_wet_meadow_inland_is_not_taken_for_a_lake():
     # the same floor as smooth dark water (a real pond or lake) is still found
     rgb[:, :70 * W.LAT] = np.clip(np.array((56, 76, 71), np.float32) + rng.normal(0, 2, (n * W.LAT, 70 * W.LAT, 1)), 0, 255).astype(np.uint8)
     assert W.inland_water(h, rgb)[:, :70 * W.LAT].mean() > 0.95
+
+
+def test_choppy_lake_carried_a_little_above_the_level_is_still_pinned():
+    """Far out some tiles carry Champlain 2 m high and choppy: too rough for smooth_water, so inland_water is
+    what pins it. The marsh rule must not take that away (an unpinned open lake grows an invented town)."""
+    rng = np.random.default_rng(6)
+    n = 128
+    h = np.full((n * W.LAT, n * W.LAT), 0.4)                           # 2 m above the fitted level
+    lv = np.full((n, n), -1.6)
+    rgb = np.clip(np.array((69, 71, 76), np.float32) + rng.normal(0, 10, h.shape + (1,)), 0, 255).astype(np.uint8)
+    assert W.inland_water(h, rgb, lv).mean() > 0.95
+    h[:] = 45.8                                                          # the same look far above the lake: not lake
+    assert not W.inland_water(h, rgb, lv).any()

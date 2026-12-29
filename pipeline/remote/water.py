@@ -125,7 +125,7 @@ def _components(mask):
     return comps
 
 
-def inland_water(h, rgb):
+def inland_water(h, rgb, level_cells=None):
     """Big flat dark smooth water surfaces at any height (ponds and lakes other than Champlain): pixels.
     In the tiles a lake is a level surface; a city has nothing that flat, that big and that dark. Farmland
     has: a marsh or wet meadow on a level valley floor. That one is textured, and water is smooth."""
@@ -155,7 +155,9 @@ def inland_water(h, rgb):
             keep = np.zeros((Hc, Wc), bool); keep[ys, xs] = True
             px = m & _up(keep)
             # a level valley floor of marsh or wet meadow is as flat, big and dark as a lake, but textured
-            if lum[px].mean() < INLAND_LUM and np.median(cell_sd[ys, xs]) < INLAND_SD:
+            # (within SMOOTH_ABOVE of the lake's level it may be choppy Champlain carried high: no texture test)
+            by_lake = level_cells is not None and pk < float(np.median(level_cells[ys, xs])) + SMOOTH_ABOVE
+            if lum[px].mean() < INLAND_LUM and (by_lake or np.median(cell_sd[ys, xs]) < INLAND_SD):
                 out |= px
     return out
 

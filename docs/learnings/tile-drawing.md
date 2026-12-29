@@ -97,7 +97,9 @@
   the leftover patches, where the scrub was teal rather than green, were pinned to flat style water. The giveaway
   in the drawing is a blue shape with 16 px stair-step edges.
 - Fix: an inland surface must also be smooth (`INLAND_SD`: the median cell's brightness varies by less than 6;
-  marsh is about 10, water 1 to 3). Lake Champlain's own rules are untouched.
+  marsh is about 10, water 1 to 3). Surfaces within 3.5 m of the lake's level skip the test, so choppy
+  Champlain carried high by a tile is still pinned. The test is per surface, not per cell: a pond joined to a
+  larger marsh at the same level loses its pin with it, and the model then draws the pond itself.
 - You can check any block for this without a GPU: `blockdraw.water_plan` needs only the block's colour and height
   renders from the public bucket. Overlay its weight on the render before drawing a rural piece.
 - Catch it early: after the first view of a rural piece, look at the whole piece zoomed out (zoom -4) before
