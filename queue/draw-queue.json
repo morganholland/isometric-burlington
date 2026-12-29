@@ -32,6 +32,46 @@
       "area": "colchester",
       "angle": 3,
       "max_hours": 30
+    },
+    {
+      "area": "williston",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "williston",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "williston",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "williston",
+      "angle": 3,
+      "max_hours": 30
+    },
+    {
+      "area": "south-hero",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "south-hero",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "south-hero",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "south-hero",
+      "angle": 3,
+      "max_hours": 30
     }
   ]
 }
