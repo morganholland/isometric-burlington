@@ -104,3 +104,17 @@
   renders from the public bucket. Overlay its weight on the render before drawing a rural piece.
 - Catch it early: after the first view of a rural piece, look at the whole piece zoomed out (zoom -4) before
   drawing the other three views.
+
+## Drawing with no laptop (Colab's command-line tool, proven 2026-12-29)
+- A Colab session started with `colab new` + `colab exec` keeps running after the tool disconnects, for as long as
+  its code is busy. Proof: 20 one-minute heartbeats, 18 of them after the GitHub job had ended, beside a live GPU
+  run on the same account. Plan and rules: `docs/PLAN-laptop-off-runs.md`.
+- On a GitHub runner the tool has no keyring. It reads the sign-in from `~/.config/colab-cli/token.json` and prints
+  two keyring warnings on every command. They are noise; commands still return 0.
+- `colab exec --timeout` ending the wait returns 124 and leaves the code running. Do not read 124 as a failure:
+  check that the session printed its first line instead.
+- Session names live only on the machine that made them. A later job must stop a session by its endpoint.
+- This cloud container cannot reach GitHub's Actions API. Start the queue's workflow by merging a change under
+  `queue/`, and read what it did from `runs/draw-queue/last.json` in the public bucket (with curl; Python's default
+  client gets a 403).
+- Run names use the view number: Charlotte's third side is `charlotte-west-a2`, its fourth `charlotte-west-a3`.

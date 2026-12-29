@@ -2,6 +2,5 @@
   "enabled": false,
   "min_units": 300,
   "gpu": "L4",
-  "runs": [],
-  "probe": 20
+  "runs": []
 }
