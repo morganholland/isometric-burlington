@@ -1,8 +1,18 @@
 {
-  "enabled": false,
+  "enabled": true,
   "min_units": 300,
   "gpu": "L4",
   "runs": [
+    {
+      "area": "charlotte-west",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "charlotte-west",
+      "angle": 3,
+      "max_hours": 30
+    },
     {
       "area": "colchester",
       "angle": 0,
@@ -23,6 +33,5 @@
       "angle": 3,
       "max_hours": 30
     }
-  ],
-  "probe": 20
+  ]
 }

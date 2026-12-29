@@ -1,10 +1,15 @@
 # Plan: drawing runs that need no laptop
 
 ## Status (2026-12-29)
-- **Built, switched off:** the queue's decisions (`pipeline/drawqueue.py`, tests R1 to R14), the half-hourly
+- **Switched on 2026-12-29 about 5:30 PM Eastern** with Charlotte's third and fourth sides (charlotte-west views 2
+  and 3). The Charlotte thread ended its browser session at 5:26 PM; the queue takes the side over once the
+  45-minute rule clears (first start expected at the 6:37 PM check).
+- **Built:** the queue's decisions (`pipeline/drawqueue.py`, tests R1 to R14), the half-hourly
   workflow (`.github/workflows/draw-queue.yml`) and an empty run list (`queue/draw-queue.json`, `"enabled": false`).
-- **Not yet proven (R10):** that a Colab session keeps running after the command-line tool disconnects, and how long
-  Colab lets one session live. The proof run answers the first; the queue's restart rule covers the second.
+- **Proven (R10, 2026-12-29):** a Colab session keeps running with nothing attached. The proof session was started
+  from GitHub at 4:58 PM Eastern, the workflow left two minutes later, and the session wrote all 20 one-minute
+  heartbeats on its own (the last one 18 minutes after GitHub had gone). It ran beside the live Charlotte side
+  without disturbing it. Not measured: how long Colab lets one session live; the queue's restart rule covers that.
 - **Sign-in done (2026-12-29):** Morgan signed in on his Mac; the GitHub secret `COLAB_CLI_TOKEN` holds it. The grant
   covers Colab, Google Cloud, name and e-mail, and Drive files the tool itself creates.
 - **Stubbed / out of scope:** the queue only draws. The tiles job, deploy and browser check after each side stay
@@ -65,6 +70,9 @@ To stop everything, set `"enabled": false`. After a halt for "three starts drew 
   starts.
 
 ## Open points
+- After the proof nobody looked at Colab's session list, so "the session gave its machine back at the end" rests on
+  the code (`runtime.unassign()`, the same call the notebook uses). The first tick with the queue on shows the
+  count of open sessions in `runs/draw-queue/last.json`: check it there.
 - Who GitHub e-mails when the workflow turns red is not confirmed; until it is, the threads read
   `runs/draw-queue/last.json`.
 - GitHub switches off scheduled workflows in a repo with no activity for 60 days.
