@@ -32,11 +32,14 @@ SPOTS = {
                "the north end of the village": (44.6600, -73.1150)},
     "waterbury": {"Main Street": (44.3378, -72.7562), "the railway station": (44.3352, -72.7528), "the state offices": (44.3330, -72.7590),
                   "the I-89 exit": (44.3420, -72.7480), "Route 100 north of the interstate": (44.3528, -72.7402)},
+    "montpelier": {"the State House": (44.2625, -72.5806), "State and Main": (44.2601, -72.5754), "the college green": (44.2560, -72.5700),
+                   "National Life": (44.2550, -72.5870), "the Hubbard Park tower": (44.2690, -72.5830)},
 }
 ISLANDS = [n for n, x in ext.EXTENSIONS.items() if x.get("island")]
 NAMES = list(ext.EXTENSIONS)
 WATERBURY = [17, 22, 20, 22]
 NINE = "983bc8ca3bd0d04e"
+MONTPELIER = [24, 21, 24, 21]
 
 
 def before(name, a):
@@ -48,8 +51,8 @@ def before(name, a):
 
 
 def test_the_pieces_are_the_ones_morgan_asked_for_in_drawing_order():
-    assert NAMES == ["shelburne", "shelburne-point", "essex-core", "charlotte-west", "colchester", "williston", "south-hero", "richmond", "milton", "waterbury"]
-    assert ISLANDS == ["waterbury"]
+    assert NAMES == ["shelburne", "shelburne-point", "essex-core", "charlotte-west", "colchester", "williston", "south-hero", "richmond", "milton", "waterbury", "montpelier"]
+    assert ISLANDS == ["waterbury", "montpelier"]
     assert set(SPOTS) == set(NAMES)
 
 
@@ -121,6 +124,17 @@ def test_far_r1_an_island_takes_the_blocks_its_ground_falls_in_at_its_real_heigh
                 assert h > hi or pp.buffer(1).contains(ext.Point(x, y))
                 assert (x // B * B, y // B * B) in got, (a, h, x, y)
     assert [len(ext.blocks("waterbury", a)) for a in range(4)] == WATERBURY
+
+
+def test_far_r1_montpelier_is_as_measured_and_left_waterbury_alone():
+    """Montpelier is 55 km away: its river is 137 m below the map's flat plane and its hilltops 130 m above."""
+    assert ext.EXTENSIONS["montpelier"]["ground_m"] == (-140.0, 135.0)
+    assert [len(ext.blocks("montpelier", a)) for a in range(4)] == MONTPELIER
+    for a in range(4):
+        got = {tuple(b) for b in ext.blocks("montpelier", a)}
+        for h in (-140.0, 0.0, 135.0 + ext.ROOFS_M):
+            for x, y in ext.outline_px("montpelier", a, h).exterior.coords:
+                assert (x // B * B, y // B * B) in got, (a, h, x, y)
 
 
 def test_far_r2_a_piece_with_no_height_is_measured_exactly_as_before():

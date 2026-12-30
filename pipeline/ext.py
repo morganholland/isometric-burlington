@@ -51,6 +51,8 @@ EXTENSIONS = {
         ("Milton", (44.618, -73.145, 44.680, -73.085))]),       # the village
     "waterbury": dict(run="map2", lake_buffer_m=500, island=True, ground_m=(-40.0, 210.0), parts=[
         ("Waterbury", (44.325, -72.775, 44.360, -72.730))]),    # the village, the interstate exit, Route 100 to the north
+    "montpelier": dict(run="map2", lake_buffer_m=500, island=True, ground_m=(-140.0, 135.0), parts=[
+        ("Montpelier", (44.245, -72.605, 44.278, -72.555))]),   # downtown, the State House, Hubbard Park, the college hill
 }
 
 # Pieces whose street names, cars, night lights and building taps are built (labels.py, streetlife.py,
