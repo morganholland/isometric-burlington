@@ -1,6 +1,6 @@
 # Plan: Colchester's neighbours and the far-away towns
 
-## Status (2026-12-29)
+## Status (2026-12-30)
 - **Asked for by Morgan 2026-12-29:** "Start now in this order. Do the rest of Charlotte, then Colchester, then
   the other nine towns, then Montreal on its own map." Each town goes public once all four sides are drawn and
   checked, with no further ask. Drawing runs through the queue (`docs/PLAN-colab-draw.md`), with no check-in at
@@ -41,7 +41,18 @@
   as ponds, and the far north-east edge has autumn colour against summer green.
 - **Queued 2026-12-30** after South Hero: richmond views 0 to 3, then milton views 0 to 3, 30 hours each.
 - **True islands left:** Waterbury and Montpelier, plus Barre and St. Albans if Morgan takes the swap.
-- **Nothing else in this plan is built yet.** Slices are listed below in the order they land.
+- **Drawing is still done from Morgan's Chrome** (2026-12-30): the queue cannot get a machine
+  (`docs/PLAN-laptop-off-runs.md`). The list in `queue/draw-queue.json` is kept in order anyway. The thread
+  that draws Charlotte hands the Colab tab over when Charlotte's last side is done.
+- **Slices 2 and 3 built 2026-12-30 (R1 to R5).** A piece may give `ground_m` (lowest and highest ground above
+  the flat plane) and `island=True` in `pipeline/ext.py`; its blocks are its outline swept between those
+  heights plus 40 m of roofs. `colab_run.outward` starts an island at the block nearest its middle.
+  `data/grid_ext.json` lists the islands. Pieces without `ground_m` are measured exactly as before.
+- **Waterbury is the first island** (piece `waterbury`, 78 blocks: 17, 22, 17, 22; ground -35 to +200 m,
+  measured from the AWS terrain tiles). Render jobs `render-waterbury-a<0-3>-s<0-1>` started. Not yet done:
+  check the photographs are real 3D to the edges (Route 100 north of the interstate is near where Google's 3D
+  ends), water check, draw view 0, tiles, look at it in a browser (slice 4).
+- **Not built yet:** slices 5 and 6 (jump-to control, tile cost, overlays per town).
 
 ## The towns
 Order as Morgan gave it, with the flat ones replaced if he says yes. Block counts are first rough boxes around
@@ -51,8 +62,8 @@ each centre, all four views; final outlines are set when each piece is added.
 |---|---|---|---|
 | Williston | 111 | yes, at South Burlington | about +100 m |
 | Richmond | 127 | yes, through Williston | about +40 m |
-| Waterbury | 77 | island | -20 to +80 m |
-| Montpelier | 88 | island | about -90 m |
+| Waterbury | 78 | island | -35 to +200 m |
+| Montpelier | 88 | island | -130 to +75 m |
 | South Hero | 166 | yes, by the Colchester causeway | about 0 m |
 | Milton | 200 | yes, up Route 7 from Colchester | about +50 m |
 | Hinesburg (stand-in) | to measure | close to Charlotte and Shelburne | about +52 m |

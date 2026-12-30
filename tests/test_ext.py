@@ -30,8 +30,12 @@ SPOTS = {
                  "Route 2 toward Williston": (44.4150, -73.0400)},
     "milton": {"Milton village": (44.6390, -73.1100), "Checkerberry": (44.5990, -73.1370), "Route 7 north of it": (44.6220, -73.1250),
                "the north end of the village": (44.6600, -73.1150)},
+    "waterbury": {"Main Street": (44.3378, -72.7562), "the railway station": (44.3352, -72.7528), "the state offices": (44.3330, -72.7590),
+                  "the I-89 exit": (44.3420, -72.7480), "Route 100 north of the interstate": (44.3528, -72.7402)},
 }
+ISLANDS = [n for n, x in ext.EXTENSIONS.items() if x.get("island")]
 NAMES = list(ext.EXTENSIONS)
+WATERBURY = [17, 22, 17, 22]
 
 
 def before(name, a):
@@ -43,7 +47,8 @@ def before(name, a):
 
 
 def test_the_pieces_are_the_ones_morgan_asked_for_in_drawing_order():
-    assert NAMES == ["shelburne", "shelburne-point", "essex-core", "charlotte-west", "colchester", "williston", "south-hero", "richmond", "milton"]
+    assert NAMES == ["shelburne", "shelburne-point", "essex-core", "charlotte-west", "colchester", "williston", "south-hero", "richmond", "milton", "waterbury"]
+    assert ISLANDS == ["waterbury"]
     assert set(SPOTS) == set(NAMES)
 
 
@@ -89,15 +94,57 @@ def test_r2_every_named_spot_is_drawn_in_every_view_at_ground_and_roof_height():
         for a in range(4):
             have = {tuple(b) for b in ext.blocks(name, a)} | before(name, a)
             for spot, (lat, lon) in SPOTS[name].items():
-                for h in (0.0, 70.0):
+                lo, hi = ext.EXTENSIONS[name].get("ground_m", (0.0, 30.0))
+                for h in (lo, hi + 40.0):                  # 70 m above the plane for the towns beside the lake
                     e, n, u = geo.lla_to_enu(lat, lon, h)
                     x, y = geo.enu_to_px(a, float(e), float(n), float(u))
                     assert (x // B * B, y // B * B) in have, (name, a, spot, h)
 
 
+def test_far_r1_an_island_takes_the_blocks_its_ground_falls_in_at_its_real_height():
+    """Waterbury's ground runs from 35 m below the map's flat plane (the Earth curves away) to 200 m above it.
+    Projected at height 0, as a town beside the lake is, its outline would miss where the ground is drawn."""
+    lo, hi = ext.EXTENSIONS["waterbury"]["ground_m"]
+    assert (lo, hi) == (-35.0, 200.0)
+    for a in range(4):
+        got = {tuple(b) for b in ext.blocks("waterbury", a)}
+        pp = ext.region_px("waterbury", a)
+        for h in (lo, (lo + hi) / 2, hi):
+            for x, y in ext.outline_px("waterbury", a, h).exterior.coords:
+                assert pp.buffer(1).contains(ext.Point(x, y))
+                assert (x // B * B, y // B * B) in got, (a, h, x, y)
+    assert [len(ext.blocks("waterbury", a)) for a in range(4)] == WATERBURY
+
+
+def test_far_r2_a_piece_with_no_height_is_measured_exactly_as_before():
+    assert [sum(len(ext.blocks(n, a)) for a in range(4)) for n in NAMES[:9]] == [116, 7, 137, 266, 181, 111, 166, 127, 200]
+    for n in NAMES[:9]:
+        assert "ground_m" not in ext.EXTENSIONS[n] and not ext.EXTENSIONS[n].get("island")
+
+
+def _groups(blocks):
+    left, n = set(blocks), 0
+    while left:
+        n += 1; frontier = {left.pop()}
+        while frontier:
+            frontier = {(x + dx, y + dy) for x, y in frontier for dx, dy in ((B, 0), (-B, 0), (0, B), (0, -B))} & left
+            left -= frontier
+    return n
+
+
+def test_far_r3_an_island_is_one_group_of_blocks_and_touches_no_other_ground():
+    """An island that touched the map should have been a joined piece: its edge would need pinning to its neighbour."""
+    for name in ISLANDS:
+        for a in range(4):
+            new = {tuple(b) for b in ext.blocks(name, a)}
+            assert _groups(new) == 1, (name, a)
+            around = {(x + dx, y + dy) for x, y in new for dx in (-B, 0, B) for dy in (-B, 0, B)}
+            assert not (around & before(name, a)), (name, a)
+
+
 def test_r3_each_piece_joins_what_is_already_there_with_no_gap():
     """Starting from the map as it is before the piece, every new block is reached through side-by-side neighbours."""
-    for name in NAMES:
+    for name in [n for n in NAMES if n not in ISLANDS]:
         for a in range(4):
             new = {tuple(b) for b in ext.blocks(name, a)}
             reached, frontier = set(), before(name, a)
@@ -117,6 +164,7 @@ def test_r4_the_saved_grid_matches_the_code_and_leaves_the_live_grid_alone():
             assert len(g["regions"][name][str(a)]) >= 4
         assert g["runs"][name] == "map2"       # drawn into the live map's run, so new blocks pin to the old edge
         assert g["after"][name] == NAMES[:i]   # the pieces that must be finished first: they are its neighbours too
+    assert g["islands"] == ISLANDS
     # the viewer's copy of each piece's ground outline (where names, lights and pins may show) is the same outline
     lite = json.load(open(ROOT / "viewer" / "ext-lite.json"))
     assert lite == {name: [g["regions"][name][str(a)] for a in range(4)] for name in NAMES}

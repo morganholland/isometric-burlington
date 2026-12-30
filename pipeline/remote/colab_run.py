@@ -52,13 +52,17 @@ def _missing(e):
 def outward(blocks, base, size):
     """The order to draw in. With nothing around the area: as listed (raster order). Next to finished blocks:
     the blocks touching them first, then the blocks touching those, so every block is drawn against a
-    finished side-neighbour wherever the old map lies. Raster order inside each ring."""
+    finished side-neighbour wherever the old map lies. Raster order inside each ring. Blocks that touch
+    nothing drawn (a far-away town, docs/PLAN-more-towns.md) start from the one nearest their middle and
+    grow outward from it the same way, so only that first block is drawn with no finished neighbour."""
     if not base:
         return list(blocks)
     left, done, out = list(blocks), set(base), []
     while left:
         ring = [b for b in left if any((b[0] + dx, b[1] + dy) in done for dx, dy in ((size, 0), (-size, 0), (0, size), (0, -size)))]
-        ring = ring or left                    # an island (never the case for a tested grid): raster order
+        if not ring:
+            cx, cy = sum(b[0] for b in left) / len(left), sum(b[1] for b in left) / len(left)
+            ring = [min(left, key=lambda b: ((b[0] - cx) ** 2 + (b[1] - cy) ** 2, b[1], b[0]))]
         out += ring; done |= set(ring)
         left = [b for b in left if b not in done]
     return out
