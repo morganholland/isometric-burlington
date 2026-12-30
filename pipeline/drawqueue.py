@@ -21,6 +21,7 @@ SESSION = "draw"
 SESSIONS_FILE = Path("~/.config/colab-cli/sessions.json").expanduser()
 SECRETS = ("R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
 KEYS_AT = "/content/isokeys.json"
+UNNAMED = "unnamed"            # the queue's own machine when Colab would not say its name
 TOOK = "QUEUE-CODE-RUNNING"     # the session prints this first: proof it took the code
 
 STALE_S = 45 * 60     # same as colab_run.py: progress older than this is a session that died
@@ -60,10 +61,14 @@ def decide(queue, progress, state, units, now, sessions=0):
     r, name = todo[0], run_name(todo[0])
     if state is UNREADABLE or any(progress.get(run_name(x)) is UNREADABLE for x in runs):
         return {"do": "wait", "run": name, "why": "storage could not be read just now"}
-    beside = queue.get("beside_other_sessions", 0)
+    try:
+        beside = max(0, int(queue.get("beside_other_sessions", 0)))
+    except (TypeError, ValueError):
+        beside = 0
     busy = [run_name(x) for x in runs if live(progress.get(run_name(x)), now)]
     if busy and not beside:
         return {"do": "wait", "run": name, "why": f"{busy[0]} is being drawn: {progress[busy[0]].get('detail', '')}"}
+    allowed = 0     # how many open sessions are accounted for and may stay open beside a new start
     if beside:      # others may draw at the same time: never two of the queue's own, and skip what others are drawing
         if now - state.get("last_start", 0) < GRACE_S:
             return {"do": "wait", "run": state.get("run"), "why": "started less than 40 minutes ago"}
@@ -73,12 +78,14 @@ def decide(queue, progress, state, units, now, sessions=0):
         if not todo:
             return {"do": "wait", "run": name, "why": "every run left is being drawn by someone else"}
         r, name = todo[0], run_name(todo[0])
+        allowed = min(beside, len(busy))    # a session with no run reporting may be one still starting: not counted
     p = progress.get(name) or {}
     mine = state.get("run") == name
     if mine and now - state.get("last_start", 0) < GRACE_S:
         return {"do": "wait", "run": name, "why": "started less than 40 minutes ago"}
-    if sessions > beside:
-        return {"do": "wait", "run": name, "why": f"{sessions} other Colab session(s) open on the account"}
+    if sessions > allowed:
+        why = f"{sessions} other Colab session(s) open on the account"
+        return {"do": "wait", "run": name, "why": why + (f", {len(busy)} of them drawing a queued run" if beside else "")}
     if p.get("state") == "paused" and r.get("max_hours", 10) <= p.get("max_hours", float("inf")):
         return {"do": "halt", "run": name, "why": f"paused at its hour limit ({p.get('detail', '')}); raise max_hours in the queue file"}
     if mine and state.get("starts", 0) >= MAX_STARTS and drawn(p) <= state.get("drawn_at_first", 0):
@@ -291,8 +298,9 @@ def tick(queue, store, colab=colab, now=time.time, env=os.environ, dry=False):
         mine_dead = (state.get("endpoint") and own is not UNREADABLE and not live(own, now())
                      and now() - state.get("last_start", 0) >= GRACE_S)
         if mine_dead:      # our own machine, no longer drawing: give exactly that one back, never anyone else's
-            rc, out = colab("stop", "-s", state["endpoint"])
-            print(f"gave back the queue's earlier machine: {rc} {public(out)}", flush=True)
+            if state["endpoint"] != UNNAMED:    # with no name there is nothing to stop: the session count below sees it
+                rc, out = colab("stop", "-s", state["endpoint"])
+                print(f"gave back the queue's earlier machine: {rc} {public(out)}", flush=True)
             state = {**state, "endpoint": None}
             store.put(STATE_KEY, state)
         rc, out = colab("usage")
@@ -307,7 +315,7 @@ def tick(queue, store, colab=colab, now=time.time, env=os.environ, dry=False):
         r = next(r for r in runs if run_name(r) == act["run"])
 
         def made(endpoint):     # the machine exists from here on: remember it before anything else can fail
-            store.put(STATE_KEY, after_start(state, act["run"], progress.get(act["run"]), now(), endpoint))
+            store.put(STATE_KEY, after_start(state, act["run"], progress.get(act["run"]), now(), endpoint or UNNAMED))
         ok, notes = open_session(SESSION, launch_code(r), queue.get("gpu", "L4"), env, colab, made)
         print("\n".join(notes), flush=True)
         if not ok:

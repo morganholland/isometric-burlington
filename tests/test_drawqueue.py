@@ -52,7 +52,14 @@ def test_r16_when_allowed_the_queue_draws_beside_a_person_but_never_two_of_its_o
     assert Q.decide(q, by_hand, {}, 1000, NOW, sessions=1) == {"do": "start", "run": "a-a1", "why": "not being drawn"}
     assert Q.decide(q, by_hand, {"run": "a-a0", "starts": 1, "last_start": NOW - 3600, "endpoint": None}, 1000, NOW, sessions=1)["run"] == "a-a1"
     assert Q.decide(q, by_hand, {}, 1000, NOW, sessions=2)["do"] == "wait"       # more sessions than allowed
-    assert Q.decide(q, {}, {}, 1000, NOW, sessions=1)["do"] == "start"           # a session drawing nothing queued
+    assert Q.decide(q, {}, {}, 1000, NOW, sessions=1)["do"] == "wait"            # a session not reporting yet may be about to draw this run
+    assert Q.decide(q, {"a-a0": prog("failed", age=3 * 3600)}, {}, 1000, NOW, sessions=1)["do"] == "wait"
+    unnamed = {"run": "a-a0", "starts": 1, "last_start": NOW - 3600, "endpoint": Q.UNNAMED}
+    assert Q.decide(q, by_hand, unnamed, 1000, NOW, sessions=1)["do"] == "wait"  # its own run, machine name unknown: still its own
+    left_behind = {"run": "a-a0", "starts": 1, "last_start": NOW - 3600, "endpoint": None}
+    assert Q.decide(q, {"a-a0": prog("drawing", age=50 * 60)}, left_behind, 1000, NOW, sessions=1)["do"] == "wait"   # a machine it failed to give back
+    for odd in (-1, "x", None):
+        assert Q.decide({**QUEUE, "beside_other_sessions": odd}, by_hand, {}, 1000, NOW, sessions=1)["do"] == "wait"
     mine = Q.after_start({}, "a-a1", None, NOW - 20 * 60, "gpu-1")
     assert Q.decide(q, by_hand, mine, 1000, NOW, sessions=2)["do"] == "wait"     # just started: no report yet
     mine = {**mine, "last_start": NOW - 3600}
