@@ -260,3 +260,20 @@ def test_choppy_lake_carried_a_little_above_the_level_is_still_pinned():
     assert W.inland_water(h, rgb, lv).mean() > 0.95
     h[:] = 45.8                                                          # the same look far above the lake: not lake
     assert not W.inland_water(h, rgb, lv).any()
+
+
+def test_a_smooth_dull_field_on_a_gentle_slope_is_not_taken_for_a_lake():
+    """Charlotte, block a2 -90112_-12288: ploughed and mown fields 20 m above the lake, smooth and dull in the
+    render, got blue patches. The ground fell under a metre across the fields, so one height band of it was
+    as big as a lake. A lake is level: its heights do not fill the band."""
+    rng = np.random.default_rng(7)
+    n = 128
+    h = 70 + rng.normal(0, 2, (n * W.LAT, n * W.LAT))                 # rough land
+    rgb = np.full(h.shape + (3,), (90, 120, 70), np.uint8)
+    h[:, :70 * W.LAT] = np.linspace(-12.75, -11.85, 70 * W.LAT)[None]    # 0.9 m fall across the fields
+    field = np.array((69, 87, 79), np.float32) + rng.normal(0, 4, (n * W.LAT, 70 * W.LAT, 1))    # smooth and dull
+    rgb[:, :70 * W.LAT] = np.clip(field, 0, 255).astype(np.uint8)
+    assert not W.inland_water(h, rgb).any()
+    # a real lake, whose surface the tiles carry a few cm up and down, is still found
+    h[:, :70 * W.LAT] = -12.3 + 0.05 * np.sin(np.arange(70 * W.LAT) / 150.0)[None]
+    assert W.inland_water(h, rgb)[:, :70 * W.LAT].mean() > 0.95

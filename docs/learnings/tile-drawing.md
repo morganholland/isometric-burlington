@@ -104,6 +104,15 @@
   renders from the public bucket. Overlay its weight on the render before drawing a rural piece.
 - Catch it early: after the first view of a rural piece, look at the whole piece zoomed out (zoom -4) before
   drawing the other three views.
+- Second false pin, same step (found 2026-12-30, Charlotte view 2, block `-90112_-12288`): smooth dull fields
+  (ploughed, mown) on a gentle slope. The step looks for one 1 m height band that is big enough; ground that
+  falls under a metre across several fields has such a band, and the fields pass the smooth and dark tests
+  (median cell spread 5.9 against the limit 6). Told apart by height, not look: a lake's heights are level,
+  a slope fills the band (spread 0.27 m against `INLAND_LEVEL` 0.15). The drawn result is a blurred blue patch
+  in the middle of a field, not a pond shape, because only the part of the field inside the band was pinned.
+- How to check a side for this without a GPU: run `blockdraw.water_plan` on the public renders with the test
+  switched off and on, and compare the pinned cells per block (takes about 20 minutes for 67 blocks on CPU).
+  Do it before drawing farmland, not after.
 
 ## Drawing with no laptop (Colab's command-line tool, proven 2026-12-29)
 - A Colab session started with `colab new` + `colab exec` keeps running after the tool disconnects, for as long as

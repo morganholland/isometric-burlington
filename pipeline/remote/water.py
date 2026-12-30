@@ -100,6 +100,7 @@ def water_pixels(h, level_cells):
 INLAND_CELLS = 3000            # an inland water surface must be this big (~8 ha) to be pinned
 INLAND_LUM = 110              # ... and as dark as water in the render (roofs and lots are brighter)
 INLAND_SD = 6                 # ... and smooth: the typical cell's brightness varies less than this (marsh ~10)
+INLAND_LEVEL = 0.15           # ... and level: its heights spread less than this (m); a sloping field fills the band, ~0.27
 
 
 def _components(mask):
@@ -128,7 +129,8 @@ def _components(mask):
 def inland_water(h, rgb, level_cells=None):
     """Big flat dark smooth water surfaces at any height (ponds and lakes other than Champlain): pixels.
     In the tiles a lake is a level surface; a city has nothing that flat, that big and that dark. Farmland
-    has: a marsh or wet meadow on a level valley floor. That one is textured, and water is smooth."""
+    has: a marsh or wet meadow on a level valley floor (textured, where water is smooth), and smooth dull fields
+    on a gentle slope (one height band of them is as big as a lake, but a lake is level)."""
     Hc, Wc = h.shape[0] // LAT, h.shape[1] // LAT
     flat = _flat(h) & np.isfinite(h)
     out = np.zeros(h.shape, bool)
@@ -157,7 +159,9 @@ def inland_water(h, rgb, level_cells=None):
             # a level valley floor of marsh or wet meadow is as flat, big and dark as a lake, but textured
             # (within SMOOTH_ABOVE of the lake's level it may be choppy Champlain carried high: no texture test)
             by_lake = level_cells is not None and pk < float(np.median(level_cells[ys, xs])) + SMOOTH_ABOVE
-            if lum[px].mean() < INLAND_LUM and (by_lake or np.median(cell_sd[ys, xs]) < INLAND_SD):
+            # a smooth dull field on a gentle slope has a height band as big as a lake; a lake's heights are level
+            if lum[px].mean() < INLAND_LUM and (by_lake or (np.median(cell_sd[ys, xs]) < INLAND_SD
+                                                            and h[px].std() < INLAND_LEVEL)):
                 out |= px
     return out
 
