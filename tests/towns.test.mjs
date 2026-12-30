@@ -58,7 +58,7 @@ test('the place search asks about every town on the map, and the same box as bef
   assert.equal(searchBox(pick(['Burlington'])), '-73.33,44.55,-73.10,44.39');
   assert.equal(searchBox(pick(['Burlington', 'Shelburne', 'Essex'])), '-73.33,44.55,-73.02,44.36');
   assert.equal(searchBox(pick(['Burlington', 'Shelburne', 'Essex', 'Charlotte'])), '-73.34,44.55,-73.02,44.25');
-  assert.equal(searchBox(TOWNS), '-73.35,44.68,-72.55,44.24', 'edges are rounded outward, never cutting a town');
+  assert.equal(searchBox(TOWNS), '-73.35,44.83,-72.48,44.17', 'edges are rounded outward, never cutting a town');
   // every town's whole box is inside any box that includes the town
   fc.assert(fc.property(fc.subarray(TOWNS, { minLength: 1 }), towns => {
     const [w, n, e, s] = searchBox(towns).split(',').map(Number);

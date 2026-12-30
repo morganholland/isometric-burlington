@@ -14,6 +14,3 @@ One line per thing only Morgan can do. Delete the line when it is done.
 - **Close the Colab tab once, as a test** (asked 2026-12-29 7:08 PM Eastern): in Chrome on the Mac, close the tab
   `colab_extend.ipynb` and press Leave (do not end the session), then reply "closed" in the thread "Keep map drawing
   without the laptop". It shows whether drawing continues with no browser, so the Mac can sleep during a side.
-- **Swap three flat towns** (asked 2026-12-29): Google has no 3D shapes for Stowe, Middlebury and Vergennes, so
-  they cannot be drawn. Reply "yes" in the thread "Draw Colchester and nine more towns" to draw St. Albans, Barre
-  and Hinesburg instead (recommended), or name other towns.

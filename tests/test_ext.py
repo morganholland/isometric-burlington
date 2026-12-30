@@ -34,12 +34,19 @@ SPOTS = {
                   "the I-89 exit": (44.3420, -72.7480), "Route 100 north of the interstate": (44.3528, -72.7402)},
     "montpelier": {"the State House": (44.2625, -72.5806), "State and Main": (44.2601, -72.5754), "the college green": (44.2560, -72.5700),
                    "National Life": (44.2550, -72.5870), "the Hubbard Park tower": (44.2690, -72.5830)},
+    "hinesburg": {"the village on Route 116": (44.3290, -73.1105), "the high school": (44.3420, -73.1170),
+                  "Commerce Street": (44.3370, -73.1110), "Lantman's corner": (44.3262, -73.1108)},
+    "st-albans": {"Taylor Park": (44.8109, -73.0832), "the railway station": (44.8115, -73.0865), "the hospital": (44.8040, -73.0760),
+                  "the high school": (44.8180, -73.0780), "Main Street south": (44.7990, -73.0850)},
+    "barre": {"City Hall Park": (44.1970, -72.5020), "the Old Labor Hall": (44.2005, -72.5060), "the auditorium": (44.2010, -72.4950),
+              "North Main Street": (44.2080, -72.5150), "South Main Street": (44.1880, -72.4960)},
 }
 ISLANDS = [n for n, x in ext.EXTENSIONS.items() if x.get("island")]
 NAMES = list(ext.EXTENSIONS)
 WATERBURY = [17, 22, 20, 22]
 NINE = "983bc8ca3bd0d04e"
 MONTPELIER = [24, 21, 24, 21]
+STAND_INS = {"hinesburg": [18, 15, 24, 15], "st-albans": [15, 14, 15, 16], "barre": [22, 19, 23, 19]}
 
 
 def before(name, a):
@@ -51,8 +58,9 @@ def before(name, a):
 
 
 def test_the_pieces_are_the_ones_morgan_asked_for_in_drawing_order():
-    assert NAMES == ["shelburne", "shelburne-point", "essex-core", "charlotte-west", "colchester", "williston", "south-hero", "richmond", "milton", "waterbury", "montpelier"]
-    assert ISLANDS == ["waterbury", "montpelier"]
+    assert NAMES == ["shelburne", "shelburne-point", "essex-core", "charlotte-west", "colchester", "williston", "south-hero", "richmond", "milton", "waterbury", "montpelier",
+                     "hinesburg", "st-albans", "barre"]
+    assert ISLANDS == ["waterbury", "montpelier", "hinesburg", "st-albans", "barre"]
     assert set(SPOTS) == set(NAMES)
 
 
@@ -135,6 +143,23 @@ def test_far_r1_montpelier_is_as_measured_and_left_waterbury_alone():
         for h in (-140.0, 0.0, 135.0 + ext.ROOFS_M):
             for x, y in ext.outline_px("montpelier", a, h).exterior.coords:
                 assert (x // B * B, y // B * B) in got, (a, h, x, y)
+
+
+def test_far_r1_the_three_stand_in_towns_are_as_measured_and_left_the_islands_before_them_alone():
+    """Hinesburg, St. Albans and Barre stand in for Stowe, Middlebury and Vergennes, where Google has no 3D
+    shapes (Morgan, 2026-12-30: "do them all"). Heights are the ground inside each outline, from the terrain
+    tiles: Hinesburg 41 to 210 m above the flat plane, St. Albans -49 to 104, Barre -178 to 55."""
+    assert [ext.EXTENSIONS[n]["ground_m"] for n in STAND_INS] == [(35.0, 215.0), (-55.0, 110.0), (-185.0, 60.0)]
+    assert [len(ext.blocks("waterbury", a)) for a in range(4)] == WATERBURY
+    assert [len(ext.blocks("montpelier", a)) for a in range(4)] == MONTPELIER
+    for name, sizes in STAND_INS.items():
+        assert [len(ext.blocks(name, a)) for a in range(4)] == sizes
+        lo, hi = ext.EXTENSIONS[name]["ground_m"]
+        for a in range(4):
+            got = {tuple(b) for b in ext.blocks(name, a)}
+            for h in (lo, (lo + hi) / 2, hi + ext.ROOFS_M):
+                for x, y in ext.outline_px(name, a, h).exterior.coords:
+                    assert (x // B * B, y // B * B) in got, (name, a, h, x, y)
 
 
 def test_far_r2_a_piece_with_no_height_is_measured_exactly_as_before():
