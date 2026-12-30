@@ -152,6 +152,66 @@
       "area": "montpelier",
       "angle": 3,
       "max_hours": 30
+    },
+    {
+      "area": "hinesburg",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "hinesburg",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "hinesburg",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "hinesburg",
+      "angle": 3,
+      "max_hours": 30
+    },
+    {
+      "area": "st-albans",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "st-albans",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "st-albans",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "st-albans",
+      "angle": 3,
+      "max_hours": 30
+    },
+    {
+      "area": "barre",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "barre",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "barre",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "barre",
+      "angle": 3,
+      "max_hours": 30
     }
   ]
 }
