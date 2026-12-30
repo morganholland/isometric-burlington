@@ -53,6 +53,12 @@ EXTENSIONS = {
         ("Waterbury", (44.325, -72.775, 44.360, -72.730))]),    # the village, the interstate exit, Route 100 to the north
     "montpelier": dict(run="map2", lake_buffer_m=500, island=True, ground_m=(-140.0, 135.0), parts=[
         ("Montpelier", (44.245, -72.605, 44.278, -72.555))]),   # downtown, the State House, Hubbard Park, the college hill
+    "hinesburg": dict(run="map2", lake_buffer_m=500, island=True, ground_m=(35.0, 215.0), parts=[
+        ("Hinesburg", (44.318, -73.130, 44.347, -73.095))]),    # the village on Route 116, the high school, Commerce Street
+    "st-albans": dict(run="map2", lake_buffer_m=500, island=True, ground_m=(-55.0, 110.0), parts=[
+        ("St_Albans", None)]),                                   # the whole city: Taylor Park, Main Street, the rail yard
+    "barre": dict(run="map2", lake_buffer_m=500, island=True, ground_m=(-185.0, 60.0), parts=[
+        ("Barre", (44.178, -72.520, 44.218, -72.480))]),        # the city east of the Montpelier road strip (kept clear of Montpelier's blocks)
 }
 
 # Pieces whose street names, cars, night lights and building taps are built (labels.py, streetlife.py,

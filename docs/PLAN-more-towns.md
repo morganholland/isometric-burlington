@@ -12,8 +12,14 @@
     Barre, Grand Isle.
   - Flat photo over terrain, no building or tree shapes: Vergennes, Stowe, Middlebury, Bristol, Morrisville,
     Ferrisburgh, Waterbury Center and the road toward Stowe. The drawing method needs shapes, so these wait.
-- **Open with Morgan:** swap Stowe, Middlebury and Vergennes for St. Albans, Barre and Hinesburg (asked
-  2026-12-29, recommended yes; Jericho and Grand Isle are alternates).
+- **Answered 2026-12-30 ("do them all"):** St. Albans, Barre and Hinesburg stand in for Stowe, Middlebury and
+  Vergennes, which wait until Google has 3D shapes there. All three are islands, added after `montpelier`:
+  `hinesburg` (72 blocks: 18, 15, 24, 15; the village on Route 116, ground 41 to 210 m above the plane),
+  `st-albans` (60: 15, 14, 15, 16; the whole city, -49 to 104 m) and `barre` (83: 22, 19, 23, 19; the city east
+  of -72.520, -179 to 4 m inside the box). Barre's west strip along the Montpelier road is left out: with it,
+  Barre's blocks touched Montpelier's in views 1 and 3, and two islands that touch would need their edges
+  pinned to each other. Render jobs `render-<piece>-a<0-3>-s<0-1>`. Next for each: 3D check to the edges,
+  water check, then the drawing list.
 - **Slice 1 started 2026-12-29:** Williston (piece `williston`, 111 blocks: 29, 26, 30, 26) and South Hero
   (piece `south-hero`, 166 blocks: 40, 44, 38, 44) are in `pipeline/ext.py` after `colchester`, both joined to
   the map with no gap. South Hero's outline reaches down to the island end of the causeway so it meets

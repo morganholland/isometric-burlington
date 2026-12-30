@@ -17,6 +17,9 @@ export const TOWNS = [
   { name: 'Milton', lat: 44.6390, lon: -73.1130, h: 54, areas: ['milton'], box: [-73.15, 44.68, -73.085, 44.571] },
   { name: 'Waterbury', lat: 44.3378, lon: -72.7562, h: 101, areas: ['waterbury'], box: [-72.775, 44.36, -72.73, 44.325] },
   { name: 'Montpelier', lat: 44.2601, lon: -72.5754, h: 131, areas: ['montpelier'], box: [-72.605, 44.278, -72.555, 44.245] },
+  { name: 'Hinesburg', lat: 44.3290, lon: -73.1105, h: 78, areas: ['hinesburg'], box: [-73.13, 44.347, -73.095, 44.318] },
+  { name: 'St. Albans', lat: 44.8109, lon: -73.0832, h: 97, areas: ['st-albans'], box: [-73.1014, 44.8251, -73.0682, 44.7944] },
+  { name: 'Barre', lat: 44.1970, lon: -72.5020, h: 156, areas: ['barre'], box: [-72.52, 44.218, -72.48, 44.178] },
 ];
 
 // The towns that have drawing to show. `areasFor(angle)` gives the names of the pieces of new ground laid
