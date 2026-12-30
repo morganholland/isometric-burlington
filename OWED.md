@@ -12,6 +12,3 @@ One line per thing only Morgan can do. Delete the line when it is done.
   bucket (needs the domain's DNS at Cloudflare), faster "save a picture" (a setting on the bucket at Cloudflare),
   loading the visit counter later, and night windows arriving in strips. Reply in the thread "Speed up the
   Burlington map" with the ones to build.
-- **Close the Colab tab once, as a test** (asked 2026-12-29 7:08 PM Eastern): in Chrome on the Mac, close the tab
-  `colab_extend.ipynb` and press Leave (do not end the session), then reply "closed" in the thread "Keep map drawing
-  without the laptop". It shows whether drawing continues with no browser, so the Mac can sleep during a side.
