@@ -10,7 +10,7 @@ import { TOWNS, townsOnMap, sideFor, nearestTown, searchBox, townLabel } from '.
 
 const grid = JSON.parse(fs.readFileSync(new URL('../viewer/grid-lite.json', import.meta.url)));
 const ext = JSON.parse(fs.readFileSync(new URL('../viewer/ext-lite.json', import.meta.url)));
-const enuOf = t => llaToEnu(t.lat, t.lon, t.u);
+const enuOf = t => llaToEnu(t.lat, t.lon, t.h);
 
 test('R6: every piece of new ground belongs to exactly one town, and every town names real pieces', () => {
   const named = TOWNS.flatMap(t => t.areas || []);
@@ -22,7 +22,7 @@ test('R6: every piece of new ground belongs to exactly one town, and every town 
 
 test('R6: a jump lands on the town\'s own drawn ground, from all four sides', () => {
   for (const t of TOWNS) for (const a of [0, 1, 2, 3]) {
-    const [x, y] = latLonToPx(a, t.lat, t.lon, t.u);
+    const [x, y] = latLonToPx(a, t.lat, t.lon, t.h);
     const inside = t.areas ? t.areas.some(n => inPoly(ext[n][a], x, y)) : inPoly(grid.angles[a].region, x, y);
     assert.ok(inside, `${t.name} from side ${a} lands at ${Math.round(x)}, ${Math.round(y)}, off its ground`);
   }
@@ -58,9 +58,10 @@ test('the place search asks about every town on the map, and the same box as bef
   assert.equal(searchBox(pick(['Burlington'])), '-73.33,44.55,-73.10,44.39');
   assert.equal(searchBox(pick(['Burlington', 'Shelburne', 'Essex'])), '-73.33,44.55,-73.02,44.36');
   assert.equal(searchBox(pick(['Burlington', 'Shelburne', 'Essex', 'Charlotte'])), '-73.34,44.55,-73.02,44.25');
-  // every town's own middle is inside its box, and so inside any box that includes the town
+  assert.equal(searchBox(TOWNS), '-73.35,44.68,-72.55,44.24', 'edges are rounded outward, never cutting a town');
+  // every town's whole box is inside any box that includes the town
   fc.assert(fc.property(fc.subarray(TOWNS, { minLength: 1 }), towns => {
     const [w, n, e, s] = searchBox(towns).split(',').map(Number);
-    return towns.every(t => t.lon >= w && t.lon <= e && t.lat <= n && t.lat >= s);
+    return towns.every(t => t.box[0] >= w && t.box[2] <= e && t.box[1] <= n && t.box[3] >= s);
   }));
 });

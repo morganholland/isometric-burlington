@@ -209,10 +209,11 @@ function showAngle(a, centerPx, zoom) {
 
 function rotateTo(a, trackEvent = true, dirLabel = 'right') {
   const [x, y] = toPx(map.getCenter());
-  const [e, n] = pxToEnu(state.angle, x, y, GROUND_U);
+  const u = towns.groundAt(state.angle, x, y);      // a far town's ground is well off the shared height
+  const [e, n] = pxToEnu(state.angle, x, y, u);
   const next = ((a % 4) + 4) % 4;
   if (trackEvent) track('map_rotated', { angle: next, direction: dirLabel });
-  const [nx, ny] = enuToPx(next, e, n, GROUND_U);
+  const [nx, ny] = enuToPx(next, e, n, u);
   const was = drawnAt(state.angle, x, y);
   document.body.classList.add('turning');
   setTimeout(() => document.body.classList.remove('turning'), 320);
@@ -244,15 +245,17 @@ function rebuildSearchIndex() {
   const offered = places.list.filter(p => p.offered !== false);
   localSearchIndex = buildLocalIndex(offered, labels.data);
 }
+const drawnPlace = (lat, lon) => [GROUND_U, towns.groundNear(lat, lon)].some(u => [0, 1, 2, 3].some(a => onMap(a, ...latLonToPx(a, lat, lon, u))));
 const localFilter = item => [0, 1, 2, 3].some(a => onMap(a, ...latLonToPx(a, item.lat, item.lon, GROUND_U)));
 
 async function searchRemote(q) {
   searchCtl?.abort(); searchCtl = new AbortController();
   const url = new URL('https://nominatim.openstreetmap.org/search');
   const viewbox = searchBox(towns.list());
-  url.search = new URLSearchParams({ q, format: 'jsonv2', limit: '6', viewbox, bounded: '1', addressdetails: '0' });
+  url.search = new URLSearchParams({ q, format: 'jsonv2', limit: '12', viewbox, bounded: '1', addressdetails: '0' });
   const r = await fetch(url, { signal: searchCtl.signal, headers: { 'Accept-Language': 'en' } });
-  return r.ok ? r.json() : [];
+  // the box round every town holds a lot of country with no drawing: keep only what is on the map
+  return r.ok ? (await r.json()).filter(h => drawnPlace(+h.lat, +h.lon)) : [];
 }
 
 function renderResults(list, allowEmpty = true) {
@@ -325,7 +328,7 @@ document.addEventListener('click', e => { if (!e.target.closest('#search')) $('#
 
 function placeMarker(lat, lon, label) {
   if (state.marker?.layer) map.removeLayer(state.marker.layer);
-  const [x, y] = latLonToPx(state.angle, lat, lon, GROUND_U);
+  const [x, y] = latLonToPx(state.angle, lat, lon, towns.groundNear(lat, lon));
   const icon = L.divIcon({ className: 'pin', html: `<span class="pin-dot"></span><span class="pin-label"></span>`, iconSize: [0, 0] });
   const layer = L.marker(toLL(x, y), { icon, interactive: false }).addTo(map);
   layer.getElement().querySelector('.pin-label').textContent = label;
@@ -656,8 +659,19 @@ $('#mk-link').addEventListener('click', async () => {
 // ---------- jump to a town ----------
 // The header names the town under the middle of the screen; pressing it lists every town with drawing.
 const TOWN_ZOOM = -3;      // a town's middle with its streets around it
+const townEnu = t => llaToEnu(t.lat, t.lon, t.h);
 const towns = {
-  list: () => townsOnMap(a => extFor(a).map(e => e.area)),
+  // worked out once per manifest: following a bus moves the map every frame
+  list() {
+    if (towns.of !== state.manifest) { towns.of = state.manifest; towns.all = townsOnMap(a => extFor(a).map(e => e.area)); }
+    return towns.all;
+  },
+  of: undefined, all: null,
+  // The ground to use at a spot: the town's own when it is a town beside or beyond the map, else the map's.
+  // groundAt: metres above the map's flat plane, for turning a map pixel into a place.
+  // groundNear: metres above the ellipsoid, for turning a latitude and longitude into a map pixel.
+  groundAt(a, x, y) { const t = towns.at(a, x, y); return t.areas ? townEnu(t)[2] : GROUND_U; },
+  groundNear(lat, lon) { const [e, n] = llaToEnu(lat, lon, 0); const t = nearestTown(towns.list(), e, n, townEnu); return t.areas ? t.h : GROUND_U; },
   // the town whose ground this spot is on, else the nearest one
   at(a, x, y) {
     const all = towns.list();
@@ -666,7 +680,7 @@ const towns = {
     const own = piece && all.find(t => t.areas && t.areas.includes(piece.area));
     if (own) return own;
     const [e, n] = pxToEnu(a, x, y, GROUND_U);
-    return nearestTown(all, e, n, t => llaToEnu(t.lat, t.lon, t.u));
+    return nearestTown(all, e, n, townEnu);
   },
   here: null,
 };
@@ -674,9 +688,9 @@ function nameTown() {
   if (!map._loaded) return;
   const all = towns.list();
   towns.here = towns.at(state.angle, ...toPx(map.getCenter()));
-  const b = $('#town-btn');
-  b.textContent = townLabel(towns.here, all.length);
-  b.disabled = all.length < 2;
+  const b = $('#town-btn'), label = townLabel(towns.here, all.length);
+  if (b.textContent !== label) b.textContent = label;
+  if (b.disabled !== all.length < 2) b.disabled = all.length < 2;
   if (b.disabled) closeTowns();
 }
 function closeTowns(restoreFocus = false) {
@@ -706,13 +720,15 @@ function openTowns() {
 function jumpToTown(t) {
   stopFollow();
   const a = sideFor(t, state.angle);
-  const p = latLonToPx(a, t.lat, t.lon, t.u);
+  const p = latLonToPx(a, t.lat, t.lon, t.h);
   track('town_jumped', { town: t.name });
   if (a !== state.angle) showAngle(a, p, TOWN_ZOOM);
   else map.setView(toLL(...p), TOWN_ZOOM, { animate: false });
 }
 $('#town-btn').addEventListener('click', () => ($('#town-list').hidden ? openTowns() : closeTowns(true)));
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#town-btn, #town-list')) closeTowns(); });
+// leaving the list by keyboard (Tab, or / for the search box) closes it too
+$('#town-list').addEventListener('focusout', e => { if (!e.relatedTarget?.closest?.('#town-btn, #town-list')) closeTowns(); });
 map.on('moveend', nameTown);
 
 // ---------- animated layers sharing one FrameLoop ----------

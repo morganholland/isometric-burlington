@@ -8,6 +8,7 @@ import { latLonToPx, llaToEnu, enuToPx, GROUND_U } from '../viewer/geo.js';
 import { indexBuildings, insideRing } from '../viewer/buildings.js';
 import { encodeList } from '../viewer/lists.js';
 import { shardTest } from './helpers/shard.mjs';
+import { TOWNS, searchBox } from '../viewer/towns.js';
 
 const test = shardTest(nodeTest);   // scripts/test-js.mjs runs this file as several shares side by side
 const PORT = +(process.env.VIEWER_PORT || 4817), URL0 = `http://127.0.0.1:${PORT}/`;
@@ -1859,21 +1860,24 @@ function pieceBounds(area, a) {
 }
 const piece = (area, a) => ({ area, kind: `ext-${area}`, bounds: pieceBounds(area, a) });
 const TOWNS_MAN = { ...BASE_MAN, ext: {
-  0: [piece('shelburne', 0), piece('waterbury', 0), piece('montpelier', 0)],
+  0: [piece('shelburne', 0), piece('essex-core', 0), piece('waterbury', 0), piece('montpelier', 0)],
   1: [piece('shelburne', 1), piece('montpelier', 1)],
   2: [piece('montpelier', 2)],
   3: [piece('montpelier', 3)],
 } };
 const centre = page => page.evaluate(() => window.__iso.toPx(window.__iso.map.getCenter()));
 const inside = ([x, y], b) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3];
+const town = name => TOWNS.find(t => t.name === name);
+const spot = (name, a) => latLonToPx(a, town(name).lat, town(name).lon, town(name).h);
+const near = ([x, y], [tx, ty], px = 2) => Math.hypot(x - tx, y - ty) <= px;
 const settled = page => page.waitForFunction(() => [window.__iso.state.layer, ...window.__iso.state.ext].every(l => !l.isLoading()));
 
 test('R6: the header lists the towns on the map; picking one goes there and the link reopens there', async () => {
   const { ctx, page, errors, asked } = await openWithTiles(TOWNS_MAN, '', { inline: true });
-  assert.equal(await page.textContent('#town-btn'), 'Burlington and 3 more towns');
+  assert.equal(await page.textContent('#town-btn'), 'Burlington and 4 more towns');
   assert.equal(await page.isVisible('#town-list'), false, 'the list starts closed');
   await page.click('#town-btn');
-  assert.deepEqual(await page.locator('#town-list button').allTextContents(), ['Burlington', 'Shelburne', 'Waterbury', 'Montpelier'], 'only towns with drawing');
+  assert.deepEqual(await page.locator('#town-list button').allTextContents(), ['Burlington', 'Shelburne', 'Essex', 'Waterbury', 'Montpelier'], 'only towns with drawing');
   assert.equal(await page.getAttribute('#town-btn', 'aria-expanded'), 'true');
   assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Burlington', 'the town on screen is marked and focused');
   await page.keyboard.press('Escape');
@@ -1883,11 +1887,12 @@ test('R6: the header lists the towns on the map; picking one goes there and the 
   await page.click('#town-btn');
   await page.click('#town-list button:text-is("Montpelier")');
   assert.equal(await page.isVisible('#town-list'), false);
-  assert.ok(inside(await centre(page), pieceBounds('montpelier', 0)), 'the view is on Montpelier');
+  assert.ok(near(await centre(page), spot('Montpelier', 0)), 'the view is on the middle of Montpelier, at its own ground height');
+  assert.equal(await page.evaluate(() => window.__iso.map.getZoom()), -3, 'at the zoom that shows a town');
   await settled(page);
   assert.ok(asked.some(p => p.startsWith('/ext-montpelier/a0/')), 'its tiles are asked for');
   await page.waitForFunction(() => document.querySelectorAll('.iso-ext img.leaflet-tile-loaded').length > 0);
-  assert.equal(await page.textContent('#town-btn'), 'Montpelier and 3 more towns');
+  assert.equal(await page.textContent('#town-btn'), 'Montpelier and 4 more towns');
   // zoom is not capped by a jump: all the way in still works
   await page.evaluate(() => window.__iso.map.setZoom(3, { animate: false }));
   assert.equal(await page.evaluate(() => window.__iso.map.getZoom()), 3);
@@ -1898,7 +1903,7 @@ test('R6: the header lists the towns on the map; picking one goes there and the 
   await page.waitForFunction(() => window.__iso && window.__iso.map._loaded);
   const again = await centre(page);
   assert.ok(Math.hypot(again[0] - there[0], again[1] - there[1]) <= 1, 'the link reopens on Montpelier');
-  assert.equal(await page.textContent('#town-btn'), 'Montpelier and 3 more towns');
+  assert.equal(await page.textContent('#town-btn'), 'Montpelier and 4 more towns');
 
   // a town not drawn from the side on screen turns the map to a side it is drawn from
   await page.click('#rot-right');
@@ -1906,13 +1911,22 @@ test('R6: the header lists the towns on the map; picking one goes there and the 
   await page.click('#town-btn');
   await page.click('#town-list button:text-is("Waterbury")');
   assert.equal(await page.evaluate(() => window.__iso.state.angle), 0, 'Waterbury is drawn from side 0 only');
-  assert.ok(inside(await centre(page), pieceBounds('waterbury', 0)));
+  assert.ok(near(await centre(page), spot('Waterbury', 0)));
   // a town drawn from the side on screen keeps that side
   await page.click('#rot-right');
   await page.click('#town-btn');
   await page.click('#town-list button:text-is("Shelburne")');
   assert.equal(await page.evaluate(() => window.__iso.state.angle), 1);
-  assert.ok(inside(await centre(page), pieceBounds('shelburne', 1)));
+  assert.ok(near(await centre(page), spot('Shelburne', 1)));
+  // the name is the town whose ground is under the middle of the screen, not the nearest town's middle:
+  // the airport is Burlington's map, though Five Corners in Essex is nearer than downtown
+  await page.evaluate(([x, y]) => window.__iso.map.setView([-y, x], -2, { animate: false }), latLonToPx(1, 44.4720, -73.1533, GROUND_U));
+  assert.equal(await page.textContent('#town-btn'), 'Burlington and 4 more towns');
+  // leaving the list by keyboard closes it
+  await page.click('#town-btn');
+  await page.keyboard.press('/');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'q');
+  assert.equal(await page.isVisible('#town-list'), false, 'going to the search box closes the list');
   // pressing the map closes the list
   await page.click('#town-btn');
   await page.mouse.click(600, 600);
@@ -1936,7 +1950,7 @@ test('R6: with no other town drawn the header just says Burlington; on a phone t
   }
   // the list lies over the search box on a phone: a press goes to the town, not to what is underneath
   await page.click('#town-list button:text-is("Waterbury")');
-  assert.equal(await page.textContent('#town-btn'), 'Waterbury and 3 more towns');
+  assert.equal(await page.textContent('#town-btn'), 'Waterbury and 4 more towns');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -1966,6 +1980,39 @@ test('R7: the empty country between two far towns costs no tiles', async () => {
     assert.deepEqual(asked.filter(p => p.endsWith('.webp')), [], `no tiles in the gap at ${at.map(Math.round)}`);
   }
   assert.ok(steps >= 5, `the gap was crossed in ${steps} steps`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('far towns: turning stays on the town, and the search finds only drawn ground and pins it at the town\'s height', async () => {
+  const { ctx, page, errors } = await openWithTiles(TOWNS_MAN, '', { inline: true });
+  await page.evaluate(() => window.__iso.jumpToTown(window.__iso.towns.list().find(t => t.name === 'Montpelier')));
+  // Montpelier's ground is 116 m below the map's flat plane: turning about the shared height would land 700 m away
+  for (const a of [1, 2, 3, 0]) {
+    await page.click('#rot-right');
+    assert.equal(await page.evaluate(() => window.__iso.state.angle), a);
+    const c = await centre(page), want = spot('Montpelier', a);
+    assert.ok(near(c, want, 4), `side ${a} is still on the middle of Montpelier (${c.map(Math.round)} vs ${want.map(Math.round)})`);
+    assert.equal(await page.textContent('#town-btn'), 'Montpelier and 4 more towns');
+  }
+  // the search asks about one box round every town; Stowe is inside it and not drawn, the State House is drawn
+  let asked = null;
+  await page.route('https://nominatim.openstreetmap.org/**', r => {
+    asked = new URL(r.request().url()).searchParams;
+    r.fulfill({ json: [
+      { display_name: 'State Street, Stowe, Lamoille County, Vermont', lat: '44.4654', lon: '-72.6874' },
+      { display_name: 'State Street, Montpelier, Washington County, Vermont', lat: '44.2625', lon: '-72.5806' },
+    ], headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.click('#q');
+  await page.keyboard.type('qqzzxxj');      // nothing the map's own names match: the answer comes from the search service
+  await page.waitForFunction(() => document.querySelectorAll('#results button').length > 0);
+  assert.deepEqual(await page.locator('#results button span').allTextContents(), ['Montpelier, Washington County, Vermont'], 'only the result on drawn ground is offered');
+  assert.equal(asked.get('viewbox'), searchBox(TOWNS.filter(t => ['Burlington', 'Shelburne', 'Essex', 'Waterbury', 'Montpelier'].includes(t.name))));
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.__iso.state.marker);
+  const pin = await page.evaluate(() => { const ll = window.__iso.state.marker.layer.getLatLng(); return [ll.lng, -ll.lat]; });
+  assert.ok(near(pin, latLonToPx(0, 44.2625, -72.5806, town('Montpelier').h), 1), 'the pin is placed at Montpelier\'s ground height');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

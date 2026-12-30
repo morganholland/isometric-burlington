@@ -181,5 +181,10 @@
   map shows straight through. Make the list its own fixed card beside the header, not a child of it.
 - A jump to a far town must not fly: `flyTo` zooms out and asks for tiles all the way. `setView` with
   `animate: false` asks only for the town it lands on.
-- Each town's landing spot needs its own ground height (`u` in `viewer/towns.js`); with the shared `GROUND_U`
-  Montpelier (116 m below the plane) would land about 270 m off.
+- **Two different heights, easy to mix up.** `latLonToPx(a, lat, lon, h)` takes metres above the ellipsoid
+  (altitude less 29 m). `pxToEnu` and `enuToPx` take metres above the map's flat plane. Near Burlington the
+  two are the same number; at Montpelier they are 131 and -116, because the Earth curves away. A town keeps
+  `h` in `viewer/towns.js`, and the plane height comes from `llaToEnu(lat, lon, h)[2]`. The first version of
+  the jump mixed them and still passed a test that only asked "inside the town's outline": test the exact
+  pixel, and test a full turn at the farthest town.
+- With the shared `GROUND_U` a turn at Montpelier lands about 700 m away and a search pin about 140 m off.
