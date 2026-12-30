@@ -263,25 +263,22 @@ def test_choppy_lake_carried_a_little_above_the_level_is_still_pinned():
 
 
 def test_a_smooth_dull_field_on_a_gentle_slope_is_not_taken_for_a_lake():
-    """Charlotte, block a2 -90112_-12288: ploughed and mown fields 20 m above the lake, smooth and dull in the
-    render, got blue patches. The ground fell under a metre across the fields, so one height band of it was
-    as big as a lake. A lake is level: its heights do not fill the band."""
+    """Charlotte, block a2 -90112_-12288: ploughed and mown fields 20 m above the lake, fairly smooth and dull
+    in the render, got blue patches. The ground fell under a metre across the fields, so one height band of it
+    was as big as a lake. Height does not tell them apart: Arrowhead Mountain Lake in Milton (a0 -86016_-20480)
+    is carried over more than a metre too. Look does: the lake is very smooth and blue, the river above it
+    rougher but blue, the fields rougher and green."""
     rng = np.random.default_rng(7)
     n = 128
     h = 70 + rng.normal(0, 2, (n * W.LAT, n * W.LAT))                 # rough land
     rgb = np.full(h.shape + (3,), (90, 120, 70), np.uint8)
-    h[:, :70 * W.LAT] = np.linspace(-12.75, -11.85, 70 * W.LAT)[None]    # 0.9 m fall across the fields
-    field = np.array((69, 87, 79), np.float32) + rng.normal(0, 4, (n * W.LAT, 70 * W.LAT, 1))    # smooth and dull
-    rgb[:, :70 * W.LAT] = np.clip(field, 0, 255).astype(np.uint8)
-    assert not W.inland_water(h, rgb).any()
-    # so does a fall of only half a metre, which fits inside the band whole
-    h[:, :70 * W.LAT] = np.linspace(-12.55, -12.05, 70 * W.LAT)[None]
-    assert not W.inland_water(h, rgb).any()
-    # a real lake, whose surface the tiles carry a few cm up and down, is still found
-    h[:, :70 * W.LAT] = -12.3 + 0.05 * np.sin(np.arange(70 * W.LAT) / 150.0)[None]
-    assert W.inland_water(h, rgb)[:, :70 * W.LAT].mean() > 0.95
-    # and so is one the tiles carry in two steps, or with a strip of flat shore at nearly its height
-    h[:, :35 * W.LAT] = -12.3; h[:, 35 * W.LAT:70 * W.LAT] = -11.95
-    assert W.inland_water(h, rgb)[:, :70 * W.LAT].mean() > 0.95
-    h[:, :56 * W.LAT] = -12.3; h[:, 56 * W.LAT:70 * W.LAT] = -11.9
-    assert W.inland_water(h, rgb)[:, :70 * W.LAT].mean() > 0.95
+    h[:, :70 * W.LAT] = np.linspace(-12.75, -11.85, 70 * W.LAT)[None]    # 0.9 m fall across the surface
+    def look(colour, noise):
+        c = np.array(colour, np.float32) + rng.normal(0, noise, (n * W.LAT, 70 * W.LAT, 1))
+        rgb[:, :70 * W.LAT] = np.clip(c, 0, 255).astype(np.uint8)
+        return W.inland_water(h, rgb)
+    assert not look((69, 87, 79), 6).any()                                # the fields: green-grey, cell spread ~6
+    assert not look((69, 87, 79), 4).any()                                # even a smoother field
+    assert look((56, 69, 103), 1.4)[:, :70 * W.LAT].mean() > 0.4          # the lake: blue, very smooth, same fall
+    assert look((75, 81, 109), 4)[:, :70 * W.LAT].mean() > 0.4            # the river: blue, riffled
+    assert look((56, 76, 71), 1.5)[:, :70 * W.LAT].mean() > 0.4           # a green pond, very smooth

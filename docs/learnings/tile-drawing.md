@@ -107,12 +107,14 @@
 - Second false pin, same step (found 2026-12-30, Charlotte view 2, block `-90112_-12288`): smooth dull fields
   (ploughed, mown) on a gentle slope. The step looks for one 1 m height band that is big enough; ground that
   falls under a metre across several fields has such a band, and the fields pass the smooth and dark tests
-  (median cell spread 5.9 against the limit 6). Told apart by height, not look: a lake's heights are level,
-  a slope spreads evenly over the band. The test is the share of the surface inside its fullest 0.2 m of
-  height (`INLAND_LEVEL` 0.45; a slope gives 0.2 to 0.4, a stepped lake 0.5 or more). A plain spread limit was
-  tried first and thrown out in review: it rejected lakes carried in two steps and passed half-metre slopes. A
-  lake the tiles carry tilted cannot be told from a field this way. The drawn result is a blurred blue patch
-  in the middle of a field, not a pond shape, because only the part of the field inside the band was pinned.
+  (median cell spread 5.9 against the limit 6). The drawn result is a blurred blue patch in the middle of a
+  field, not a pond shape, because only the part of the field inside the band was pinned.
+- Height cannot tell such fields from water. Two height tests were tried and thrown out the same day (spread
+  under 0.15 m; share inside the fullest 0.2 m): both removed the pins of Arrowhead Mountain Lake and the
+  Lamoille in Milton (a0 `-86016_-20480`, `-98304_-20480`), which the tiles carry over more than a metre, in
+  steps, exactly like a sloping field. Measure a real lake before trusting a rule made from one false one.
+- What does differ is look: lake cell spread 1.1 to 1.4 and blue (56, 69, 103); riffled river about 4, blue;
+  fields 5.9, green-grey (69, 87, 79); marsh about 10. Rule now: spread under 3, or under 6 and blue.
 - How to check a side for this without a GPU: run `blockdraw.water_plan` on the public renders with the test
   switched off and on, and compare the pinned cells per block (takes about 20 minutes for 67 blocks on CPU).
   Do it before drawing farmland, not after.
