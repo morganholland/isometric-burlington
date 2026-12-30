@@ -13,7 +13,7 @@ colab_run.py reads. Plan: docs/PLAN-shelburne.md.
 import json, math
 from functools import lru_cache
 
-from shapely.geometry import Polygon, box
+from shapely.geometry import Point, Polygon, box
 from shapely.ops import transform, unary_union
 
 import geo
@@ -21,6 +21,9 @@ import geo
 # In drawing order: a piece's blocks are the ones neither the live map nor an earlier piece has, and the earlier
 # pieces are its neighbours. Never reorder or reshape a piece once its renders or drawing have begun; add a new
 # one below instead. parts: (town boundary file, box or None for the whole town); boxes are south, west, north, east.
+# A far-away town (docs/PLAN-more-towns.md) also gives ground_m, the lowest and highest its ground lies above the
+# map's flat plane at Church Street (far towns can be below it: the Earth curves away), and island=True when it
+# touches no other ground.
 EXTENSIONS = {
     "shelburne": dict(run="map2", lake_buffer_m=500, parts=[
         ("Shelburne", (44.370, -73.290, 44.408, -73.243)),      # Shelburne Farms, out to the lake
@@ -46,6 +49,8 @@ EXTENSIONS = {
     "milton": dict(run="map2", lake_buffer_m=500, parts=[
         ("Milton", (44.571, -73.150, 44.620, -73.110)),         # Route 7 up from Colchester: Checkerberry
         ("Milton", (44.618, -73.145, 44.680, -73.085))]),       # the village
+    "waterbury": dict(run="map2", lake_buffer_m=500, island=True, ground_m=(-40.0, 210.0), parts=[
+        ("Waterbury", (44.325, -72.775, 44.360, -72.730))]),    # the village, the interstate exit, Route 100 to the north
 }
 
 # Pieces whose street names, cars, night lights and building taps are built (labels.py, streetlife.py,
@@ -72,26 +77,50 @@ def earlier(name):
     return names[:names.index(name)]
 
 
-def region_px(name, angle):
+def outline_px(name, angle, h=0.0):
+    """The piece's ground outline in one view's pixels, as if all of it lay h metres above the flat plane."""
     reg = region_m(name)
     polys = [reg] if reg.geom_type == "Polygon" else list(reg.geoms)
-    return unary_union([Polygon([geo.enu_to_px(angle, x, y, 0.0) for x, y in g.exterior.coords]).buffer(0) for g in polys])
+    out = unary_union([Polygon([geo.enu_to_px(angle, x, y, h) for x, y in g.exterior.coords]).buffer(0) for g in polys])
+    return max(out.geoms, key=lambda p: p.area) if out.geom_type != "Polygon" else out
+
+
+ROOFS_M = 40.0      # buildings and trees above the ground of a piece that gives its ground heights
+
+
+def region_px(name, angle, roofs=0.0):
+    """Where the piece's ground is drawn in one view. Height only moves a point up or down the picture, so a
+    piece with a range of ground heights covers its outline swept between the lowest and the highest
+    (plus `roofs` metres, for what stands on the highest ground)."""
+    reg = region_m(name)
+    polys = [reg] if reg.geom_type == "Polygon" else list(reg.geoms)
+    at = lambda h: unary_union([Polygon([geo.enu_to_px(angle, x, y, h) for x, y in g.exterior.coords]).buffer(0) for g in polys])
+    lo, hi = EXTENSIONS[name].get("ground_m", (0.0, 0.0))
+    hi += roofs if "ground_m" in EXTENSIONS[name] else 0.0
+    if lo == hi:
+        return at(lo)
+    steps = max(2, math.ceil((hi - lo) / 10.0) + 1)                # 10 m of height is 38 px; the outline is far wider
+    return unary_union([at(lo + (hi - lo) * i / (steps - 1)) for i in range(steps)])
 
 
 @lru_cache(maxsize=None)
 def _blocks(name, angle):
     """Same rule as geo.build(): a block is needed if the ground, or what hills could lift into it, touches it."""
     B = geo.BLOCK
-    pp = region_px(name, angle)
+    # A piece at lake level keeps geo.build()'s rule as it was measured: its outline at height 0, 300 px around
+    # it, and each block's box stretched 600 px up. A piece that gives its ground heights needs no stretch: its
+    # outline is already swept from its lowest ground to its highest roofs.
+    up = 0 if "ground_m" in EXTENSIONS[name] else 600
+    pp = region_px(name, angle, ROOFS_M)
     minx, miny, maxx, maxy = pp.bounds
     reg = pp.buffer(300)
     have = {tuple(b) for b in json.load(open(geo.DATA / "grid.json"))["angles"][angle]["blocks"]}
     for n in earlier(name):
         have |= set(_blocks(n, angle))
     out = []
-    for by in range(math.floor((miny - 600) / B) * B, math.ceil(maxy / B) * B, B):
+    for by in range(math.floor((miny - up) / B) * B, math.ceil(maxy / B) * B, B):
         for bx in range(math.floor(minx / B) * B, math.ceil(maxx / B) * B, B):
-            if (bx, by) not in have and box(bx, by - 600, bx + B, by + B).intersects(reg):
+            if (bx, by) not in have and box(bx, by - up, bx + B, by + B).intersects(reg):
                 out.append((bx, by))
     return tuple(out)
 
@@ -102,7 +131,8 @@ def blocks(name, angle=0):
 
 
 def build():
-    g = {"prefix": "", "pixel_m": geo.PIXEL_M, "base": True, "areas": {}, "regions": {}, "runs": {}, "after": {}}
+    g = {"prefix": "", "pixel_m": geo.PIXEL_M, "base": True, "areas": {}, "regions": {}, "runs": {}, "after": {},
+         "islands": [n for n, x in EXTENSIONS.items() if x.get("island")]}
     for name, x in EXTENSIONS.items():
         g["areas"][name] = {str(a): blocks(name, a) for a in range(4)}
         g["runs"][name] = x["run"]

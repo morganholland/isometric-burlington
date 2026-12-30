@@ -282,6 +282,42 @@ def test_outward_order_keeps_raster_order_when_nothing_is_around():
     assert CR.outward(blocks, {(0, 2 * B), (B, 2 * B)}, B) == [(0, B), (B, B), (0, 0), (B, 0)]
 
 
+def test_far_r4_an_island_is_drawn_from_its_middle_outward():
+    """A far-away town touches no drawn ground. Its first block is the one nearest its middle and every block
+    after it lies beside one already drawn, so only the first is drawn with no finished neighbour."""
+    live = {(-9 * B, 0)}                                         # the map, far to the west
+    row = [(x * B, 0) for x in range(5)]
+    assert CR.outward(row, live, B) == [(2 * B, 0), (B, 0), (3 * B, 0), (0, 0), (4 * B, 0)]
+
+
+def test_far_r4_every_island_block_after_the_first_touches_an_earlier_one():
+    from hypothesis import given, settings, strategies as st
+
+    @settings(max_examples=200, deadline=None)
+    @given(st.lists(st.sampled_from([(1, 0), (-1, 0), (0, 1), (0, -1)]), min_size=0, max_size=60), st.randoms())
+    def check(steps, rnd):
+        at, shape = (0, 0), {(0, 0)}
+        for dx, dy in steps:                                     # a random walk: always one connected group
+            if rnd.random() < 0.3:
+                at = rnd.choice(sorted(shape))
+            at = (at[0] + dx * B, at[1] + dy * B); shape.add(at)
+        blocks = sorted(shape, key=lambda b: (b[1], b[0]))
+        order = CR.outward(blocks, {(1000 * B, 1000 * B)}, B)
+        assert sorted(order) == sorted(blocks) and len(set(order)) == len(order)
+        for i, (x, y) in enumerate(order[1:], 1):
+            assert {(x + B, y), (x - B, y), (x, y + B), (x, y - B)} & set(order[:i]), (order, i)
+    check()
+
+
+def test_far_r4_an_island_in_two_groups_starts_each_from_its_own_block():
+    live = {(-9 * B, 0)}
+    two = [(0, 0), (B, 0), (2 * B, 0), (8 * B, 0), (9 * B, 0)]
+    order = CR.outward(two, live, B)
+    assert sorted(order) == sorted(two)
+    lonely = [b for i, b in enumerate(order) if not {(b[0] + B, b[1]), (b[0] - B, b[1])} & set(order[:i])]
+    assert len(lonely) == 2                                      # one block with no finished neighbour per group
+
+
 def test_a_second_session_does_not_draw_the_same_view_at_the_same_time(edge, monkeypatch):
     store, loads, go = edge
     monkeypatch.setattr(CR.time, "time", lambda: 1_000_000.0)
