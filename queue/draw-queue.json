@@ -72,6 +72,46 @@
       "area": "south-hero",
       "angle": 3,
       "max_hours": 30
+    },
+    {
+      "area": "richmond",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "richmond",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "richmond",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "richmond",
+      "angle": 3,
+      "max_hours": 30
+    },
+    {
+      "area": "milton",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "milton",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "milton",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "milton",
+      "angle": 3,
+      "max_hours": 30
     }
   ]
 }
