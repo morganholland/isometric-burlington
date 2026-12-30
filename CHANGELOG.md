@@ -2,6 +2,10 @@
 
 All notable user-facing changes to [Isometric Burlington](https://isoburlington.com/) are recorded here and in the **Changes** section of [`viewer/how.html`](viewer/how.html) (newest first).
 
+## 2026-12-30
+
+- **Jump to a town**: The line under the title names the town under the middle of the screen; pressing it lists every town with drawing (Burlington, Shelburne, Essex, Charlotte today) and picking one moves the map there, turning it if the town is not drawn from the side on screen. The list grows by itself as towns go public, and the place search now covers every town on the map.
+
 ## 2026-12-29
 
 - **Charlotte from a second side**: Charlotte lake side view 1 promoted from the `?ext` preview to the live map; views 2 and 3 follow as each is drawn.

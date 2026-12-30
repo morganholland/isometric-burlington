@@ -64,7 +64,15 @@
   summer patch at its north-west corner. Look at how that draws on the first side.
 - **Queued 2026-12-30** after Milton: waterbury views 0 to 3, then montpelier views 0 to 3, 30 hours each.
   Draw Waterbury view 0 and look at it before any other island side.
-- **Not built yet:** slices 5 and 6 (jump-to control, tile cost, overlays per town).
+- **Slice 5 built 2026-12-30 (R6, R7).** The line under the title names the town under the middle of the
+  screen and opens a list of every town with drawing (`viewer/towns.js`: name, where a jump lands, ground
+  height, pieces, search box). A jump moves there with no flight and turns the map when the town is not drawn
+  from the side on screen. A town appears in the list by itself once its tiles are in the manifest (on `?ext`
+  while it is a preview). The place search asks about every town on the map. R7 needed no new code: each
+  piece's tile layer is limited to its own box, and the test proves the gap between Waterbury and Montpelier
+  asks for nothing. Inside one piece's box, tiles with no drawing are still asked for (and answer 404); that
+  could be saved later with a block list per piece, as the main map has.
+- **Not built yet:** slice 6 (names, cars, lights and building taps per town).
 
 ## The towns
 Order as Morgan gave it, with the flat ones replaced if he says yes. Block counts are first rough boxes around
