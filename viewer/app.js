@@ -28,6 +28,7 @@ import { MomentLayer, groundSnow, fetchSnowDepth, FW_SITE, CHAMP_SPOTS } from '.
 import { initTracking, track } from './track.js';
 import { afterTiles, afterNames } from './later.js';
 import { again, retryTiles } from './retry.js';
+import { townsOnMap, sideFor, nearestTown, searchBox, townLabel } from './towns.js';
 
 initTracking(undefined, afterNames);
 // neither wait is open-ended: 8 seconds for the first tiles, then 8 more for the names, whatever goes wrong
@@ -202,6 +203,7 @@ function showAngle(a, centerPx, zoom) {
   drawVisitorPins();
   drawBuildingOutline();
   saveHash();
+  nameTown();
   loop.wake();
 }
 
@@ -247,8 +249,7 @@ const localFilter = item => [0, 1, 2, 3].some(a => onMap(a, ...latLonToPx(a, ite
 async function searchRemote(q) {
   searchCtl?.abort(); searchCtl = new AbortController();
   const url = new URL('https://nominatim.openstreetmap.org/search');
-  const hasArea = name => [0, 1, 2, 3].some(a => extFor(a).some(e => e.area === name));
-  const viewbox = hasArea('charlotte-west') ? '-73.34,44.55,-73.02,44.25' : hasArea('essex-core') ? '-73.33,44.55,-73.02,44.36' : '-73.33,44.55,-73.10,44.39';
+  const viewbox = searchBox(towns.list());
   url.search = new URLSearchParams({ q, format: 'jsonv2', limit: '6', viewbox, bounded: '1', addressdetails: '0' });
   const r = await fetch(url, { signal: searchCtl.signal, headers: { 'Accept-Language': 'en' } });
   return r.ok ? r.json() : [];
@@ -651,6 +652,68 @@ $('#mk-link').addEventListener('click', async () => {
   const how = await shareLink(url);
   toast(how === 'copied' ? 'Link copied: anyone with it sees your list' : how === 'shared' ? 'Shared' : 'Copy the link from the box');
 });
+
+// ---------- jump to a town ----------
+// The header names the town under the middle of the screen; pressing it lists every town with drawing.
+const TOWN_ZOOM = -3;      // a town's middle with its streets around it
+const towns = {
+  list: () => townsOnMap(a => extFor(a).map(e => e.area)),
+  // the town whose ground this spot is on, else the nearest one
+  at(a, x, y) {
+    const all = towns.list();
+    if (inRegion(a, x, y)) return all[0];
+    const piece = extFor(a).find(({ area, bounds: b }) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && extGrid[area] && inPoly(extGrid[area][a], x, y));
+    const own = piece && all.find(t => t.areas && t.areas.includes(piece.area));
+    if (own) return own;
+    const [e, n] = pxToEnu(a, x, y, GROUND_U);
+    return nearestTown(all, e, n, t => llaToEnu(t.lat, t.lon, t.u));
+  },
+  here: null,
+};
+function nameTown() {
+  if (!map._loaded) return;
+  const all = towns.list();
+  towns.here = towns.at(state.angle, ...toPx(map.getCenter()));
+  const b = $('#town-btn');
+  b.textContent = townLabel(towns.here, all.length);
+  b.disabled = all.length < 2;
+  if (b.disabled) closeTowns();
+}
+function closeTowns(restoreFocus = false) {
+  if ($('#town-list').hidden) return;
+  $('#town-list').hidden = true;
+  $('#town-btn').setAttribute('aria-expanded', 'false');
+  if (restoreFocus) $('#town-btn').focus();
+}
+function openTowns() {
+  panels.closeOthers('towns');
+  $('#results').hidden = true;
+  const ul = $('#town-list');
+  ul.innerHTML = '';
+  for (const t of towns.list()) {
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.type = 'button'; b.textContent = t.name;
+    if (towns.here && t.name === towns.here.name) b.setAttribute('aria-current', 'true');
+    b.addEventListener('click', () => { closeTowns(true); jumpToTown(t); });
+    li.appendChild(b); ul.appendChild(li);
+  }
+  ul.style.top = `${$('.brand').getBoundingClientRect().bottom + 6}px`;
+  ul.hidden = false;
+  $('#town-btn').setAttribute('aria-expanded', 'true');
+  (ul.querySelector('[aria-current]') || ul.querySelector('button')).focus();
+}
+// No flight: a far town is a long way off, and flying there would ask for every tile on the way.
+function jumpToTown(t) {
+  stopFollow();
+  const a = sideFor(t, state.angle);
+  const p = latLonToPx(a, t.lat, t.lon, t.u);
+  track('town_jumped', { town: t.name });
+  if (a !== state.angle) showAngle(a, p, TOWN_ZOOM);
+  else map.setView(toLL(...p), TOWN_ZOOM, { animate: false });
+}
+$('#town-btn').addEventListener('click', () => ($('#town-list').hidden ? openTowns() : closeTowns(true)));
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#town-btn, #town-list')) closeTowns(); });
+map.on('moveend', nameTown);
 
 // ---------- animated layers sharing one FrameLoop ----------
 function inRegion(a, x, y) {
@@ -1512,6 +1575,7 @@ $('#fix-form').addEventListener('submit', e => {
 });
 
 // Register all exclusive panels with PanelManager (registration order = Escape dismissal priority)
+panels.register('towns', { isOpen: () => !$('#town-list').hidden, close: r => closeTowns(r) });
 panels.register('studio', { isOpen: () => !$('#studio').hidden, close: r => closeStudio(r) });
 panels.register('place', { isOpen: () => !$('#place').hidden, close: r => closePlace(r) });
 panels.register('bldg', { isOpen: () => !$('#bldg').hidden || $('#map').classList.contains('looking'), close: r => closeBuilding(r) });
@@ -1572,8 +1636,9 @@ async function loadManifest() {
   else if (listCode) toast('This list link looks cut short: ask for it again');
   if (!state.layer || !state.layer.isLoading()) afterTiles.open();
   setPaper();
+  nameTown();
   syncSliderCss(currentBurlingtonMinutes());
   refreshWeather();
   $('#sun').textContent = `Sunset ${sunset().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })}`;
-  window.__iso = { map, state, rotate, goTo, toPx, onMap, latLonToPx, buses, planes, cars, lights, labels, moments, water, places, audio, loop, panels, snapshot, applySky, startTour, startHunt, setEraMode, setEraYear, stopFollow };
+  window.__iso = { map, state, rotate, goTo, towns, jumpToTown, toPx, onMap, latLonToPx, buses, planes, cars, lights, labels, moments, water, places, audio, loop, panels, snapshot, applySky, startTour, startHunt, setEraMode, setEraYear, stopFollow };
 })();

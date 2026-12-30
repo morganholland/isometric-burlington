@@ -175,3 +175,11 @@
   map (Essex Junction's Maple Street made Burlington's a main road). Ranks are now counted apart inside and
   outside the old box; after any widening, diff the ranks of unchanged lines against main and expect zero.
 - Key anything that widens for new ground (the search box) on that piece being shown, not on "any piece shown".
+
+## Lists that drop down from a card (jump to a town, 2026-12-30)
+- A card inside a card loses its frosted backing: `backdrop-filter` on the child only sees the parent, so the
+  map shows straight through. Make the list its own fixed card beside the header, not a child of it.
+- A jump to a far town must not fly: `flyTo` zooms out and asks for tiles all the way. `setView` with
+  `animate: false` asks only for the town it lands on.
+- Each town's landing spot needs its own ground height (`u` in `viewer/towns.js`); with the shared `GROUND_U`
+  Montpelier (116 m below the plane) would land about 270 m off.

@@ -63,8 +63,9 @@
     <div class="brand-title">Isometric Burlington</div>
     <a class="brand-sister" href="https://flyburlington.com/?utm_source=isoburlington&amp;utm_medium=header" target="_blank" rel="noopener" title="Play Lake Effect: fly over Burlington as a gull">Fly BTV ↗</a>
   </div>
-  <div class="brand-sub">Burlington · Shelburne · Essex · Charlotte<span class="sun-sep"> · </span><span id="sun"></span></div>
+  <div class="brand-sub"><button id="town-btn" type="button" class="town-btn" aria-expanded="false" aria-controls="town-list" title="Jump to a town" disabled>Burlington</button><span class="sun-sep"> · </span><span id="sun"></span></div>
 </header>
+<ul id="town-list" class="card town-list" aria-label="Jump to a town" hidden></ul>
 
 <form id="search" class="card" role="search" autocomplete="off">
   <label class="sr" for="q">Search streets, buildings and places</label>
