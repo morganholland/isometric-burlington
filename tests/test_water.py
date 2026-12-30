@@ -274,6 +274,14 @@ def test_a_smooth_dull_field_on_a_gentle_slope_is_not_taken_for_a_lake():
     field = np.array((69, 87, 79), np.float32) + rng.normal(0, 4, (n * W.LAT, 70 * W.LAT, 1))    # smooth and dull
     rgb[:, :70 * W.LAT] = np.clip(field, 0, 255).astype(np.uint8)
     assert not W.inland_water(h, rgb).any()
+    # so does a fall of only half a metre, which fits inside the band whole
+    h[:, :70 * W.LAT] = np.linspace(-12.55, -12.05, 70 * W.LAT)[None]
+    assert not W.inland_water(h, rgb).any()
     # a real lake, whose surface the tiles carry a few cm up and down, is still found
     h[:, :70 * W.LAT] = -12.3 + 0.05 * np.sin(np.arange(70 * W.LAT) / 150.0)[None]
+    assert W.inland_water(h, rgb)[:, :70 * W.LAT].mean() > 0.95
+    # and so is one the tiles carry in two steps, or with a strip of flat shore at nearly its height
+    h[:, :35 * W.LAT] = -12.3; h[:, 35 * W.LAT:70 * W.LAT] = -11.95
+    assert W.inland_water(h, rgb)[:, :70 * W.LAT].mean() > 0.95
+    h[:, :56 * W.LAT] = -12.3; h[:, 56 * W.LAT:70 * W.LAT] = -11.9
     assert W.inland_water(h, rgb)[:, :70 * W.LAT].mean() > 0.95

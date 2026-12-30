@@ -100,7 +100,7 @@ def water_pixels(h, level_cells):
 INLAND_CELLS = 3000            # an inland water surface must be this big (~8 ha) to be pinned
 INLAND_LUM = 110              # ... and as dark as water in the render (roofs and lots are brighter)
 INLAND_SD = 6                 # ... and smooth: the typical cell's brightness varies less than this (marsh ~10)
-INLAND_LEVEL = 0.15           # ... and level: its heights spread less than this (m); a sloping field fills the band, ~0.27
+INLAND_LEVEL = 0.45           # ... and level: this share of it lies within one 0.2 m of height (a sloping field: ~0.2-0.4)
 
 
 def _components(mask):
@@ -124,6 +124,16 @@ def _components(mask):
                         stack.append((yy, xx))
         comps.append((np.array(ys), np.array(xs)))
     return comps
+
+
+def _level_share(v, window=0.2, step=0.05):
+    """Share of the heights v that lie in the fullest `window` m of height. A lake, even one the tiles carry in
+    two steps or with a strip of flat shore, has most of itself at one height; a slope spreads evenly."""
+    if not len(v):
+        return 0.0
+    k = int(round(window / step))
+    hist, _ = np.histogram(v, bins=np.arange(v.min(), v.max() + window + step, step))
+    return float(np.convolve(hist, np.ones(k), "valid").max() / len(v))
 
 
 def inland_water(h, rgb, level_cells=None):
@@ -161,7 +171,7 @@ def inland_water(h, rgb, level_cells=None):
             by_lake = level_cells is not None and pk < float(np.median(level_cells[ys, xs])) + SMOOTH_ABOVE
             # a smooth dull field on a gentle slope has a height band as big as a lake; a lake's heights are level
             if lum[px].mean() < INLAND_LUM and (by_lake or (np.median(cell_sd[ys, xs]) < INLAND_SD
-                                                            and h[px].std() < INLAND_LEVEL)):
+                                                            and _level_share(h[px]) >= INLAND_LEVEL)):
                 out |= px
     return out
 

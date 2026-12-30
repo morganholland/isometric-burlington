@@ -108,7 +108,10 @@
   (ploughed, mown) on a gentle slope. The step looks for one 1 m height band that is big enough; ground that
   falls under a metre across several fields has such a band, and the fields pass the smooth and dark tests
   (median cell spread 5.9 against the limit 6). Told apart by height, not look: a lake's heights are level,
-  a slope fills the band (spread 0.27 m against `INLAND_LEVEL` 0.15). The drawn result is a blurred blue patch
+  a slope spreads evenly over the band. The test is the share of the surface inside its fullest 0.2 m of
+  height (`INLAND_LEVEL` 0.45; a slope gives 0.2 to 0.4, a stepped lake 0.5 or more). A plain spread limit was
+  tried first and thrown out in review: it rejected lakes carried in two steps and passed half-metre slopes. A
+  lake the tiles carry tilted cannot be told from a field this way. The drawn result is a blurred blue patch
   in the middle of a field, not a pond shape, because only the part of the field inside the band was pinned.
 - How to check a side for this without a GPU: run `blockdraw.water_plan` on the public renders with the test
   switched off and on, and compare the pinned cells per block (takes about 20 minutes for 67 blocks on CPU).
