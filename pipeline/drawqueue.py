@@ -48,7 +48,9 @@ def decide(queue, progress, state, units, now, sessions=0):
     queue: the queue file. progress: run name -> that run's progress.json, None if it has none, UNREADABLE if
     storage failed. state: what the queue remembers about its own starts, UNREADABLE likewise. units: Colab units
     left, None if unknown. sessions: Colab sessions open on the account that are not the queue's own dead one.
-    A start is only ever the answer when nothing is known to be running: in doubt, wait."""
+    A start is only ever the answer when nothing is known to be running: in doubt, wait. The one exception is
+    opt-in: "beside_other_sessions": N in the queue file lets the queue start a run nobody is drawing while up to N
+    other sessions are open (a person drawing in the browser), still never two of its own at once."""
     if not queue.get("enabled"):
         return {"do": "idle", "run": None, "why": "the queue is switched off"}
     runs = queue.get("runs", [])
@@ -56,16 +58,26 @@ def decide(queue, progress, state, units, now, sessions=0):
     if not todo:
         return {"do": "idle", "run": None, "why": "every queued run is drawn"}
     r, name = todo[0], run_name(todo[0])
-    p = progress.get(name) or {}
     if state is UNREADABLE or any(progress.get(run_name(x)) is UNREADABLE for x in runs):
         return {"do": "wait", "run": name, "why": "storage could not be read just now"}
-    busy = next((run_name(x) for x in runs if live(progress.get(run_name(x)), now)), None)
-    if busy:
-        return {"do": "wait", "run": name, "why": f"{busy} is being drawn: {progress[busy].get('detail', '')}"}
+    beside = queue.get("beside_other_sessions", 0)
+    busy = [run_name(x) for x in runs if live(progress.get(run_name(x)), now)]
+    if busy and not beside:
+        return {"do": "wait", "run": name, "why": f"{busy[0]} is being drawn: {progress[busy[0]].get('detail', '')}"}
+    if beside:      # others may draw at the same time: never two of the queue's own, and skip what others are drawing
+        if now - state.get("last_start", 0) < GRACE_S:
+            return {"do": "wait", "run": state.get("run"), "why": "started less than 40 minutes ago"}
+        if state.get("endpoint") and state.get("run") in busy:
+            return {"do": "wait", "run": state["run"], "why": f"{state['run']} is being drawn by the queue: {progress[state['run']].get('detail', '')}"}
+        todo = [x for x in todo if run_name(x) not in busy]
+        if not todo:
+            return {"do": "wait", "run": name, "why": "every run left is being drawn by someone else"}
+        r, name = todo[0], run_name(todo[0])
+    p = progress.get(name) or {}
     mine = state.get("run") == name
     if mine and now - state.get("last_start", 0) < GRACE_S:
         return {"do": "wait", "run": name, "why": "started less than 40 minutes ago"}
-    if sessions > 0:
+    if sessions > beside:
         return {"do": "wait", "run": name, "why": f"{sessions} other Colab session(s) open on the account"}
     if p.get("state") == "paused" and r.get("max_hours", 10) <= p.get("max_hours", float("inf")):
         return {"do": "halt", "run": name, "why": f"paused at its hour limit ({p.get('detail', '')}); raise max_hours in the queue file"}

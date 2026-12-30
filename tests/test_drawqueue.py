@@ -46,6 +46,26 @@ def test_r3_never_starts_while_any_queued_run_is_being_drawn_or_another_session_
     assert Q.decide(QUEUE, {}, {}, 1000, NOW, sessions=1)["do"] == "wait"        # e.g. a run not in the queue
 
 
+def test_r16_when_allowed_the_queue_draws_beside_a_person_but_never_two_of_its_own():
+    q = {**QUEUE, "beside_other_sessions": 1}
+    by_hand = {"a-a0": prog("drawing")}                                          # someone draws the first run in a browser
+    assert Q.decide(q, by_hand, {}, 1000, NOW, sessions=1) == {"do": "start", "run": "a-a1", "why": "not being drawn"}
+    assert Q.decide(q, by_hand, {"run": "a-a0", "starts": 1, "last_start": NOW - 3600, "endpoint": None}, 1000, NOW, sessions=1)["run"] == "a-a1"
+    assert Q.decide(q, by_hand, {}, 1000, NOW, sessions=2)["do"] == "wait"       # more sessions than allowed
+    assert Q.decide(q, {}, {}, 1000, NOW, sessions=1)["do"] == "start"           # a session drawing nothing queued
+    mine = Q.after_start({}, "a-a1", None, NOW - 20 * 60, "gpu-1")
+    assert Q.decide(q, by_hand, mine, 1000, NOW, sessions=2)["do"] == "wait"     # just started: no report yet
+    mine = {**mine, "last_start": NOW - 3600}
+    both = {**by_hand, "a-a1": prog("drawing")}
+    for n in (1, 2):                                                             # its own run is live: nothing more
+        w = Q.decide(q, both, mine, 1000, NOW, sessions=n)
+        assert w["do"] == "wait" and "by the queue" in w["why"]
+    every = {Q.run_name(r): prog("drawing") for r in RUNS}
+    assert Q.decide(q, every, {}, 1000, NOW, sessions=1)["do"] == "wait"
+    assert Q.decide(q, by_hand, {}, 100, NOW, sessions=1)["do"] == "halt"        # the unit floor still holds
+    assert Q.decide(q, {}, {}, 1000, NOW) == Q.decide(QUEUE, {}, {}, 1000, NOW)  # alone, nothing changes
+
+
 def test_r4_restarts_a_run_whose_session_died_or_failed():
     assert Q.decide(QUEUE, {"a-a0": prog("drawing", age=46 * 60, now=5)}, {}, 1000, NOW)["do"] == "start"
     assert Q.decide(QUEUE, {"a-a0": failed_record()}, {}, 1000, NOW)["do"] == "start"

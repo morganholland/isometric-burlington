@@ -14,3 +14,6 @@ its rules: [`docs/PLAN-laptop-off-runs.md`](../docs/PLAN-laptop-off-runs.md).
   lines) and `ended.json` when the drawing command returns: quiet `alive.json` and no `ended.json` means Colab took
   the machine.
 - The queue only draws. The tiles job, deploy and browser check after each side belong to whoever queued it.
+- `"beside_other_sessions": 1` lets the queue draw beside one other Colab session (a side being drawn in the
+  browser): it starts the first listed run that nobody is drawing. Leave it out or set 0 to make the queue wait
+  whenever anything else is open on the account. Never start by hand a side the queue is drawing.

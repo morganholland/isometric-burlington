@@ -10,6 +10,10 @@
   `runs/<run>/alive.json` each minute and `runs/<run>/ended.json` when the drawing returns
   (`pipeline/remote/tell.py`): an `ended.json` means the drawing stopped (its code and last log lines say why);
   `alive.json` going quiet with no `ended.json` means the machine was taken.
+- **Drawing beside the browser (2026-12-30 evening).** Charlotte's view 3 went back to Chrome so it would not
+  wait on the diagnosis. So that the queue can still prove itself, `"beside_other_sessions": 1` lets it draw the
+  next side nobody is drawing (Colchester view 0) at the same time (R16). Whether Colab gives this account two L4
+  sessions at once is not known yet; a refusal is just another "try again".
 - **Getting an L4 from the tool is hit and miss.** Tries on 2026-12-29 at 6:20 and 6:32 PM and on 2026-12-30 at
   3:21 PM were refused ("HTTP 503 while allocating L4", each after the tool's own retries); the try at 3:51 PM got
   one. Same tool version (0.8.1), same account, nothing left running after the refusals, no units spent on them.
@@ -91,6 +95,9 @@ To stop everything, set `"enabled": false`. After a halt for "three starts drew 
   one): only a machine of the kind asked for that was not there before, and only if there is exactly one. A
   person who opens an L4 session by hand during a failing start could still be mistaken for it, so do not open
   Colab sessions by hand on this account while the queue is on. What the queue reports about a failure leaves out the runner's keyring warnings.
+- R16 Opt-in, `"beside_other_sessions": N` in the queue file: the queue may start a run nobody is drawing while
+  up to N other sessions are open (a person drawing another side in the browser). It skips runs being drawn by
+  others, never has two of its own at once, and the unit floor and start limits still hold.
 
 ## Open points
 - Others report that a refused GPU start can leave a paid machine running that the tool's list shows only some
