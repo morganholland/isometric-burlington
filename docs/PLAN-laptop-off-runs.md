@@ -1,8 +1,15 @@
 # Plan: drawing runs that need no laptop
 
-## Status (2026-12-29)
-- **On and drawing since 2026-12-30 3:51 PM Eastern.** The queue started Charlotte's view 3 (`charlotte-west-a3`,
-  64 blocks) on an L4 with no browser and no laptop; the list behind it holds Colchester and the further towns.
+## Status (2026-12-30)
+- **On, but its first GPU run stopped by itself (2026-12-30).** The queue started Charlotte's view 3
+  (`charlotte-west-a3`, 64 blocks) on an L4 at 3:51 PM Eastern with no browser and no laptop. The run loaded the
+  model and reported "block 1 of 64" at 3:57 PM, then nothing more: by 4:19 PM the account showed no session, and
+  no block was drawn. The queue judged it dead at 4:48 PM (45 minutes without a report) and has been trying to
+  start it again since. Cause not known: either the drawing died or Colab took the machine from a session with
+  nothing attached (the CPU proof below ran only 20 minutes). To find out, a queued run now writes
+  `runs/<run>/alive.json` each minute and `runs/<run>/ended.json` when the drawing returns
+  (`pipeline/remote/tell.py`): an `ended.json` means the drawing stopped (its code and last log lines say why);
+  `alive.json` going quiet with no `ended.json` means the machine was taken.
 - **Getting an L4 from the tool is hit and miss.** Tries on 2026-12-29 at 6:20 and 6:32 PM and on 2026-12-30 at
   3:21 PM were refused ("HTTP 503 while allocating L4", each after the tool's own retries); the try at 3:51 PM got
   one. Same tool version (0.8.1), same account, nothing left running after the refusals, no units spent on them.

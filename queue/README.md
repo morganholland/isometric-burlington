@@ -10,5 +10,7 @@ its rules: [`docs/PLAN-laptop-off-runs.md`](../docs/PLAN-laptop-off-runs.md).
 - The queue checks about every half hour by itself while it is switched on. Merging any change in this folder
   makes it check at once, and restarts the half-hourly checks if they ever stop.
 - What the queue last decided: `runs/draw-queue/last.json` in the public bucket. Each side's progress:
-  `runs/<area>-a<angle>/progress.json`.
+  `runs/<area>-a<angle>/progress.json`. A queued run also writes `alive.json` there each minute (memory, GPU, last log
+  lines) and `ended.json` when the drawing command returns: quiet `alive.json` and no `ended.json` means Colab took
+  the machine.
 - The queue only draws. The tiles job, deploy and browser check after each side belong to whoever queued it.

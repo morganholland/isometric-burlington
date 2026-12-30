@@ -135,6 +135,9 @@
   while allocating L4" three times over two days and then worked on the fourth try, half an hour after the third,
   while the browser got one in 30 seconds throughout. Treat a refusal as "try again later", not as broken, and
   never judge it from two tries in one evening. Prove a GPU start before building on it: our proof was CPU only.
+- A start that takes is not a run that lasts: the queue's first L4 run reported "block 1" six minutes in and then
+  vanished within 25 minutes, machine and all, with nothing in the bucket to say why. Say "it is drawing" only once
+  a block has landed, and have an unattended run write its own state (`remote/tell.py`: `alive.json`, `ended.json`).
 - GitHub's `schedule` trigger may simply not fire (it did not for four hours here). A workflow that must tick
   should ask for its own next run.
 - Run names use the view number: Charlotte's third side is `charlotte-west-a2`, its fourth `charlotte-west-a3`.

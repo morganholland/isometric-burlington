@@ -98,12 +98,19 @@ finally:
 
 
 def launch_code(r):
-    """The same steps as notebooks/colab_extend.ipynb. The session stays busy until the run ends."""
-    args = ["/content/isovenv/bin/python", "-u", "/content/iso/pipeline/remote/colab_run.py", "--grid", "ext",
-            "--area", r["area"], "--run", run_name(r), "--angle", str(r["angle"]), "--max-hours", str(r.get("max_hours", 10))]
+    """The same steps as notebooks/colab_extend.ipynb, plus remote/tell.py beside them: it writes alive.json each
+    minute and ended.json when the drawing returns, so a run that stops can be told from a machine that was taken.
+    The session stays busy until the run ends."""
+    py, name = "/content/isovenv/bin/python", run_name(r)
+    args = [py, "-u", "/content/iso/pipeline/remote/colab_run.py", "--grid", "ext",
+            "--area", r["area"], "--run", name, "--angle", str(r["angle"]), "--max-hours", str(r.get("max_hours", 10))]
+    tell = [py, "/content/iso/pipeline/remote/tell.py", "--run", name, "--log", "/content/draw.log"]
+    watch = " ".join(tell + ["--watch", "60"]) + " > /content/tell.log 2>&1 &"
     return _session_code(f"""    subprocess.run('rm -rf /content/iso && git clone -q --depth 1 {REPO} /content/iso && bash /content/iso/pipeline/remote/colab_setup.sh > /content/setup.log 2>&1', shell=True, check=True)
     env = dict(os.environ, AITK='/content/ai-toolkit', PYTORCH_CUDA_ALLOC_CONF='expandable_segments:True', **keys)
-    subprocess.run({args!r}, cwd='/content/ai-toolkit', env=env, stdout=open('/content/draw.log', 'w'), stderr=subprocess.STDOUT)""")
+    subprocess.run({watch!r}, shell=True, env=env)
+    done = subprocess.run({args!r}, cwd='/content/ai-toolkit', env=env, stdout=open('/content/draw.log', 'w'), stderr=subprocess.STDOUT)
+    subprocess.run({tell!r} + ['--rc', str(done.returncode)], env=env)""")
 
 
 def probe_code(minutes):

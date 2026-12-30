@@ -127,7 +127,10 @@ def run_session_code(code, tmp_path, monkeypatch, keys_there=True):
 
 def test_r9_the_session_runs_the_notebooks_command_deletes_its_keys_and_gives_the_machine_back(tmp_path, monkeypatch):
     seen = run_session_code(Q.launch_code({"area": "charlotte-west", "angle": 3, "max_hours": 30}), tmp_path, monkeypatch)
-    setup, draw = seen["ran"]
+    setup, watch, draw, ended = seen["ran"]
+    assert "tell.py --run charlotte-west-a3" in watch[0] and "--watch 60" in watch[0] and watch[0].endswith("&")
+    assert ended[0][1:] == ["/content/iso/pipeline/remote/tell.py", "--run", "charlotte-west-a3", "--log", "/content/draw.log", "--rc", "0"]
+    assert {k: watch[1][k] for k in KEYS} == KEYS and {k: ended[1][k] for k in KEYS} == KEYS
     assert "colab_setup.sh" in setup[0] and "git clone" in setup[0]
     assert draw[0][2:] == ["/content/iso/pipeline/remote/colab_run.py", "--grid", "ext", "--area", "charlotte-west",
                            "--run", "charlotte-west-a3", "--angle", "3", "--max-hours", "30"]
@@ -141,6 +144,29 @@ def test_r9_the_session_runs_the_notebooks_command_deletes_its_keys_and_gives_th
 def test_r9_a_session_whose_keys_never_arrived_still_gives_the_machine_back(tmp_path, monkeypatch):
     seen = run_session_code(Q.launch_code(RUNS[0]), tmp_path, monkeypatch, keys_there=False)
     assert seen["unassigned"] == 1 and seen["ran"] == [] and seen["error"] == "FileNotFoundError"
+
+
+def test_r9_the_run_says_how_it_is_doing_and_how_it_ended_without_showing_keys(tmp_path, monkeypatch):
+    sys.path.insert(0, str(ROOT / "pipeline" / "remote"))
+    import tell
+    log = tmp_path / "draw.log"
+    log.write_text("x" * 5000 + " block 3 failed at https://acct.example/r2 with key SECRETKEY: CUDA out of memory")
+    monkeypatch.setenv("R2_ENDPOINT", "https://acct.example/r2"); monkeypatch.setenv("R2_SECRET_ACCESS_KEY", "SECRETKEY")
+    monkeypatch.setenv("R2_ACCESS_KEY_ID", "IDKEY")
+    wrote = []
+    tell.main(["--run", "r-a3", "--log", str(log), "--rc", "137"], put=lambda k, o: wrote.append((k, o)))
+    key, end = wrote[0]
+    assert key == "runs/r-a3/ended.json" and end["rc"] == 137 and end["log_tail"].endswith("CUDA out of memory")
+    assert "SECRETKEY" not in json.dumps(end) and "acct.example" not in json.dumps(end) and len(end["log_tail"]) <= 3000
+    wrote.clear(); naps = []
+
+    def flaky(k, o):
+        wrote.append((k, o))
+        if len(wrote) == 1:
+            raise RuntimeError("storage hiccup")
+    tell.main(["--run", "r-a3", "--log", str(tmp_path / "none.log"), "--watch", "60", "--beats", "3"], put=flaky, sleep=naps.append)
+    assert [k for k, _ in wrote] == ["runs/r-a3/alive.json"] * 3 and [o["beat"] for _, o in wrote] == [1, 2, 3]
+    assert naps == [60, 60] and wrote[0][1]["log_tail"].startswith("(no log")      # a failed write does not end the watch
 
 
 def test_r10_the_proof_run_is_valid_code_that_beats_once_a_minute():
