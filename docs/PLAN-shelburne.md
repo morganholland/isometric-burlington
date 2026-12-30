@@ -69,8 +69,10 @@
   View 2 drawn 2026-12-30 (67 blocks, 21.92 hours, with the marsh fix; `tiles-ext-charlotte-west-a2`, live via
   `promote-ext-charlotte-west-a2`). Morgan 2026-12-30: "when these are done just push directly to the live site".
   New flaw seen in view 2: a bare ploughed field with a blurred blue patch (block `-90112_-12288`), most likely the
-  inland pin again (flat, smooth, dull ground); goes on the redraw list with the old pond blocks. View 3 not started:
-  the laptop-free queue is still refused an L4 and Morgan's Chrome was unreachable (asked to wake the Mac).
+  inland pin again (flat, smooth, dull ground); goes on the redraw list with the old pond blocks.
+  View 3 started 2026-12-30 3:51 PM Eastern by the laptop-free GitHub queue (no browser); the thread "Keep map
+  drawing without the laptop" watches it and reports when all 64 blocks are drawn. Do not open Colab by hand
+  while the queue is on.
   **Flaw in Charlotte (found 2026-12-28):** the drawing turns small marsh ponds and wet ground into large blue
   lakes (compare render `renders/a0/77824_4096.png` with its tiles). Morgan was asked (keep drawing and fix later,
   recommended / pause and test a fix / leave as is); drawing continues meanwhile. Cause found 2026-12-29: the lake pin
