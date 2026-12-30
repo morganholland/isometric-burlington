@@ -52,6 +52,10 @@
   measured from the AWS terrain tiles). Render jobs `render-waterbury-a<0-3>-s<0-1>` started. Not yet done:
   check the photographs are real 3D to the edges (Route 100 north of the interstate is near where Google's 3D
   ends), water check, draw view 0, tiles, look at it in a browser (slice 4).
+- **Montpelier is the second island** (piece `montpelier`, 90 blocks: 24, 21, 24, 21; ground -140 to +135 m:
+  downtown, the State House, Hubbard Park, the college hill). Render jobs `render-montpelier-a<0-3>-s<0-1>`
+  started 2026-12-30. Same steps left as Waterbury; it is drawn only after Waterbury's first side has shown
+  that an island's first block draws well.
 - **Not built yet:** slices 5 and 6 (jump-to control, tile cost, overlays per town).
 
 ## The towns
@@ -63,7 +67,7 @@ each centre, all four views; final outlines are set when each piece is added.
 | Williston | 111 | yes, at South Burlington | about +100 m |
 | Richmond | 127 | yes, through Williston | about +40 m |
 | Waterbury | 81 | island | -40 to +210 m |
-| Montpelier | 88 | island | -130 to +75 m |
+| Montpelier | 90 | island | -140 to +135 m |
 | South Hero | 166 | yes, by the Colchester causeway | about 0 m |
 | Milton | 200 | yes, up Route 7 from Colchester | about +50 m |
 | Hinesburg (stand-in) | to measure | close to Charlotte and Shelburne | about +52 m |
