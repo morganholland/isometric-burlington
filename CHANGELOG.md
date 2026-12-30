@@ -2,9 +2,12 @@
 
 All notable user-facing changes to [Isometric Burlington](https://isoburlington.com/) are recorded here and in the **Changes** section of [`viewer/how.html`](viewer/how.html) (newest first).
 
-## 2026-12-29
+## 2026-12-30
 
 - **Architectural Era map, Daily Challenge hunts, mobile polish & Ride-Along upgrades**: Moved the Historic Era and height overlays into a normal-blended pane for daytime clarity and loaded 10,259 matched City of Burlington assessor parcel build years (with honest labeling for surrounding towns); added a mobile thumb-friendly tools drawer with 44px controls and non-clipping footer; added Daily Challenge and themed Scavenger Hunts with local streaks and best scores; added a one-click Ride-Along launcher (bus, train, plane, boat) with smooth camera damping across all four angles; extended shareable links and Postcard Studio to carry scrubbed time, season, weather, and Ride-Along; added Winter holiday lights on Church Street, drifting fog banks, and reduced-motion-safe storm lightning; added coordinate-aware `Fly BTV` links and `/api/buses` prep behind `SWIFTLY_API_KEY`.
+
+## 2026-12-29
+
 - **Charlotte from a second side**: Charlotte lake side view 1 promoted from the `?ext` preview to the live map; views 2 and 3 follow as each is drawn.
 - **Living world, time & season controls, Ride-Along, soundscape, guided tours & Postcard Studio**: Added an interactive time-of-day scrubber and seasonal atmosphere presets (including live-sky, golden hour, foliage, and winter snow), Ride-Along tracking for GMT buses, Amtrak, and BTV planes, an optional procedural Burlington ambient soundscape, guided walking/sightseeing tours, a Postcard Studio frame/caption exporter, faster local-first search, smoother tile harmonization, and a header link to sister game Lake Effect (`flyburlington.com`).
 - **Shelburne, Shelburne Point, Essex & Charlotte go live**: Promoted Shelburne (all 4 views), Shelburne Point (views 0 and 2), Essex Junction / Essex Center (all 4 views), and Charlotte lake side (view 0; views 1–3 still drawing) from `?ext` preview to the live map, with street names, simulated cars, night lights, building records, and Shelburne landmarks. Extended place search bounds to cover Charlotte.
