@@ -56,6 +56,14 @@
   downtown, the State House, Hubbard Park, the college hill). Render jobs `render-montpelier-a<0-3>-s<0-1>`
   started 2026-12-30. Same steps left as Waterbury; it is drawn only after Waterbury's first side has shown
   that an island's first block draws well.
+- **Waterbury and Montpelier photographed and checked 2026-12-30.** All 81 and 90 renders exist. The height
+  pictures show real 3D in every block of view 0 (6.8 to 15.6% of pixels step more than 2 m at Waterbury, 8.1
+  to 13.8% at Montpelier), including Waterbury's north edge along Route 100. The water check pins nothing in
+  either town in any view, as expected: the Winooski and the North Branch are left to the model. Both towns'
+  photos are leaf-off (brown woods, green fields), unlike the summer green of the lake towns; Waterbury has a
+  summer patch at its north-west corner. Look at how that draws on the first side.
+- **Queued 2026-12-30** after Milton: waterbury views 0 to 3, then montpelier views 0 to 3, 30 hours each.
+  Draw Waterbury view 0 and look at it before any other island side.
 - **Not built yet:** slices 5 and 6 (jump-to control, tile cost, overlays per town).
 
 ## The towns
