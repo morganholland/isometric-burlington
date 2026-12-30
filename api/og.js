@@ -72,10 +72,32 @@ export function renderOgSvg({ title = 'Isometric Burlington', sub = 'Burlington,
 
 export default function handler(req, res) {
   const url = new URL(req.url, 'https://isoburlington.com');
+  const q = url.searchParams;
+  const explicitMode = q.get('mode');
+  const se = q.get('se');
+  const m = q.get('m');
+  const t = q.get('t');
+  const h = q.get('h');
+  const scRaw = q.get('sc');
+  const sc = scRaw != null && scRaw !== '' && Number.isFinite(Number(scRaw)) ? Number(scRaw) : null;
+  const mode = explicitMode
+    || (m === 'fireworks' || m === 'champ' ? m : null)
+    || (h ? 'hunt' : null)
+    || (se === 'foliage' || se === 'winter' ? se : null)
+    || (t === 'night' || (sc != null && (sc < 360 || sc >= 1200)) ? 'night' : 'day');
+  const w = q.get('w');
+  const f = q.get('f');
+  let sub = q.get('sub') || undefined;
+  if (!sub && (w || f)) {
+    const bits = ['Burlington, Vermont'];
+    if (w && /^(clear|rain|snow|fog|storm)$/.test(w)) bits.push(w[0].toUpperCase() + w.slice(1));
+    if (f && /^(bus|train|plane|boat)/.test(f)) bits.push(`Ride-Along (${f.split(':')[0]})`);
+    sub = bits.join(' · ');
+  }
   const svg = renderOgSvg({
-    title: url.searchParams.get('title') || undefined,
-    sub: url.searchParams.get('sub') || undefined,
-    mode: url.searchParams.get('mode') || 'day',
+    title: q.get('title') || undefined,
+    sub,
+    mode,
   });
   res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');

@@ -38,12 +38,12 @@ export async function fetchSnowDepth() {
 
 // ---------- the calendar ----------
 // which moments are on at this instant, by Burlington's clock
-export function momentsAt(date = new Date()) {
+export function momentsAt(date = new Date(), opts = {}) {
   const { ymd, s } = burlingtonClock(date);
   const md = ymd.slice(4), h = s / 3600;
   const fireworks = (md === '0703' && h >= 21.25 && h < 22.25) ||       // Independence Day, over the lake
     (md === '1231' && h >= 23.75) || (md === '0101' && h < 0.33);       // New Year
-  const holiday = md >= '1120' || md === '0101';        // late November to New Year's Day
+  const holiday = opts.seasonMode === 'winter' || md >= '1120' || md === '0101'; // late November to New Year's Day, or illustrative Winter preview
   return { fireworks, holiday, champ: champAt(date.getTime() / 1000) };
 }
 // Champ: every five minutes there is a chance it surfaces, at one of the lake spots, for 40 seconds.
@@ -60,7 +60,7 @@ export class MomentLayer {
     Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle, inRegion, loop });
     // like the cars, these start switched off for people who ask for less motion
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.on = !this.reduced; this.forced = null; this.night = 0; this.offsetMs = 0; this.zooming = false; this.needsClear = false;
+    this.on = !this.reduced; this.forced = null; this.seasonMode = 'auto'; this.night = 0; this.offsetMs = 0; this.zooming = false; this.needsClear = false;
     this.shells = []; this.sparks = []; this.nextShell = 0; this.bulbs = null; this.champBox = null;
     this.drawn = { fireworks: 0, champ: false, holiday: 0 };
     this.onShown = () => {}; this.onFrame = () => {}; this.onBurst = () => {};
@@ -115,7 +115,7 @@ export class MomentLayer {
   now() { return new Date(Date.now() + this.offsetMs); }
   active() {
     // a moment a link asks for comes on top of whatever Burlington's calendar has on
-    const on = momentsAt(this.now());
+    const on = momentsAt(this.now(), { seasonMode: this.seasonMode });
     if (this.forced === 'fireworks') on.fireworks = true;
     if (this.forced === 'holiday') on.holiday = true;
     if (this.forced === 'champ') on.champ = { spot: 0, t: this.reduced ? 0.5 : ((Date.now() / 1000) % CHAMP_FOR) / CHAMP_FOR * 0.7 + 0.15 };

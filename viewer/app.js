@@ -3,7 +3,7 @@ import { inPoly } from './inpoly.js';
 import { unpackNames } from './names.js';
 import grid from './grid-lite.json';
 import extGrid from './ext-lite.json';
-import { latLonToPx, llaToEnu, pxToEnu, enuToPx, enuToLla, GRID, GROUND_U } from './geo.js';
+import { latLonToPx, llaToEnu, pxToEnu, enuToPx, enuToLla, GRID, GROUND_U, dampenPoint } from './geo.js';
 import { skyState, seasonFor, minutesToOffsetMs, formatMinutes, fetchWeather, sunset } from './sky.js';
 import { FrameLoop } from './loop.js';
 import { PanelManager } from './panels.js';
@@ -17,12 +17,12 @@ import { CarLayer } from './traffic.js';
 import { LightLayer, litShare } from './lights.js';
 import { Soundscape } from './audio.js';
 import { TOURS, resolveTour } from './tours.js';
-import { eraColor, milestoneForYear, resolveBuildingYears } from './eras.js';
-import { pickHuntDeck, evaluateGuess, formatHuntScorecard } from './hunt.js';
+import { eraColor, milestoneForYear, resolveBuildingYears, eraSourceLabel } from './eras.js';
+import { HUNT_THEMES, pickHuntDeck, dailyDateKey, dailyHuntDeck, evaluateGuess, formatHuntScorecard, loadHuntStats, recordHuntResult } from './hunt.js';
 import { correction } from './fix.js';
 import { groundU, indexBuildings, hitBuilding, lookupPoint, describeBuilding, prismGeometry } from './buildings.js';
 import { encodeList, decodeList, LINK_MAX, LIMITS } from './lists.js';
-import { viewHash, readViewHash, readList, listAngle, readMoment, shareLink, snapshot, deliver } from './share.js';
+import { viewHash, readViewHash, readList, listAngle, readMoment, readScrub, readSeason, readWeather, readFollow, readHunt, flyBtvUrl, shareLink, snapshot, deliver } from './share.js';
 import { captureBaseCanvas, renderFramedCanvas, exportCanvas } from './studio.js';
 import { MomentLayer, groundSnow, fetchSnowDepth, FW_SITE, CHAMP_SPOTS } from './moments.js';
 import { initTracking, track } from './track.js';
@@ -69,15 +69,17 @@ const map = L.map('map', {
   maxBoundsViscosity: 0.8,
 });
 
-// the paper grain, golden wash and night tint sit over the drawing, heights/lights above them,
-// names above those, and place pins (Leaflet's marker pane, 600) on top
+// the paper grain, golden wash and night tint sit over the drawing, era/height fills in normal blend above them,
+// night lights in screen blend above that, names above those, and place pins (Leaflet's marker pane, 600) on top
 map.createPane('snow').style.zIndex = 240;   // snow lying on the ground: lightens the drawing, under the night tint
 map.createPane('tint').style.zIndex = 250;
+map.createPane('eras').style.zIndex = 280;   // building era and height fills: normal blend so colors stay vivid by day and night
 map.createPane('glow').style.zIndex = 300;   // what is lit at night: over the tint, under the names
 map.createPane('ink').style.zIndex = 450;
 map.getPane('snow').append($('#snowcover'));
 map.getPane('tint').append($('#paper'), $('#golden'), $('#night'));
-map.getPane('glow').append($('#heights'), $('#lights'));
+map.getPane('eras').append($('#heights'));
+map.getPane('glow').append($('#lights'));
 map.getPane('ink').append($('#labels'));
 // Leaflet moves its panes while dragging; keep the tint fixed to the screen
 function pinTint() {
@@ -202,6 +204,7 @@ function showAngle(a, centerPx, zoom) {
   if (places.list.length) drawPlaces();
   drawVisitorPins();
   drawBuildingOutline();
+  if (state.follow) state.follow.snapNext = true;
   saveHash();
   nameTown();
   loop.wake();
@@ -227,13 +230,31 @@ function drawnAt(a, x, y) {
   return inRegion(a, x, y) || extFor(a).some(({ bounds: b }) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]);
 }
 
-// ---------- hash (shareable view) ----------
+// ---------- hash (shareable view) & Lake Effect coordinate bridge ----------
+function followHashValue() {
+  if (!state.follow) return null;
+  if (state.follow.kind === 'bus' && state.follow.isTrain) return 'train';
+  return state.follow.kind;
+}
 function saveHash() {
   if (!map._loaded) return;
   const [x, y] = toPx(map.getCenter());
-  history.replaceState(null, '', viewHash({ angle: state.angle, x, y, zoom: map.getZoom(), time: state.timeMode, moment: state.moment, list: vlist.code }));
+  history.replaceState(null, '', viewHash({
+    angle: state.angle, x, y, zoom: map.getZoom(),
+    time: state.timeMode, moment: state.moment, list: vlist.code,
+    scrub: state.scrubMin, season: state.seasonMode, weather: state.weatherMode,
+    follow: followHashValue(),
+  }));
 }
-map.on('moveend', saveHash);
+function updateFlyBtvLink() {
+  const link = $('#fly-btv');
+  if (!link || !map._loaded) return;
+  const [x, y] = toPx(map.getCenter());
+  const [lat, lon] = enuToLla(...pxToEnu(state.angle, x, y, GROUND_U));
+  link.href = flyBtvUrl(lat, lon, 'header');
+}
+map.on('moveend', () => { if (!state.follow) { saveHash(); updateFlyBtvLink(); } });
+$('#fly-btv')?.addEventListener('click', updateFlyBtvLink);
 // the paper grain shows more the further past the drawing's own resolution (zoom 0) you go
 const setPaper = () => document.documentElement.style.setProperty('--paper', Math.min(1, Math.max(0, (map.getZoom() + 0.5) / 2.5)).toFixed(2));
 map.on('zoomend', setPaper);
@@ -778,18 +799,18 @@ let tipAt = null, tipBus = null;
 function startFollow(kind, hitObj) {
   if (kind === 'bus') {
     const info = buses.describe(hitObj);
-    state.follow = { kind: 'bus', trip: hitObj.b.trip, si: hitObj.b.si, color: info.color, name: info.name, sub: info.long };
+    state.follow = { kind: 'bus', isTrain: !!info.isTrain, trip: hitObj.b.trip, si: hitObj.b.si, color: info.color, name: info.name, sub: info.followSub || info.long, snapNext: true };
     buses.followTrip = hitObj.b.trip;
     buses.highlightShape = { si: hitObj.b.si, color: info.color };
     planes.followId = null; water.followId = null;
   } else if (kind === 'plane') {
     const info = planes.describe(hitObj);
-    state.follow = { kind: 'plane', id: hitObj.a.id, color: '#8fd0eb', name: info.name, sub: info.long };
+    state.follow = { kind: 'plane', id: hitObj.a.id, color: '#8fd0eb', name: info.name, sub: info.followSub || info.long, snapNext: true };
     planes.followId = hitObj.a.id;
     buses.followTrip = null; buses.highlightShape = null; water.followId = null;
   } else if (kind === 'boat') {
     const info = water.describe(hitObj);
-    state.follow = { kind: 'boat', id: hitObj.v.id, color: info.color, name: info.name, sub: info.long };
+    state.follow = { kind: 'boat', id: hitObj.v.id, color: info.color, name: info.name, sub: info.followSub || info.long, snapNext: true };
     water.followId = hitObj.v.id;
     buses.followTrip = null; buses.highlightShape = null; planes.followId = null;
   } else return;
@@ -798,6 +819,9 @@ function startFollow(kind, hitObj) {
   $('#follow-sub').textContent = state.follow.sub;
   $('#follow-bar').hidden = false;
   $('#bus-tip').hidden = true;
+  if (map.getZoom() < -2.25) map.setZoom(-1.5, { animate: false });
+  saveHash();
+  updateFlyBtvLink();
   loop.wake();
 }
 function stopFollow() {
@@ -807,7 +831,51 @@ function stopFollow() {
   planes.followId = null;
   water.followId = null;
   $('#follow-bar').hidden = true;
+  saveHash();
+  updateFlyBtvLink();
 }
+function launchRideAlong(spec, silent = false) {
+  const [kind, wantId] = String(spec || '').split(':');
+  const [cx, cy] = map._loaded ? toPx(map.getCenter()) : [0, 0];
+  const [ce, cn] = pxToEnu(state.angle, cx, cy, GROUND_U);
+  if (kind === 'bus' || kind === 'train') {
+    if (!buses.on) { buses.on = true; $('#show-buses').checked = true; }
+    const hit = buses.nearest(kind, ce, cn);
+    if (!hit) {
+      if (!silent) toast(kind === 'train' ? 'Amtrak is between runs right now' : 'No buses on the timetable right now');
+      return false;
+    }
+    closeLayers();
+    startFollow('bus', hit);
+    return true;
+  }
+  if (kind === 'plane') {
+    if (!planes.on) { planes.on = true; $('#show-planes').checked = true; planes.poll(); }
+    const hit = planes.nearest(ce, cn, wantId || null);
+    if (!hit) {
+      if (!silent) toast('No live planes over Burlington right now');
+      return false;
+    }
+    closeLayers();
+    startFollow('plane', hit);
+    return true;
+  }
+  if (kind === 'boat') {
+    if (!water.on) { water.on = true; $('#show-water').checked = true; }
+    const hit = water.nearest(ce, cn, wantId || null);
+    if (!hit) {
+      if (!silent) toast('Lake boats are docked while snow covers the bay');
+      return false;
+    }
+    closeLayers();
+    startFollow('boat', hit);
+    return true;
+  }
+  return false;
+}
+document.querySelectorAll('.ride-row button[data-ride]').forEach(btn => {
+  btn.addEventListener('click', () => launchRideAlong(btn.dataset.ride, false));
+});
 $('#follow-stop').addEventListener('click', stopFollow);
 map.on('dragstart', stopFollow);
 
@@ -826,29 +894,36 @@ loop.add('director', {
       else setEraYear(nextY);
     }
     if (state.follow) {
-      let pt = null;
+      let pt = null, nextSub = null;
       if (state.follow.kind === 'bus') {
         pt = buses.followPoint();
-        if (pt) {
-          const info = buses.describe({ b: pt.b });
-          $('#follow-sub').textContent = info.long;
-        }
+        if (pt) { const info = buses.describe({ b: pt.b }); nextSub = info.followSub || info.long; }
       } else if (state.follow.kind === 'plane') {
         pt = planes.followPoint(state.follow.id);
-        if (pt) {
-          const info = planes.describe(pt);
-          $('#follow-sub').textContent = info.long;
-        }
+        if (pt) { const info = planes.describe(pt); nextSub = info.followSub || info.long; }
       } else if (state.follow.kind === 'boat') {
         pt = water.followPoint(state.follow.id);
-        if (pt) {
-          const info = water.describe(pt);
-          $('#follow-sub').textContent = info.long;
-        }
+        if (pt) { const info = water.describe(pt); nextSub = info.followSub || info.long; }
       }
       if (!pt) { stopFollow(); return; }
-      const [px, py] = enuToPx(state.angle, pt.e, pt.n, pt.u);
-      map.setView(toLL(px, py), map.getZoom(), { animate: false });
+      if (nextSub && nextSub !== state.follow.sub) {
+        state.follow.sub = nextSub;
+        $('#follow-sub').textContent = nextSub;
+      }
+      const targetPx = enuToPx(state.angle, pt.e, pt.n, pt.u);
+      const snap = !!state.follow.snapNext;
+      const curPx = snap ? targetPx : (state.follow.camPx || toPx(map.getCenter()));
+      const [nx, ny] = dampenPoint(curPx, targetPx, dt, 8, snap);
+      state.follow.camPx = [nx, ny];
+      const scale = 2 ** map.getZoom();
+      const last = state.follow.lastSetPx;
+      const movedPx = last ? Math.hypot(nx - last[0], ny - last[1]) * scale : Infinity;
+      if (snap || (movedPx >= 0.75 && t - (state.follow.lastSetAt || 0) >= 32)) {
+        state.follow.snapNext = false;
+        state.follow.lastSetPx = [nx, ny];
+        state.follow.lastSetAt = t;
+        map.setView(toLL(nx, ny), map.getZoom(), { animate: false });
+      }
     }
   },
 });
@@ -940,13 +1015,21 @@ let erasLoading = null;
 function loadParcelEras() {
   if (erasLoading) return erasLoading;
   erasLoading = fetch('eras.json').then(r => r.ok ? r.json() : null).then(d => {
-    if (d && Array.isArray(d.years) && bldg.index && d.years.length === bldg.index.list.length) {
+    const total = bldg.index ? bldg.index.list.length : 0;
+    const matched = Number(d?.matched) || 0;
+    if (d && Array.isArray(d.years) && bldg.index && d.years.length === total && matched > 0) {
       state.eraYears = resolveBuildingYears(bldg.index.list, d.years);
       state.eraExact = true;
-      $('#era-source').textContent = d.source || 'City of Burlington assessor';
+      $('#era-source').textContent = eraSourceLabel(matched, total);
       if (state.showEras) drawHeights();
+    } else {
+      state.eraExact = false;
+      $('#era-source').textContent = eraSourceLabel(0, total);
     }
-  }).catch(() => {});
+  }).catch(() => {
+    state.eraExact = false;
+    $('#era-source').textContent = eraSourceLabel(0, 0);
+  });
   return erasLoading;
 }
 
@@ -964,8 +1047,8 @@ function drawHeights() {
   heightsCtx.setTransform(1, 0, 0, 1, 0, 0);
   heightsCtx.clearRect(0, 0, heightsCanvas.width, heightsCanvas.height);
   if ((!state.showHeights && !state.showEras) || !bldg.index || !map._loaded) return;
-  if (state.showHeights && !state.showEras && map.getZoom() < -3) return;
-  if (state.showEras && map.getZoom() < -3.75) return;
+  if (state.showHeights && !state.showEras && map.getZoom() < -3.5) return;
+  if (state.showEras && map.getZoom() < -4.5) return;
   const p = map.containerPointToLayerPoint([0, 0]);
   heightsCanvas.style.transform = `translate3d(${p.x}px,${p.y}px,0)`;
   heightsCtx.setTransform(d, 0, 0, d, 0, 0);
@@ -986,9 +1069,9 @@ function drawHeights() {
       const b = bldg.index.list[idx];
       const [sx, sy] = P(b.ring[0][0], b.ring[0][1], b.top);
       if (sx < -80 || sy < -80 || sx > W + 80 || sy > H + 80) continue;
-      // Newly built structures within 8 years of the scrubber year glow brighter!
+      // Newly built structures within 8 years of the scrubber year stand out more strongly
       const fresh = cutoff - yr <= 8 && cutoff < 2026;
-      heightsCtx.fillStyle = eraColor(yr, fresh ? 0.78 : 0.50);
+      heightsCtx.fillStyle = eraColor(yr, fresh ? 0.84 : 0.62);
       heightsCtx.beginPath();
       b.ring.forEach(([e, n], i) => {
         const [x, y] = P(e, n, b.top);
@@ -1001,7 +1084,7 @@ function drawHeights() {
     return;
   }
 
-  const palette = h => h >= 22 ? 'rgba(235,96,74,0.52)' : h >= 14 ? 'rgba(242,165,65,0.48)' : h >= 9 ? 'rgba(230,214,116,0.42)' : 'rgba(116,185,204,0.34)';
+  const palette = h => h >= 22 ? 'rgba(235,96,74,0.62)' : h >= 14 ? 'rgba(242,165,65,0.56)' : h >= 9 ? 'rgba(230,214,116,0.50)' : 'rgba(116,185,204,0.42)';
   for (const b of bldg.index.list) {
     const hgt = Math.max(0, b.top - b.base);
     const [sx, sy] = P(b.ring[0][0], b.ring[0][1], b.top);
@@ -1045,7 +1128,7 @@ async function setEraMode(on) {
     $('#era-bar').hidden = false;
     if (!bldg.index) await buildingIndex();
     loadParcelEras();
-    if (map.getZoom() < -3.25) map.setZoom(-2.5, { animate: false });
+    if (map.getZoom() < -4.25) map.setZoom(-2.5, { animate: false });
     setEraYear(state.eraYear);
     track('era_mode_opened');
   } else {
@@ -1066,6 +1149,42 @@ $('#era-scrub').addEventListener('input', e => { setEraPlaying(false); setEraYea
 $('#era-play').addEventListener('click', () => setEraPlaying(!state.eraPlaying));
 
 // ---------- Burlington Scavenger Hunt mini-game ----------
+let selectedHuntTheme = 'all';
+function renderHuntMenu() {
+  const stats = loadHuntStats();
+  const today = dailyDateKey();
+  const doneToday = stats.dailyDone && stats.dailyDone[today] != null;
+  const streakEl = $('#hunt-streak');
+  if (streakEl) {
+    if (stats.streak > 0 || doneToday) {
+      streakEl.hidden = false;
+      streakEl.textContent = doneToday
+        ? `✓ Today ${stats.dailyDone[today]} · ${stats.streak}d streak`
+        : `${stats.streak}d streak`;
+    } else {
+      streakEl.hidden = true;
+    }
+  }
+  const dailyBtn = $('#hunt-daily');
+  if (dailyBtn) {
+    dailyBtn.textContent = doneToday ? `✓ Daily Challenge (${stats.dailyDone[today]}/1000)` : '🎯 Daily Challenge (5 clues)';
+  }
+  document.querySelectorAll('#hunt-themes button').forEach(btn => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.theme === selectedHuntTheme));
+  });
+  const bestEl = $('#hunt-best');
+  if (bestEl) {
+    const b = stats.best?.[selectedHuntTheme];
+    bestEl.textContent = b ? `Best ${b}` : '';
+  }
+}
+document.querySelectorAll('#hunt-themes button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    selectedHuntTheme = btn.dataset.theme || 'all';
+    renderHuntMenu();
+  });
+});
+
 function clearHuntMarker() {
   if (state.hunt?.marker) { map.removeLayer(state.hunt.marker); state.hunt.marker = null; }
 }
@@ -1075,14 +1194,25 @@ function renderHuntClue() {
   clearHuntMarker();
   if (h.index >= h.deck.length) {
     h.done = true;
+    const stats = recordHuntResult(undefined, { daily: h.daily, theme: h.theme, dateKey: h.dateKey, score: h.score });
+    renderHuntMenu();
     $('#hunt-progress').textContent = 'Finished!';
     $('#hunt-score').textContent = `${h.score} / ${h.deck.length * 200}`;
-    $('#hunt-clue').textContent = h.score >= 850 ? 'Burlington local legend!' : h.score >= 550 ? 'Sharp eye around Queen City!' : 'Fun tour—try another round!';
+    $('#hunt-clue').textContent = h.score >= 850 ? 'Burlington local legend!' : h.score >= 550 ? 'Sharp eye around Queen City!' : 'Fun tour, try another round!';
     $('#hunt-hint-text').hidden = true;
     $('#hunt-feedback').hidden = true;
     $('#hunt-actions').hidden = true;
     $('#hunt-done').hidden = false;
     $('#hunt-grid').textContent = h.results.map(r => r.badge || '⬜').join(' ');
+    const sum = $('#hunt-stats-summary');
+    if (sum) {
+      const key = h.daily ? 'daily' : h.theme;
+      const parts = [];
+      if (h.daily && stats.streak > 0) parts.push(`Daily streak: ${stats.streak}`);
+      if (stats.best?.[key]) parts.push(`Best: ${stats.best[key]}/${h.deck.length * 200}`);
+      sum.textContent = parts.join(' · ');
+      sum.hidden = !parts.length;
+    }
     return;
   }
   const cur = h.deck[h.index];
@@ -1099,16 +1229,23 @@ function renderHuntClue() {
   $('#hunt-next').hidden = true;
   $('#hunt-done').hidden = true;
 }
-function startHunt(seed = Date.now()) {
+function startHunt(opts = {}) {
+  const cfg = typeof opts === 'number' ? { seed: opts, daily: false, theme: 'all' } : (opts || {});
+  const daily = !!cfg.daily;
+  const theme = daily ? 'all' : (HUNT_THEMES[cfg.theme] ? cfg.theme : selectedHuntTheme);
+  const dateKey = dailyDateKey();
+  const deck = daily ? dailyHuntDeck() : pickHuntDeck(5, cfg.seed ?? Date.now(), theme);
   panels.closeOthers('hunt');
   closePlacesList();
   clearHuntMarker();
-  state.hunt = { deck: pickHuntDeck(5, seed), index: 0, score: 0, attempts: 0, usedHint: false, resolved: false, done: false, results: [], marker: null };
+  state.hunt = { deck, daily, theme, dateKey, index: 0, score: 0, attempts: 0, usedHint: false, resolved: false, done: false, results: [], marker: null };
+  const lbl = $('#hunt-label');
+  if (lbl) lbl.textContent = daily ? 'Daily Challenge' : `Hunt · ${HUNT_THEMES[theme]?.label || 'All Burlington'}`;
   $('#hunt-bar').hidden = false;
   renderHuntClue();
   // Zoom out slightly to overview downtown + waterfront so players can hunt freely
-  if (map.getZoom() > -1.75) map.setZoom(-2.5, { animate: true });
-  track('hunt_started');
+  if (map.getZoom() > -1.75) map.setZoom(theme === 'beyond' ? -3.25 : -2.5, { animate: true });
+  track('hunt_started', { daily, theme });
 }
 function closeHunt(restoreFocus = false) {
   if (!state.hunt) return;
@@ -1127,7 +1264,7 @@ function handleHuntGuess(latlng) {
   const res = evaluateGuess(target, ge, gn, h.usedHint, h.attempts);
   clearHuntMarker();
   const [mx, my] = res.found ? latLonToPx(state.angle, target.lat, target.lon, 25) : [px, py];
-  const label = res.found ? `✓ ${target.name}` : res.message.split('—')[0].trim();
+  const label = res.found ? `✓ ${target.name}` : res.message.split(':')[0].trim();
   const icon = L.divIcon({ className: 'pin', html: `<div class="pin-dot"></div><div class="pin-label">${label}</div>`, iconSize: [0, 0] });
   h.marker = L.marker(toLL(mx, my), { icon, interactive: false }).addTo(map);
   $('#hunt-feedback').textContent = res.message;
@@ -1143,7 +1280,8 @@ function handleHuntGuess(latlng) {
     audio.playChime();
   }
 }
-$('#hunt-start').addEventListener('click', () => startHunt());
+$('#hunt-daily')?.addEventListener('click', () => startHunt({ daily: true }));
+$('#hunt-start').addEventListener('click', () => startHunt({ daily: false, theme: selectedHuntTheme }));
 $('#hunt-close').addEventListener('click', () => closeHunt(true));
 $('#hunt-hint').addEventListener('click', () => {
   const h = state.hunt;
@@ -1162,7 +1300,7 @@ $('#hunt-skip').addEventListener('click', () => {
   h.resolved = true;
   h.results.push({ name: cur.name, badge: '⬜', points: 0 });
   goTo(cur.lat, cur.lon, cur.name, -2.0);
-  $('#hunt-feedback').textContent = `Skipped — that was ${cur.name}.`;
+  $('#hunt-feedback').textContent = `Skipped: that was ${cur.name}.`;
   $('#hunt-hint').disabled = true;
   $('#hunt-skip').hidden = true;
   $('#hunt-next').hidden = false;
@@ -1173,13 +1311,21 @@ $('#hunt-next').addEventListener('click', () => {
   state.hunt.index++;
   renderHuntClue();
 });
-$('#hunt-again').addEventListener('click', () => startHunt());
+$('#hunt-again').addEventListener('click', () => {
+  const was = state.hunt;
+  startHunt(was ? { daily: was.daily, theme: was.theme } : { daily: false, theme: selectedHuntTheme });
+});
 $('#hunt-share').addEventListener('click', async () => {
   if (!state.hunt) return;
-  const text = formatHuntScorecard(state.hunt.results, state.hunt.score, location.origin + location.pathname);
+  const text = formatHuntScorecard(state.hunt.results, state.hunt.score, location.origin + location.pathname, {
+    daily: state.hunt.daily,
+    theme: state.hunt.theme,
+    dateKey: state.hunt.dateKey,
+  });
   const how = await shareLink(text);
   toast(how === 'copied' ? 'Scavenger Hunt scorecard copied!' : 'Scorecard ready to share');
 });
+renderHuntMenu();
 
 // Subtle hover highlight once building index is loaded
 map.on('mousemove', e => {
@@ -1290,6 +1436,7 @@ function setScrubMinutes(min, stopPlay = true) {
   $('#time-reset').hidden = false;
   applySky();
   cars.aim();
+  if (stopPlay) saveHash();
 }
 function clearScrub() {
   stopTimelapse();
@@ -1301,11 +1448,14 @@ function clearScrub() {
   syncSliderCss(currentBurlingtonMinutes());
   applySky();
   cars.aim();
+  saveHash();
 }
 function stopTimelapse() {
+  const was = state.timelapse;
   state.timelapse = false;
   $('#time-play')?.setAttribute('aria-pressed', 'false');
   if ($('#time-play')) $('#time-play').textContent = '▶ Timelapse';
+  if (was && state.scrubMin != null) saveHash();
 }
 $('#time-scrub').addEventListener('input', e => setScrubMinutes(+e.target.value, true));
 $('#time-reset').addEventListener('click', clearScrub);
@@ -1316,12 +1466,15 @@ $('#time-play').addEventListener('click', () => {
   if (state.timelapse) {
     if (state.scrubMin == null) setScrubMinutes(currentBurlingtonMinutes(), false);
     loop.wake();
+  } else if (state.scrubMin != null) {
+    saveHash();
   }
 });
 
 document.querySelectorAll('input[name=season]').forEach(i => i.addEventListener('change', () => {
   state.seasonMode = i.value;
   applySky();
+  saveHash();
 }));
 
 function updateSpatialAudio() {
@@ -1362,7 +1515,7 @@ function applySky() {
   document.body.classList.toggle('is-night', isNight);
   document.body.classList.toggle('has-golden', golden > 0.02);
 
-  buses.night = night; planes.night = night; cars.night = night; moments.night = night; labels.night = night; labels.draw();
+  buses.night = night; planes.night = night; cars.night = night; moments.night = night; moments.seasonMode = state.seasonMode; labels.night = night; labels.draw();
   const simHour = burlingtonClock(simDate).s / 3600;
   lights.set(night, state.timeMode === 'night' ? 1 : litShare(simHour));
   const w = state.weatherMode === 'live' ? (state.weather || { kind: 'clear' }) : { kind: state.weatherMode, heavy: false, windMph: 8, windFromDeg: 300 };
@@ -1418,6 +1571,26 @@ $('#rot-left').addEventListener('click', () => rotate(-1));
 $('#rot-right').addEventListener('click', () => rotate(1));
 $('#zoom-in').addEventListener('click', () => map.zoomIn());
 $('#zoom-out').addEventListener('click', () => map.zoomOut());
+const controlsEl = $('.controls');
+function setToolsOpen(open, restoreFocus = false) {
+  const isOpen = !!open;
+  controlsEl?.classList.toggle('tools-open', isOpen);
+  $('#tools-btn')?.setAttribute('aria-expanded', String(isOpen));
+  if (!isOpen && restoreFocus) $('#tools-btn')?.focus();
+}
+$('#tools-btn')?.addEventListener('click', e => {
+  e.stopPropagation();
+  const opening = !controlsEl.classList.contains('tools-open');
+  if (opening) panels.closeOthers('tools');
+  setToolsOpen(opening);
+});
+$('#tools-drawer')?.addEventListener('click', e => {
+  if (e.target.closest('button')) setToolsOpen(false);
+});
+document.addEventListener('click', e => {
+  if (controlsEl?.classList.contains('tools-open') && !e.target.closest('.controls')) setToolsOpen(false);
+});
+
 $('#layers-btn').addEventListener('click', () => {
   const opening = $('#layers').hidden;
   if (opening) {
@@ -1432,7 +1605,7 @@ document.querySelectorAll('input[name=time]').forEach(i => i.addEventListener('c
   else { $('#time-readout').textContent = 'Live'; }
   state.timeMode = i.value; forgetMoment(); applySky(); saveHash();
 }));
-document.querySelectorAll('input[name=wx]').forEach(i => i.addEventListener('change', () => { state.weatherMode = i.value; applySky(); }));
+document.querySelectorAll('input[name=wx]').forEach(i => i.addEventListener('change', () => { state.weatherMode = i.value; applySky(); saveHash(); }));
 
 // ---------- share, quick snapshot & Postcard Studio ----------
 let toastTimer;
@@ -1463,6 +1636,7 @@ function snapshotOpts(caption = 'isoburlington.com') {
     tileUrl: src => (TILE_BASE && src.startsWith(TILE_BASE) ? 'tiles' + src.slice(TILE_BASE.length) : src),
     layers: [
       { canvas: $('#water') },
+      ...(state.showEras || state.showHeights ? [{ canvas: $('#heights') }] : []),
       { canvas: $('#lights'), blend: 'screen', alpha: +$('#lights').style.opacity || 0 },
       { canvas: $('#labels') }, { canvas: $('#cars') }, { canvas: $('#buses') },
       { canvas: $('#moments') }, { canvas: $('#planes') }, { canvas: $('#fx') },
@@ -1526,6 +1700,13 @@ document.querySelectorAll('.studio-presets button').forEach(btn => btn.addEventL
   $('#studio-title-wrap').hidden = studio.preset !== 'postcard';
   refreshStudioPreview();
 }));
+$('#studio-copy-link')?.addEventListener('click', async () => {
+  saveHash();
+  const how = await shareLink(location.href);
+  track('view_shared', { how, via: 'studio' });
+  if (how === 'copied') toast('Link to this view copied');
+  else if (how === 'failed') toast('Copy the address from the bar above to share this view');
+});
 $('#studio-save').addEventListener('click', async () => {
   if (!studio.framed) return;
   try {
@@ -1600,6 +1781,7 @@ panels.register('fix', { isOpen: () => !$('#fix').hidden, close: r => hideFix(r)
 panels.register('about', { isOpen: () => !$('#about').hidden, close: r => showAbout(false, r) });
 panels.register('placesList', { isOpen: () => !$('#places-list').hidden, close: r => closePlacesList(r) });
 panels.register('layers', { isOpen: () => !$('#layers').hidden, close: r => closeLayers(r) });
+panels.register('tools', { isOpen: () => !!controlsEl?.classList.contains('tools-open'), close: r => setToolsOpen(false, r) });
 panels.register('tour', { isOpen: () => !$('#tour-bar').hidden, close: r => closeTour(r) });
 panels.register('hunt', { isOpen: () => !$('#hunt-bar').hidden, close: r => closeHunt(r) });
 panels.register('era', { isOpen: () => !$('#era-bar').hidden, close: () => setEraMode(false), exclusive: false });
@@ -1625,20 +1807,36 @@ async function loadManifest() {
 }
 
 (async function boot() {
-  const wantFix = new URLSearchParams(location.hash.slice(1)).has('fix');
-  const listCode = readList(location.hash);
+  const initialHash = location.hash;
+  const wantFix = new URLSearchParams(initialHash.slice(1)).has('fix');
+  const listCode = readList(initialHash);
+  const initScrub = readScrub(initialHash);
+  const initSeason = readSeason(initialHash);
+  const initWeather = readWeather(initialHash);
+  const initFollow = readFollow(initialHash);
+  const initHunt = readHunt(initialHash);
   state.manifest = await loadManifest();
   if (places.list.length) offerPlaces();
   const any = state.manifest && state.manifest.angles && state.manifest.angles.some(Boolean);
   $('#drawing').hidden = !!any;
-  const h = readViewHash(location.hash);
+  const h = readViewHash(initialHash);
   if (h && h.t !== 'live') { state.timeMode = h.t; document.querySelector(`input[name=time][value=${h.t}]`).checked = true; }
-  state.moment = moments.forced = readMoment(location.hash);
+  state.moment = moments.forced = readMoment(initialHash);
   if (state.moment && !moments.on) { moments.on = true; $('#show-moments').checked = true; }
   if (state.moment && state.moment !== 'champ' && !(h && h.t !== 'live')) { state.timeMode = 'night'; $('input[name=time][value=night]').checked = true; }
+  if (initSeason !== 'auto') {
+    state.seasonMode = initSeason;
+    const seRadio = document.querySelector(`input[name=season][value=${initSeason}]`);
+    if (seRadio) seRadio.checked = true;
+  }
+  if (initWeather !== 'live') {
+    state.weatherMode = initWeather;
+    const wxRadio = document.querySelector(`input[name=wx][value=${initWeather}]`);
+    if (wxRadio) wxRadio.checked = true;
+  }
   if (h) showAngle(h.a, [h.x, h.y], h.z);
   else {
-    showAngle(listCode ? listAngle(location.hash) : 0, null);
+    showAngle(listCode ? listAngle(initialHash) : 0, null);
     if (any) {
       const [lat, lon, u, z] = state.moment === 'fireworks' ? [...FW_SITE, 200, -1.75] : state.moment === 'champ' ? [...CHAMP_SPOTS[0], 0, -1.25] : [44.4759, -73.2160, 32, -2.5];
       const [x, y] = latLonToPx(state.angle, lat, lon, u);
@@ -1647,14 +1845,31 @@ async function loadManifest() {
       map.fitBounds(L.latLngBounds(grid.angles[state.angle].region.map(([x, y]) => toLL(x, y))), { padding: [40, 40], animate: false });
     }
   }
+  if (initScrub != null && state.timeMode === 'live') {
+    setScrubMinutes(initScrub, true);
+  }
   if (wantFix) { saveHash(); showFix(true); }
   if (listCode && showVisitorList(listCode, !h)) track('list_opened', { items: vlist.list.items.length });
   else if (listCode) toast('This list link looks cut short: ask for it again');
+  if (initHunt && !wantFix && !listCode) {
+    if (initHunt === 'daily') startHunt({ daily: true });
+    else { selectedHuntTheme = initHunt; renderHuntMenu(); startHunt({ daily: false, theme: initHunt }); }
+  }
+  if (initFollow && !wantFix && !initHunt) {
+    // Try immediately (works for boats right away), and retry briefly while transit/planes load
+    let tries = 0;
+    const tryFollow = () => {
+      if (state.follow || tries++ > 20) return;
+      if (!launchRideAlong(initFollow, true)) setTimeout(tryFollow, 400);
+    };
+    tryFollow();
+  }
   if (!state.layer || !state.layer.isLoading()) afterTiles.open();
   setPaper();
   nameTown();
-  syncSliderCss(currentBurlingtonMinutes());
+  if (state.scrubMin == null) syncSliderCss(currentBurlingtonMinutes());
+  updateFlyBtvLink();
   refreshWeather();
   $('#sun').textContent = `Sunset ${sunset().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })}`;
-  window.__iso = { map, state, rotate, goTo, towns, jumpToTown, toPx, onMap, latLonToPx, buses, planes, cars, lights, labels, moments, water, places, audio, loop, panels, snapshot, applySky, startTour, startHunt, setEraMode, setEraYear, stopFollow };
+  window.__iso = { map, state, rotate, goTo, towns, jumpToTown, toPx, onMap, latLonToPx, buses, planes, cars, lights, labels, moments, water, places, audio, loop, panels, snapshot, applySky, startTour, startHunt, launchRideAlong, setEraMode, setEraYear, stopFollow };
 })();

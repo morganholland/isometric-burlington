@@ -5,35 +5,40 @@
 import fs from 'node:fs';
 import { enuToLla } from '../viewer/geo.js';
 import { indexBuildings } from '../viewer/buildings.js';
+import { eraSourceLabel } from '../viewer/eras.js';
 
-const URL = 'https://services.arcgis.com/pwNwIGBE7M7VOXjQ/arcgis/rest/services/AGOL_BIP_ParcelsByLandUse/FeatureServer/0/query';
-const PAGE = 2000;
+const ARCGIS_URL = 'https://services.arcgis.com/pwNwIGBE7M7VOXjQ/arcgis/rest/services/AGOL_BIP_ParcelsByLandUse/FeatureServer/0/query';
+const USER_AGENT = 'isometric-burlington/1.0 (https://isoburlington.com)';
+const PAGE = 1000;
 
 async function fetchParcels() {
   const out = [];
-  for (let offset = 0; ; offset += PAGE) {
+  for (let offset = 0; ; ) {
     const q = new URLSearchParams({
-      where: 'YearBuilt > 1700 AND YearBuilt <= 2030',
+      where: "YearBuilt IS NOT NULL AND YearBuilt <> '' AND YearBuilt <> 'NULL'",
       outFields: 'YearBuilt',
-      returnGeometry: 'true',
+      returnGeometry: 'false',
       returnCentroid: 'true',
       outSR: '4326',
       resultOffset: String(offset),
       resultRecordCount: String(PAGE),
       f: 'json',
     });
-    const r = await fetch(`${URL}?${q}`);
+    const r = await fetch(`${ARCGIS_URL}?${q}`, { headers: { 'User-Agent': USER_AGENT } });
     if (!r.ok) throw new Error(`ArcGIS HTTP ${r.status}`);
     const j = await r.json();
+    if (j.error) throw new Error(`ArcGIS error ${j.error.code}: ${j.error.message}`);
     const feats = j.features || [];
     for (const f of feats) {
-      const y = Number(f.attributes?.YearBuilt);
-      const c = f.centroid || (f.geometry?.rings?.[0]?.[0] && { x: f.geometry.rings[0][0][0], y: f.geometry.rings[0][0][1] });
+      const rawYear = String(f.attributes?.YearBuilt ?? '').trim();
+      const y = /^\d{4}$/.test(rawYear) ? Number(rawYear) : NaN;
+      const c = f.centroid;
       if (y > 1700 && y <= 2030 && c && Number.isFinite(c.x) && Number.isFinite(c.y)) {
         out.push({ lat: c.y, lon: c.x, year: Math.round(y) });
       }
     }
-    if (!j.exceededTransferLimit || feats.length < PAGE) break;
+    offset += feats.length;
+    if (!j.exceededTransferLimit || feats.length === 0) break;
   }
   return out;
 }
@@ -75,5 +80,6 @@ for (let i = 0; i < list.length; i++) {
 }
 
 const dest = new URL('../viewer/eras.json', import.meta.url);
-fs.writeFileSync(dest, JSON.stringify({ source: 'City of Burlington assessor', matched, years }));
+const source = eraSourceLabel(matched, list.length);
+fs.writeFileSync(dest, JSON.stringify({ source, matched, total: list.length, years }));
 console.log(`wrote viewer/eras.json (${matched}/${list.length} buildings matched to ${parcels.length} parcels)`);

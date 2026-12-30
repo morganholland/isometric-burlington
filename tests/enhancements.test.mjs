@@ -9,11 +9,15 @@ import { PanelManager } from '../viewer/panels.js';
 import { aircraftKind } from '../viewer/planes.js';
 import { prismGeometry } from '../viewer/buildings.js';
 import { TOURS, resolveTour } from '../viewer/tours.js';
-import { llaToEnu } from '../viewer/geo.js';
+import { llaToEnu, dampenPoint, compassBearing } from '../viewer/geo.js';
 import { isOpenWater, isShelteredHarbor, distToBreakwater, pointOfSail, halton } from '../viewer/water.js';
-import { eraColor, milestoneForYear, resolveBuildingYears } from '../viewer/eras.js';
-import { pickHuntDeck, evaluateGuess, formatHuntScorecard } from '../viewer/hunt.js';
-import { renderOgSvg, escapeXml } from '../api/og.js';
+import { eraColor, milestoneForYear, resolveBuildingYears, eraSourceLabel } from '../viewer/eras.js';
+import { HUNT_CLUES, HUNT_THEMES, pickHuntDeck, dailyDateKey, dailySeedForDate, dailyHuntDeck, evaluateGuess, formatHuntScorecard, loadHuntStats, recordHuntResult } from '../viewer/hunt.js';
+import ogHandler, { renderOgSvg, escapeXml } from '../api/og.js';
+import busesHandler, { fetchLiveBuses } from '../api/buses.js';
+import { momentsAt } from '../viewer/moments.js';
+import { stormFlashLevel } from '../viewer/fx.js';
+import { viewHash, readViewHash, readFollow, readHunt, flyBtvUrl } from '../viewer/share.js';
 
 const labels = JSON.parse(fs.readFileSync(new URL('../viewer/labels.json', import.meta.url), 'utf8'));
 const places = labels.places.map(([name, note, lat, lon, h]) => ({ name, note, lat, lon, h, offered: true }));
@@ -173,3 +177,216 @@ test('/api/og renders valid 1200x630 SVG travel-poster card with safe XML escapi
   assert.match(svg, /Church St &amp; &lt;Lake&gt;/);
   assert.equal(escapeXml(`<script>"'&`), '&lt;script&gt;&quot;&#39;&amp;');
 });
+
+test('eraSourceLabel honestly distinguishes partial Burlington parcels from model-only fallback', () => {
+  assert.equal(
+    eraSourceLabel(0, 22456),
+    'Estimated historic district model (not parcel records)',
+  );
+  assert.equal(
+    eraSourceLabel(8500, 22456),
+    'Burlington assessor parcels + estimated model for surrounding towns',
+  );
+  assert.equal(
+    eraSourceLabel(500, 500),
+    'City of Burlington assessor parcels',
+  );
+});
+
+test('winter season mode activates Church Street holiday lights even outside late Nov to Jan 1', () => {
+  const julyNight = new Date('2026-07-15T02:00:00Z');
+  assert.equal(momentsAt(julyNight).holiday, false, 'ordinary July night has no holiday lights');
+  assert.equal(momentsAt(julyNight, { seasonMode: 'winter' }).holiday, true, 'winter preview turns on holiday lights');
+  assert.equal(momentsAt(julyNight, { seasonMode: 'summer' }).holiday, false);
+});
+
+test('stormFlashLevel yields subtle lightning flashes and stays strictly 0 under reduced motion', () => {
+  let maxFlash = 0;
+  let maxReduced = 0;
+  for (let ms = 0; ms < 40000; ms += 50) {
+    const t = ms / 1000;
+    const f = stormFlashLevel(t, false);
+    const r = stormFlashLevel(t, true);
+    assert.ok(f >= 0 && f <= 0.35, `flash level ${f} stays subtle`);
+    if (f > maxFlash) maxFlash = f;
+    if (r > maxReduced) maxReduced = r;
+  }
+  assert.ok(maxFlash > 0.1, `storm produces at least one subtle lightning flash (got ${maxFlash})`);
+  assert.equal(maxReduced, 0, 'prefers-reduced-motion disables lightning flashes');
+});
+
+test('viewHash and readViewHash stay backwards compatible and round-trip sc, se, w, f, and h', () => {
+  const legacy = viewHash({ angle: 1, x: 100.4, y: -200.6, zoom: -1, time: 'night', moment: 'fireworks', list: 'abc_1' });
+  assert.equal(legacy, '#a=1&x=100&y=-201&z=-1&t=night&m=fireworks&l=abc_1');
+  const parsedLegacy = readViewHash(legacy);
+  assert.deepEqual(parsedLegacy, { a: 1, x: 100, y: -201, z: -1, t: 'night' });
+
+  const rich = viewHash({
+    angle: 2, x: 420, y: -88, zoom: -1.5, time: 'live',
+    scrub: 1125, season: 'foliage', weather: 'storm', follow: 'plane',
+  });
+  assert.equal(rich, '#a=2&x=420&y=-88&z=-1.5&sc=1125&se=foliage&w=storm&f=plane');
+  const parsed = readViewHash(rich);
+  assert.equal(parsed.sc, 1125);
+  assert.equal(parsed.se, 'foliage');
+  assert.equal(parsed.w, 'storm');
+  assert.equal(parsed.f, 'plane');
+
+  // Invalid values are ignored safely
+  const bad = readViewHash('#a=0&x=10&y=20&z=-1&sc=9999&se=monsoon&w=lava&f=ufo!');
+  assert.deepEqual(bad, { a: 0, x: 10, y: 20, z: -1, t: 'live' });
+
+  // Standalone follow and hunt hash readers work without coordinates
+  assert.equal(readFollow('#f=bus'), 'bus');
+  assert.equal(readFollow('#f=boat:spirit'), 'boat:spirit');
+  assert.equal(readHunt('#h=daily'), 'daily');
+  assert.equal(readHunt('#h=waterfront'), 'waterfront');
+  assert.equal(readHunt('#h=invalid!'), null);
+});
+
+test('flyBtvUrl passes current map center coordinates cleanly to Lake Effect', () => {
+  const url = flyBtvUrl(44.4759123, -73.2160456, 'header');
+  assert.equal(url, 'https://flyburlington.com/?utm_source=isoburlington&utm_medium=header&lat=44.4759&lon=-73.216');
+  assert.equal(flyBtvUrl(NaN, -73.2, 'about'), 'https://flyburlington.com/?utm_source=isoburlington&utm_medium=about');
+});
+
+test('/api/og handler honors season, weather, scrub time, and follow params cleanly', () => {
+  const headers = {};
+  let statusCode = 0;
+  let body = '';
+  const res = {
+    setHeader(k, v) { headers[k] = v; },
+    status(c) { statusCode = c; return this; },
+    send(s) { body = s; },
+  };
+  ogHandler({ url: '/api/og?title=Waterfront&se=winter&w=snow&sc=1260&f=bus' }, res);
+  assert.equal(statusCode, 200);
+  assert.match(headers['Content-Type'], /image\/svg\+xml/);
+  assert.match(body, /WINTER ON THE LAKE/);
+  assert.match(body, /Waterfront/);
+});
+
+test('Daily Challenge and themed Scavenger Hunts build deterministic decks, persist streaks, and share direct URLs', () => {
+  assert.ok(HUNT_CLUES.length >= 18, `expanded clue bank has at least 18 clues (got ${HUNT_CLUES.length})`);
+  // Zero em dashes in any clue or hint
+  for (const c of HUNT_CLUES) {
+    assert.ok(!c.clue.includes('—') && !c.hint.includes('—'), `no em dash in clue "${c.name}"`);
+  }
+
+  // Burlington local date rollover (UTC-4 in summer): 2026-06-15T03:00Z is still 2026-06-14 in Burlington
+  assert.equal(dailyDateKey(new Date('2026-06-15T03:00:00Z')), '20260614');
+  assert.equal(dailyDateKey(new Date('2026-06-15T05:00:00Z')), '20260615');
+  assert.equal(dailySeedForDate(new Date('2026-06-15T12:00:00Z')), dailySeedForDate(new Date('2026-06-15T23:00:00Z')));
+  assert.notEqual(dailySeedForDate(new Date('2026-06-15T12:00:00Z')), dailySeedForDate(new Date('2026-06-16T12:00:00Z')));
+
+  const d1 = dailyHuntDeck(new Date('2026-06-15T15:00:00Z'));
+  const d2 = dailyHuntDeck(new Date('2026-06-15T22:00:00Z'));
+  assert.equal(d1.length, 5);
+  assert.deepEqual(d1.map(c => c.name), d2.map(c => c.name), 'same Burlington date yields identical 5-clue Daily Challenge');
+
+  for (const theme of Object.keys(HUNT_THEMES)) {
+    const deck = pickHuntDeck(5, 99, theme);
+    assert.equal(deck.length, 5, `theme "${theme}" produces 5 clues`);
+    assert.equal(new Set(deck.map(c => c.name)).size, 5, `theme "${theme}" has 5 unique clues`);
+  }
+
+  // In-memory storage mock for streak & best-score persistence
+  const bag = new Map();
+  const mem = { getItem: k => bag.get(k) ?? null, setItem: (k, v) => bag.set(k, String(v)) };
+  let stats = recordHuntResult(mem, { daily: true, theme: 'all', dateKey: '20260614', score: 820, maxScore: 1000 });
+  assert.equal(stats.streak, 1);
+  assert.equal(stats.lastDaily, '20260614');
+  assert.equal(stats.best.daily, 820);
+  // Repeating the same day keeps streak 1 and updates best score if higher
+  stats = recordHuntResult(mem, { daily: true, theme: 'all', dateKey: '20260614', score: 940, maxScore: 1000 });
+  assert.equal(stats.streak, 1);
+  assert.equal(stats.best.daily, 940);
+  // Next consecutive day increments streak to 2
+  stats = recordHuntResult(mem, { daily: true, theme: 'all', dateKey: '20260615', score: 700, maxScore: 1000 });
+  assert.equal(stats.streak, 2);
+  // Gap resets streak to 1
+  stats = recordHuntResult(mem, { daily: true, theme: 'all', dateKey: '20260618', score: 650, maxScore: 1000 });
+  assert.equal(stats.streak, 1);
+  // Non-daily themed hunt records per-theme best without breaking daily streak
+  stats = recordHuntResult(mem, { daily: false, theme: 'waterfront', dateKey: '20260618', score: 880, maxScore: 1000 });
+  assert.equal(stats.best.waterfront, 880);
+  assert.equal(loadHuntStats(mem).streak, 1);
+
+  const dailyCard = formatHuntScorecard([{ badge: '🟩' }, { badge: '🟨' }], 360, 'https://isoburlington.com/', { daily: true, dateKey: '20260615' });
+  assert.match(dailyCard, /Daily Challenge 2026-06-15/);
+  assert.match(dailyCard, /https:\/\/isoburlington\.com\/#h=daily/);
+  const themeCard = formatHuntScorecard([{ badge: '🟩' }], 200, 'https://isoburlington.com/', { theme: 'waterfront' });
+  assert.match(themeCard, /Waterfront/);
+  assert.match(themeCard, /#h=waterfront/);
+});
+
+test('dampenPoint smoothly approaches target and compassBearing formats headings', () => {
+  const step = dampenPoint([0, 0], [100, 50], 0.05, 8);
+  assert.ok(step[0] > 0 && step[0] < 100, `smoothly interpolates x (${step[0]})`);
+  assert.ok(step[1] > 0 && step[1] < 50, `smoothly interpolates y (${step[1]})`);
+  const snapped = dampenPoint([0, 0], [100, 50], 0, 8, true);
+  assert.deepEqual(snapped, [100, 50], 'snap jumps immediately across angle turns');
+  assert.equal(compassBearing(0), 'N');
+  assert.equal(compassBearing(90), 'E');
+  assert.equal(compassBearing(225), 'SW');
+});
+
+test('/api/buses returns timetable fallback when SWIFTLY_API_KEY is unset and proxies cleanly when set', async () => {
+  const prevKey = process.env.SWIFTLY_API_KEY;
+  delete process.env.SWIFTLY_API_KEY;
+  try {
+    const headers = {};
+    let statusCode = 0;
+    let payload = null;
+    const res = {
+      setHeader(k, v) { headers[k] = v; },
+      status(c) { statusCode = c; return this; },
+      json(obj) { payload = obj; },
+    };
+    await busesHandler({}, res);
+    assert.equal(statusCode, 200);
+    assert.equal(payload.live, false);
+    assert.equal(payload.source, 'timetable');
+    assert.deepEqual(payload.vehicles, []);
+    assert.match(headers['Cache-Control'], /max-age=/);
+  } finally {
+    if (prevKey !== undefined) process.env.SWIFTLY_API_KEY = prevKey;
+  }
+
+  // With a mock API key and Swiftly payload
+  const liveRes = await fetchLiveBuses({
+    apiKey: 'test-key-only',
+    fetchImpl: async (url, init) => {
+      assert.equal(init.headers.Authorization, 'test-key-only');
+      return {
+        ok: true,
+        async json() {
+          return {
+            data: {
+              vehicles: [
+                { id: 'v1', routeId: '2', tripId: 't1', loc: { lat: 44.476, lon: -73.212, heading: 90, speed: 8.5 } },
+                { id: 'bad', loc: {} },
+              ],
+            },
+          };
+        },
+      };
+    },
+  });
+  assert.equal(liveRes.live, true);
+  assert.equal(liveRes.source, 'swiftly');
+  assert.equal(liveRes.vehicles.length, 1);
+  assert.equal(liveRes.vehicles[0].route, '2');
+
+  // Graceful fallback on upstream failure
+  const failRes = await fetchLiveBuses({
+    apiKey: 'test-key-only',
+    fetchImpl: async () => { throw new Error('network down'); },
+  });
+  assert.equal(failRes.live, false);
+  assert.equal(failRes.source, 'timetable');
+  assert.deepEqual(failRes.vehicles, []);
+});
+
+
+

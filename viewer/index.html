@@ -61,7 +61,7 @@
 <header class="card brand">
   <div class="brand-top">
     <div class="brand-title">Isometric Burlington</div>
-    <a class="brand-sister" href="https://flyburlington.com/?utm_source=isoburlington&amp;utm_medium=header" target="_blank" rel="noopener" title="Play Lake Effect: fly over Burlington as a gull">Fly BTV ↗</a>
+    <a id="fly-btv" class="brand-sister" href="https://flyburlington.com/?utm_source=isoburlington&amp;utm_medium=header" target="_blank" rel="noopener" title="Play Lake Effect: fly over Burlington as a gull">Fly BTV ↗</a>
   </div>
   <div class="brand-sub"><button id="town-btn" type="button" class="town-btn" aria-expanded="false" aria-controls="town-list" title="Jump to a town" disabled>Burlington</button><span class="sun-sep"> · </span><span id="sun"></span></div>
 </header>
@@ -87,14 +87,17 @@
     <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
     <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
   </div>
-  <div class="card stack">
-    <button id="share-btn" type="button" title="Share this view" aria-label="Share a link to this view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2M4.5 5.5 8 2l3.5 3.5M3 8.5V14h10V8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-    <button id="snap-btn" type="button" title="Save a picture of this view" aria-label="Save a picture of this view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h2.6l1-1.6h4.8l1 1.6H14v7.6H2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="8.6" r="2.3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+  <div id="tools-drawer" class="tools-drawer" role="group" aria-label="Map tools">
+    <div class="card stack">
+      <button id="share-btn" type="button" title="Share this view" aria-label="Share a link to this view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2M4.5 5.5 8 2l3.5 3.5M3 8.5V14h10V8.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="snap-btn" type="button" title="Save a picture of this view" aria-label="Save a picture of this view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h2.6l1-1.6h4.8l1 1.6H14v7.6H2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="8.6" r="2.3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+    </div>
+    <button id="sound-btn" class="card single" type="button" aria-pressed="false" title="Ambient city &amp; lake soundscape" aria-label="Toggle ambient soundscape"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.2h2.6L8.8 3.2v9.6L5.1 9.8H2.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path class="sound-waves" d="M11.2 5.4a3.6 3.6 0 0 1 0 5.2M13 3.7a6 6 0 0 1 0 8.6" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/><path class="sound-mute" d="M11 6l3.5 4M14.5 6 11 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
+    <button id="places-btn" class="card single" type="button" aria-expanded="false" aria-controls="places-list" title="Places &amp; guided tours" hidden>★</button>
+    <button id="layers-btn" class="card single" type="button" aria-expanded="false" aria-controls="layers" title="Time, seasons, weather &amp; layers">◐</button>
+    <button id="about-btn" class="card single" type="button" aria-expanded="false" aria-controls="about" title="How to use this map">?</button>
   </div>
-  <button id="sound-btn" class="card single" type="button" aria-pressed="false" title="Ambient city &amp; lake soundscape" aria-label="Toggle ambient soundscape"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.2h2.6L8.8 3.2v9.6L5.1 9.8H2.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path class="sound-waves" d="M11.2 5.4a3.6 3.6 0 0 1 0 5.2M13 3.7a6 6 0 0 1 0 8.6" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/><path class="sound-mute" d="M11 6l3.5 4M14.5 6 11 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
-  <button id="places-btn" class="card single" type="button" aria-expanded="false" aria-controls="places-list" title="Places &amp; guided tours" hidden>★</button>
-  <button id="layers-btn" class="card single" type="button" aria-expanded="false" aria-controls="layers" title="Time, seasons, weather &amp; layers">◐</button>
-  <button id="about-btn" class="card single" type="button" aria-expanded="false" aria-controls="about" title="How to use this map">?</button>
+  <button id="tools-btn" class="card single tools-btn" type="button" aria-expanded="false" aria-controls="tools-drawer" aria-label="More map tools" title="More map tools">⋯</button>
 </div>
 
 <div id="toast" class="card toast" role="status" aria-live="polite" hidden></div>
@@ -120,7 +123,8 @@
 </section>
 
 <div id="hint" class="card hint" role="note" hidden>
-  <span><b>Drag</b> to explore, <b>⟳</b> to turn the city, and <b>tap a bus, train or plane</b> to ride along.</span>
+  <span class="hint-full"><b>Drag</b> to explore, <b>⟳</b> to turn the city, and <b>tap a bus, train or plane</b> to ride along.</span>
+  <span class="hint-short"><b>Drag</b>, <b>⟳</b> turn, <b>tap</b> transit to ride.</span>
   <span class="hint-actions"><button id="hint-more" type="button">How to use</button><button id="hint-ok" type="button">Got it</button></span>
 </div>
 
@@ -143,7 +147,8 @@
   <p><button id="fix-open" class="fix-open" type="button">Something wrong here? Tell me</button></p>
   <p>The sky follows Burlington's real sunset, golden hour and current weather at BTV, and the map turns white when there is snow lying on the ground. Buses move along their routes on GMT's published timetable, not live GPS. Planes are live positions from ADS-B receivers.</p>
   <p>The cars are simulated, not tracked: they drive OpenStreetMap's streets and stop at its traffic lights, and there are more or fewer of them by the hour, the way a typical day goes. At night the street lamps and lit windows are placed to suit each street and building, not surveyed; the runway and breakwater lights follow OpenStreetMap.</p>
-  <p>Some things are just for fun: sailboats in Burlington Bay, fireworks over the waterfront on the evening of July 3 and at midnight on New Year's Eve, Church Street's holiday lights from late November to New Year's Day, and Champ, who is a legend, not a sighting.</p>
+  <p>Some things are just for fun: sailboats in Burlington Bay, fireworks over the waterfront on the evening of July 3 and at midnight on New Year's Eve, Church Street's holiday lights from late November to New Year's Day (and in Winter season mode as an illustrative seasonal preview), and Champ, who is a legend, not a sighting. Season modes like Foliage and Winter are illustrative previews.</p>
+  <p>The Historic Era map uses City of Burlington assessor parcel records where available plus an estimated historic district model for surrounding towns (South Burlington, Winooski, and neighboring areas).</p>
   <h3>Credits</h3>
   <p class="credits">Inspired by <a href="https://iso.sloptoronto.ca" target="_blank" rel="noopener">Isometric Toronto</a> by John Fewell. 3D map imagery © Google, via Cesium ion. Drawn with Qwen-Image. Search, street names, the streets the cars drive and the lights at night © OpenStreetMap contributors (ODbL). Weather from the National Weather Service; snow depth from <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0). Bus schedule from Green Mountain Transit. Flights from adsb.lol (ODbL).</p>
   <h3>Made by</h3>
@@ -165,6 +170,7 @@
   </div>
   <label class="mk-field" id="studio-title-wrap"><span>Postcard title</span><input id="studio-caption" maxlength="60" value="Burlington, Vermont"></label>
   <div class="studio-actions">
+    <button id="studio-copy-link" type="button" class="btn-secondary">Copy share link</button>
     <button id="studio-save" type="button" class="btn-primary">Save picture</button>
   </div>
 </section>
@@ -185,7 +191,23 @@
   <div id="tours-section" class="tours-section">
     <h2>Guided tours</h2>
     <div id="tours-picks" class="tours-picks"></div>
-    <button id="hunt-start" class="hunt-launch" type="button">🎯 Play Scavenger Hunt (5 clues)</button>
+    <div class="hunt-box">
+      <div class="hunt-box-head">
+        <h2>Scavenger Hunt</h2>
+        <span id="hunt-streak" class="hunt-streak" hidden></span>
+      </div>
+      <button id="hunt-daily" class="hunt-launch" type="button">🎯 Daily Challenge (5 clues)</button>
+      <div id="hunt-themes" class="hunt-themes" role="group" aria-label="Scavenger Hunt theme">
+        <button type="button" data-theme="all" aria-pressed="true">All</button>
+        <button type="button" data-theme="waterfront" aria-pressed="false">Waterfront</button>
+        <button type="button" data-theme="downtown" aria-pressed="false">Downtown</button>
+        <button type="button" data-theme="beyond" aria-pressed="false">Beyond</button>
+      </div>
+      <div class="hunt-theme-row">
+        <button id="hunt-start" class="hunt-secondary" type="button">Play themed hunt</button>
+        <span id="hunt-best" class="mono-val"></span>
+      </div>
+    </div>
   </div>
   <h2>Places worth a look</h2>
   <ul></ul>
@@ -211,14 +233,14 @@
   </div>
   <div class="era-actions">
     <button id="era-play" type="button" aria-pressed="false">▶ Play 1800→2026</button>
-    <span id="era-source" class="era-src">Historic district model</span>
+    <span id="era-source" class="era-src">Estimated historic district model (not parcel records)</span>
   </div>
 </section>
 
 <section id="hunt-bar" class="card hunt-bar" aria-label="Burlington Scavenger Hunt" hidden>
   <button id="hunt-close" class="about-close" type="button" aria-label="Exit Scavenger Hunt">×</button>
   <div class="tour-head">
-    <span class="eyebrow">Scavenger Hunt</span>
+    <span id="hunt-label" class="eyebrow">Scavenger Hunt</span>
     <span id="hunt-progress" class="tour-count">1 / 5</span>
     <span id="hunt-score" class="mono-val">0 pts</span>
   </div>
@@ -232,6 +254,7 @@
   </div>
   <div id="hunt-done" class="hunt-done" hidden>
     <div id="hunt-grid" class="hunt-grid"></div>
+    <p id="hunt-stats-summary" class="hunt-stats-summary" hidden></p>
     <div class="tour-nav">
       <button id="hunt-share" type="button" class="btn-primary">Copy Scorecard</button>
       <button id="hunt-again" type="button">Play Again</button>
@@ -301,13 +324,23 @@
       <label class="pill-opt"><input type="radio" name="season" value="foliage"><span>Foliage</span></label>
       <label class="pill-opt"><input type="radio" name="season" value="winter"><span>Winter</span></label>
     </div>
+    <p class="season-note">Illustrative seasonal preview (Winter lights Church St).</p>
   </fieldset>
   <fieldset><legend>Weather</legend>
     <label><input type="radio" name="wx" value="live" checked> Live from BTV</label>
     <label><input type="radio" name="wx" value="clear"> Clear</label>
     <label><input type="radio" name="wx" value="rain"> Rain</label>
+    <label><input type="radio" name="wx" value="storm"> Storm</label>
     <label><input type="radio" name="wx" value="snow"> Snow</label>
     <label><input type="radio" name="wx" value="fog"> Fog</label>
+  </fieldset>
+  <fieldset><legend>Ride along</legend>
+    <div class="ride-row">
+      <button id="ride-bus" type="button" data-ride="bus">Bus</button>
+      <button id="ride-train" type="button" data-ride="train">Train</button>
+      <button id="ride-plane" type="button" data-ride="plane">Plane</button>
+      <button id="ride-boat" type="button" data-ride="boat">Boat</button>
+    </div>
   </fieldset>
   <fieldset><legend>On the map</legend>
     <label><input type="checkbox" id="show-labels" checked> Street and place names</label>

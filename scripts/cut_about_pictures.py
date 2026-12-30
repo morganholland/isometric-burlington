@@ -97,6 +97,8 @@ def main():
     cut_centered(0, -7200, -4680, 1440, 900, "about-winooski-rotary")
 
     # Change-log clickable thumbnails (480x300 2x = 1:1 map pixels, 240x150 1x)
+    # Dec 30: Historic Era map, Daily Challenge hunts, mobile tools drawer, and Ride-Along launcher (Winooski Falls & rotary)
+    cut_centered(0, -7200, -4680, 480, 300, "log-eras-hunts")
     # Dec 30: jump to a town from the header (Five Corners in Essex Junction, where a jump to Essex lands)
     cut_centered(0, -7124, -17730, 480, 300, "log-jump-to-town", kind="ext-essex-core-a0-1")
     # Dec 29: Charlotte from a second side (orchard rows beside Route 7, view 1)
