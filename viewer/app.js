@@ -13,7 +13,9 @@ import { WaterLayer, isOpenWater } from './water.js';
 import { BusLayer, burlingtonClock } from './transit.js';
 import { PlaneLayer } from './planes.js';
 import { LabelLayer } from './labels.js';
-import { CarLayer } from './traffic.js';
+import { CarLayer, buildGraph } from './traffic.js';
+import { CloseupLayer } from './closeup.js';
+import { unpackStreets } from './packed.js';
 import { LightLayer, litShare } from './lights.js';
 import { Soundscape } from './audio.js';
 import { TOURS, resolveTour } from './tours.js';
@@ -22,7 +24,7 @@ import { HUNT_THEMES, pickHuntDeck, dailyDateKey, dailyHuntDeck, evaluateGuess, 
 import { correction } from './fix.js';
 import { groundU, indexBuildings, hitBuilding, lookupPoint, describeBuilding, prismGeometry } from './buildings.js';
 import { encodeList, decodeList, LINK_MAX, LIMITS } from './lists.js';
-import { viewHash, readViewHash, readList, listAngle, readMoment, readScrub, readSeason, readWeather, readFollow, readHunt, flyBtvUrl, shareLink, snapshot, deliver } from './share.js';
+import { viewHash, readViewHash, readList, listAngle, readMoment, readScrub, readSeason, readWeather, readFollow, readHunt, flyGullUrlForView, shareLink, snapshot, deliver } from './share.js';
 import { captureBaseCanvas, renderFramedCanvas, exportCanvas } from './studio.js';
 import { MomentLayer, groundSnow, fetchSnowDepth, FW_SITE, CHAMP_SPOTS } from './moments.js';
 import { initTracking, track } from './track.js';
@@ -71,11 +73,13 @@ const map = L.map('map', {
 
 // the paper grain, golden wash and night tint sit over the drawing, era/height fills in normal blend above them,
 // night lights in screen blend above that, names above those, and place pins (Leaflet's marker pane, 600) on top
+map.createPane('detail').style.zIndex = 235; // high-zoom crisp vector street details directly over tiles, under snow/tint/cars/names
 map.createPane('snow').style.zIndex = 240;   // snow lying on the ground: lightens the drawing, under the night tint
 map.createPane('tint').style.zIndex = 250;
 map.createPane('eras').style.zIndex = 280;   // building era and height fills: normal blend so colors stay vivid by day and night
 map.createPane('glow').style.zIndex = 300;   // what is lit at night: over the tint, under the names
 map.createPane('ink').style.zIndex = 450;
+map.getPane('detail').append($('#closeup'));
 map.getPane('snow').append($('#snowcover'));
 map.getPane('tint').append($('#paper'), $('#golden'), $('#night'));
 map.getPane('eras').append($('#heights'));
@@ -199,6 +203,7 @@ function showAngle(a, centerPx, zoom) {
   if (state.marker) placeMarker(state.marker.lat, state.marker.lon, state.marker.label);
   applySky();
   labels.draw();
+  closeup.draw();
   cars.aim();
   drawHeights();
   if (places.list.length) drawPlaces();
@@ -206,6 +211,7 @@ function showAngle(a, centerPx, zoom) {
   drawBuildingOutline();
   if (state.follow) state.follow.snapNext = true;
   saveHash();
+  updateFlyBtvLink();
   nameTown();
   loop.wake();
 }
@@ -250,11 +256,16 @@ function updateFlyBtvLink() {
   const link = $('#fly-btv');
   if (!link || !map._loaded) return;
   const [x, y] = toPx(map.getCenter());
-  const [lat, lon] = enuToLla(...pxToEnu(state.angle, x, y, GROUND_U));
-  link.href = flyBtvUrl(lat, lon, 'header');
+  const u = towns.groundAt(state.angle, x, y);
+  link.href = flyGullUrlForView(state.angle, x, y, u, null);
 }
 map.on('moveend', () => { if (!state.follow) { saveHash(); updateFlyBtvLink(); } });
-$('#fly-btv')?.addEventListener('click', updateFlyBtvLink);
+for (const ev of ['pointerdown', 'focus', 'click', 'auxclick']) {
+  $('#fly-btv')?.addEventListener(ev, e => {
+    updateFlyBtvLink();
+    if (ev === 'click' || (ev === 'auxclick' && e.button === 1)) track('fly_gull_clicked', { angle: state.angle });
+  });
+}
 // the paper grain shows more the further past the drawing's own resolution (zoom 0) you go
 const setPaper = () => document.documentElement.style.setProperty('--paper', Math.min(1, Math.max(0, (map.getZoom() + 0.5) / 2.5)).toFixed(2));
 map.on('zoomend', setPaper);
@@ -784,8 +795,29 @@ const buses = new BusLayer($('#buses'), map, toLL, () => state.angle, (x, y) => 
 afterNames.then(() => again(() => buses.load('timetable.json', 'amtrak.json'))).catch(() => { buses.data = null; });
 const planes = new PlaneLayer($('#planes'), map, toLL, () => state.angle, loop);
 afterNames.then(() => planes.poll());
+let roadGraphPromise = null;
+function loadRoadGraph() {
+  if (roadGraphPromise) return roadGraphPromise;
+  roadGraphPromise = afterNames.then(() => fetch('roads.json')).then(r => {
+    if (!r.ok) throw new Error(`streets ${r.status}`);
+    return r.json();
+  }).then(d => {
+    const g = buildGraph(unpackStreets(d));
+    closeup.setGraph(g);
+    return g;
+  }).catch(err => {
+    roadGraphPromise = null;
+    throw err;
+  });
+  return roadGraphPromise;
+}
+
 const cars = new CarLayer($('#cars'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y), loop);
 cars.wait = afterNames;
+cars.loadGraph = loadRoadGraph;
+const closeup = new CloseupLayer($('#closeup'), map, toLL, () => state.angle, (x, y) => onMap(state.angle, x, y), loadRoadGraph);
+$('#show-closeup').checked = closeup.on;
+$('#show-closeup').addEventListener('change', e => { closeup.on = e.target.checked; closeup.draw(); });
 const moments = new MomentLayer($('#moments'), map, toLL, () => state.angle, (x, y) => inRegion(state.angle, x, y), loop);
 const momentsSeen = new Set();
 moments.onShown = k => { if (!momentsSeen.has(k)) { momentsSeen.add(k); track('moment_shown', { moment: k, asked: state.moment === k }); } };
@@ -1539,6 +1571,7 @@ function applySky() {
     windMph: w.windMph, windDeg: w.windFromDeg,
     sunAzDeg: sky.azDeg, sunAltDeg: sky.altDeg, weather: w.kind,
   });
+  closeup.setEnv({ night, snow, season: isFoliage ? 'foliage' : state.seasonMode });
 
   const t = simDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
   const ww = state.weather;
@@ -1635,6 +1668,7 @@ function snapshotOpts(caption = 'isoburlington.com') {
     caption, tiles: tilesOnScreen(),
     tileUrl: src => (TILE_BASE && src.startsWith(TILE_BASE) ? 'tiles' + src.slice(TILE_BASE.length) : src),
     layers: [
+      { canvas: $('#closeup') },
       { canvas: $('#water') },
       ...(state.showEras || state.showHeights ? [{ canvas: $('#heights') }] : []),
       { canvas: $('#lights'), blend: 'screen', alpha: +$('#lights').style.opacity || 0 },
@@ -1871,5 +1905,5 @@ async function loadManifest() {
   updateFlyBtvLink();
   refreshWeather();
   $('#sun').textContent = `Sunset ${sunset().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })}`;
-  window.__iso = { map, state, rotate, goTo, towns, jumpToTown, toPx, onMap, latLonToPx, buses, planes, cars, lights, labels, moments, water, places, audio, loop, panels, snapshot, applySky, startTour, startHunt, launchRideAlong, setEraMode, setEraYear, stopFollow };
+  window.__iso = { map, state, rotate, goTo, towns, jumpToTown, toPx, onMap, latLonToPx, buses, planes, cars, closeup, lights, labels, moments, water, places, audio, loop, panels, snapshot, applySky, updateFlyBtvLink, startTour, startHunt, launchRideAlong, setEraMode, setEraYear, stopFollow };
 })();

@@ -97,6 +97,8 @@ def main():
     cut_centered(0, -7200, -4680, 1440, 900, "about-winooski-rotary")
 
     # Change-log clickable thumbnails (480x300 2x = 1:1 map pixels, 240x150 1x)
+    # Dec 30: Fly as a Gull bridge to Lake Effect & crisp high-zoom vector street details (Main St & Church St)
+    cut_centered(0, -19, 60, 480, 300, "log-gull-closeup")
     # Dec 30: Historic Era map, Daily Challenge hunts, mobile tools drawer, and Ride-Along launcher (Winooski Falls & rotary)
     cut_centered(0, -7200, -4680, 480, 300, "log-eras-hunts")
     # Dec 30: Charlotte from a third side (a village crossroads, view 2)

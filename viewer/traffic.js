@@ -258,9 +258,16 @@ export class CarLayer {
     this.loading = true;
     try {
       await this.wait;   // the page may hold this back until the drawing and the names are in
-      const r = await fetch('roads.json');
-      if (!r.ok) throw new Error(`streets ${r.status}`);
-      this.sim = new Traffic(buildGraph(unpackStreets(await r.json())));
+      let graph;
+      if (this.loadGraph) {
+        graph = await this.loadGraph();
+      } else {
+        const r = await fetch('roads.json');
+        if (!r.ok) throw new Error(`streets ${r.status}`);
+        graph = buildGraph(unpackStreets(await r.json()));
+      }
+      if (!graph) throw new Error('streets unavailable');
+      this.sim = new Traffic(graph);
       this.aim();
     } catch { setTimeout(() => { this.loading = false; }, 60000); /* no streets, no cars; ask again in a minute */ }
   }

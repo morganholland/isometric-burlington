@@ -47,6 +47,7 @@
 <div id="paper" aria-hidden="true"></div>
 <div id="golden" aria-hidden="true"></div>
 <div id="night" aria-hidden="true"></div>
+<canvas id="closeup" aria-hidden="true"></canvas>
 <canvas id="water" aria-hidden="true"></canvas>
 <canvas id="heights" aria-hidden="true"></canvas>
 <canvas id="lights" aria-hidden="true"></canvas>
@@ -59,11 +60,14 @@
 <canvas id="fx" aria-hidden="true"></canvas>
 
 <header class="card brand">
-  <div class="brand-top">
+  <div class="brand-main">
     <div class="brand-title">Isometric Burlington</div>
-    <a id="fly-btv" class="brand-sister" href="https://flyburlington.com/?utm_source=isoburlington&amp;utm_medium=header" target="_blank" rel="noopener" title="Play Lake Effect: fly over Burlington as a gull">Fly BTV ↗</a>
+    <div class="brand-sub"><button id="town-btn" type="button" class="town-btn" aria-expanded="false" aria-controls="town-list" title="Jump to a town" disabled>Burlington</button><span class="sun-sep"> · </span><span id="sun"></span></div>
   </div>
-  <div class="brand-sub"><button id="town-btn" type="button" class="town-btn" aria-expanded="false" aria-controls="town-list" title="Jump to a town" disabled>Burlington</button><span class="sun-sep"> · </span><span id="sun"></span></div>
+  <a id="fly-btv" class="brand-sister" href="https://flyburlington.com/?lat=44.4759&amp;lon=-73.216" target="_blank" rel="noopener" title="Fly over this exact spot as a gull in Lake Effect" aria-label="Fly as a Gull over this spot in Lake Effect">
+    <svg class="gull-ico" viewBox="0 0 20 14" aria-hidden="true"><path d="M1.5 9.5C4.5 5.2 7.8 4.8 10 8.2c2.2-3.4 5.5-3 8.5 1.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span class="gull-label">Fly as a Gull</span><span class="gull-ext" aria-hidden="true">↗</span>
+  </a>
 </header>
 <ul id="town-list" class="card town-list" aria-label="Jump to a town" hidden></ul>
 
@@ -344,6 +348,7 @@
   </fieldset>
   <fieldset><legend>On the map</legend>
     <label><input type="checkbox" id="show-labels" checked> Street and place names</label>
+    <label><input type="checkbox" id="show-closeup" checked> Close-up street detail</label>
     <label><input type="checkbox" id="show-places" checked> Places worth a look (★)</label>
     <label><input type="checkbox" id="show-water" checked> Lake shimmer &amp; sailboats</label>
     <label><input type="checkbox" id="show-cars" checked> Cars (simulated)</label>

@@ -1,4 +1,5 @@
 // Share a link to exactly this view, and save a picture of it.
+import { pxToEnu, enuToLla, GROUND_U } from './geo.js';
 
 // The address of a view. `time` is 'live', 'day' or 'night': a forced time of day travels with the link,
 // so a night view opens as night. `moment` ('fireworks', 'champ' or 'holiday') asks for a local moment on any day.
@@ -84,9 +85,21 @@ export function readViewHash(hash) {
 
 // Coordinate-aware link to Lake Effect (flyburlington.com), preserving clean base URL if coords unavailable
 export function flyBtvUrl(lat, lon, medium = 'header') {
+  const hasCoords = Number.isFinite(lat) && Number.isFinite(lon);
+  if (!medium) {
+    return hasCoords ? `https://flyburlington.com/?lat=${+lat.toFixed(4)}&lon=${+lon.toFixed(4)}` : 'https://flyburlington.com/';
+  }
   const base = `https://flyburlington.com/?utm_source=isoburlington&utm_medium=${encodeURIComponent(medium)}`;
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return base;
+  if (!hasCoords) return base;
   return `${base}&lat=${+lat.toFixed(4)}&lon=${+lon.toFixed(4)}`;
+}
+
+// Convert the current isometric map view center (angle, x, y, ground height u) into a WGS84 Lake Effect URL.
+export function flyGullUrlForView(angle, x, y, u = GROUND_U, medium = null) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return flyBtvUrl(NaN, NaN, medium);
+  const a = quarter(Math.round(Number(angle) || 0));
+  const [lat, lon] = enuToLla(...pxToEnu(a, x, y, Number.isFinite(u) ? u : GROUND_U));
+  return flyBtvUrl(lat, lon, medium);
 }
 
 // Hand the link to the phone's share sheet where there is one, else copy it. Resolves to how it went:
