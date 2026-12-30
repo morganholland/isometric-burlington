@@ -66,6 +66,11 @@
   all four Essex core views are drawn (137 blocks, 54.6 hours). `charlotte-west` view 0 drawn 2026-12-28
   (68 blocks, 22.05 hours; tiles job `tiles-ext-charlotte-west-a0`); view 1 drawn 2026-12-29 (67 blocks, 22.88 hours;
   `tiles-ext-charlotte-west-a1`); view 2 started that afternoon, then view 3.
+  View 2 drawn 2026-12-30 (67 blocks, 21.92 hours, with the marsh fix; `tiles-ext-charlotte-west-a2`, live via
+  `promote-ext-charlotte-west-a2`). Morgan 2026-12-30: "when these are done just push directly to the live site".
+  New flaw seen in view 2: a bare ploughed field with a blurred blue patch (block `-90112_-12288`), most likely the
+  inland pin again (flat, smooth, dull ground); goes on the redraw list with the old pond blocks. View 3 not started:
+  the laptop-free queue is still refused an L4 and Morgan's Chrome was unreachable (asked to wake the Mac).
   **Flaw in Charlotte (found 2026-12-28):** the drawing turns small marsh ponds and wet ground into large blue
   lakes (compare render `renders/a0/77824_4096.png` with its tiles). Morgan was asked (keep drawing and fix later,
   recommended / pause and test a fix / leave as is); drawing continues meanwhile. Cause found 2026-12-29: the lake pin
