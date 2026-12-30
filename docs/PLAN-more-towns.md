@@ -46,9 +46,9 @@
   that draws Charlotte hands the Colab tab over when Charlotte's last side is done.
 - **Slices 2 and 3 built 2026-12-30 (R1 to R5).** A piece may give `ground_m` (lowest and highest ground above
   the flat plane) and `island=True` in `pipeline/ext.py`; its blocks are its outline swept between those
-  heights plus 40 m of roofs. `colab_run.outward` starts an island at the block nearest its middle.
+  heights plus 40 m of roofs and trees. `colab_run.outward` starts an island at the block nearest its middle.
   `data/grid_ext.json` lists the islands. Pieces without `ground_m` are measured exactly as before.
-- **Waterbury is the first island** (piece `waterbury`, 78 blocks: 17, 22, 17, 22; ground -35 to +200 m,
+- **Waterbury is the first island** (piece `waterbury`, 81 blocks: 17, 22, 20, 22; ground -40 to +210 m,
   measured from the AWS terrain tiles). Render jobs `render-waterbury-a<0-3>-s<0-1>` started. Not yet done:
   check the photographs are real 3D to the edges (Route 100 north of the interstate is near where Google's 3D
   ends), water check, draw view 0, tiles, look at it in a browser (slice 4).
@@ -62,7 +62,7 @@ each centre, all four views; final outlines are set when each piece is added.
 |---|---|---|---|
 | Williston | 111 | yes, at South Burlington | about +100 m |
 | Richmond | 127 | yes, through Williston | about +40 m |
-| Waterbury | 78 | island | -35 to +200 m |
+| Waterbury | 81 | island | -40 to +210 m |
 | Montpelier | 88 | island | -130 to +75 m |
 | South Hero | 166 | yes, by the Colchester causeway | about 0 m |
 | Milton | 200 | yes, up Route 7 from Colchester | about +50 m |

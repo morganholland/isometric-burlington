@@ -35,7 +35,8 @@ SPOTS = {
 }
 ISLANDS = [n for n, x in ext.EXTENSIONS.items() if x.get("island")]
 NAMES = list(ext.EXTENSIONS)
-WATERBURY = [17, 22, 17, 22]
+WATERBURY = [17, 22, 20, 22]
+NINE = "983bc8ca3bd0d04e"
 
 
 def before(name, a):
@@ -94,30 +95,38 @@ def test_r2_every_named_spot_is_drawn_in_every_view_at_ground_and_roof_height():
         for a in range(4):
             have = {tuple(b) for b in ext.blocks(name, a)} | before(name, a)
             for spot, (lat, lon) in SPOTS[name].items():
-                lo, hi = ext.EXTENSIONS[name].get("ground_m", (0.0, 30.0))
-                for h in (lo, hi + 40.0):                  # 70 m above the plane for the towns beside the lake
+                if "ground_m" in ext.EXTENSIONS[name]:     # heights above the map's flat plane, not above sea level
+                    lo, hi = ext.EXTENSIONS[name]["ground_m"]
+                    e, n, _ = geo.lla_to_enu(lat, lon)
+                    for u in (lo, (lo + hi) / 2, hi + ext.ROOFS_M):
+                        x, y = geo.enu_to_px(a, float(e), float(n), u)
+                        assert (x // B * B, y // B * B) in have, (name, a, spot, u)
+                    continue
+                for h in (0.0, 70.0):
                     e, n, u = geo.lla_to_enu(lat, lon, h)
                     x, y = geo.enu_to_px(a, float(e), float(n), float(u))
                     assert (x // B * B, y // B * B) in have, (name, a, spot, h)
 
 
 def test_far_r1_an_island_takes_the_blocks_its_ground_falls_in_at_its_real_height():
-    """Waterbury's ground runs from 35 m below the map's flat plane (the Earth curves away) to 200 m above it.
+    """Waterbury's ground runs from 40 m below the map's flat plane (the Earth curves away) to 210 m above it.
     Projected at height 0, as a town beside the lake is, its outline would miss where the ground is drawn."""
     lo, hi = ext.EXTENSIONS["waterbury"]["ground_m"]
-    assert (lo, hi) == (-35.0, 200.0)
+    assert (lo, hi) == (-40.0, 210.0)
     for a in range(4):
         got = {tuple(b) for b in ext.blocks("waterbury", a)}
         pp = ext.region_px("waterbury", a)
-        for h in (lo, (lo + hi) / 2, hi):
+        for h in (lo, (lo + hi) / 2, hi, hi + ext.ROOFS_M):
             for x, y in ext.outline_px("waterbury", a, h).exterior.coords:
-                assert pp.buffer(1).contains(ext.Point(x, y))
+                assert h > hi or pp.buffer(1).contains(ext.Point(x, y))
                 assert (x // B * B, y // B * B) in got, (a, h, x, y)
     assert [len(ext.blocks("waterbury", a)) for a in range(4)] == WATERBURY
 
 
 def test_far_r2_a_piece_with_no_height_is_measured_exactly_as_before():
     assert [sum(len(ext.blocks(n, a)) for a in range(4)) for n in NAMES[:9]] == [116, 7, 137, 266, 181, 111, 166, 127, 200]
+    listed = json.dumps([[[list(b) for b in ext.blocks(n, a)] for a in range(4)] for n in NAMES[:9]]).encode()
+    assert hashlib.sha256(listed).hexdigest()[:16] == NINE      # the very blocks of every view, as photographed
     for n in NAMES[:9]:
         assert "ground_m" not in ext.EXTENSIONS[n] and not ext.EXTENSIONS[n].get("island")
 

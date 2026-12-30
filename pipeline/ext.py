@@ -49,7 +49,7 @@ EXTENSIONS = {
     "milton": dict(run="map2", lake_buffer_m=500, parts=[
         ("Milton", (44.571, -73.150, 44.620, -73.110)),         # Route 7 up from Colchester: Checkerberry
         ("Milton", (44.618, -73.145, 44.680, -73.085))]),       # the village
-    "waterbury": dict(run="map2", lake_buffer_m=500, island=True, ground_m=(-35.0, 200.0), parts=[
+    "waterbury": dict(run="map2", lake_buffer_m=500, island=True, ground_m=(-40.0, 210.0), parts=[
         ("Waterbury", (44.325, -72.775, 44.360, -72.730))]),    # the village, the interstate exit, Route 100 to the north
 }
 
@@ -85,13 +85,18 @@ def outline_px(name, angle, h=0.0):
     return max(out.geoms, key=lambda p: p.area) if out.geom_type != "Polygon" else out
 
 
-def region_px(name, angle):
+ROOFS_M = 40.0      # buildings and trees above the ground of a piece that gives its ground heights
+
+
+def region_px(name, angle, roofs=0.0):
     """Where the piece's ground is drawn in one view. Height only moves a point up or down the picture, so a
-    piece with a range of ground heights covers its outline swept between the lowest and the highest."""
+    piece with a range of ground heights covers its outline swept between the lowest and the highest
+    (plus `roofs` metres, for what stands on the highest ground)."""
     reg = region_m(name)
     polys = [reg] if reg.geom_type == "Polygon" else list(reg.geoms)
     at = lambda h: unary_union([Polygon([geo.enu_to_px(angle, x, y, h) for x, y in g.exterior.coords]).buffer(0) for g in polys])
     lo, hi = EXTENSIONS[name].get("ground_m", (0.0, 0.0))
+    hi += roofs if "ground_m" in EXTENSIONS[name] else 0.0
     if lo == hi:
         return at(lo)
     steps = max(2, math.ceil((hi - lo) / 10.0) + 1)                # 10 m of height is 38 px; the outline is far wider
@@ -102,10 +107,11 @@ def region_px(name, angle):
 def _blocks(name, angle):
     """Same rule as geo.build(): a block is needed if the ground, or what hills could lift into it, touches it."""
     B = geo.BLOCK
-    # how far buildings and hills can stand above the outline, in px up the picture: 600 px (160 m) where the
-    # outline is taken at lake level, 150 px (40 m of roofs and trees) where the piece gives its ground heights
-    up = 150 if "ground_m" in EXTENSIONS[name] else 600
-    pp = region_px(name, angle)
+    # A piece at lake level keeps geo.build()'s rule as it was measured: its outline at height 0, 300 px around
+    # it, and each block's box stretched 600 px up. A piece that gives its ground heights needs no stretch: its
+    # outline is already swept from its lowest ground to its highest roofs.
+    up = 0 if "ground_m" in EXTENSIONS[name] else 600
+    pp = region_px(name, angle, ROOFS_M)
     minx, miny, maxx, maxy = pp.bounds
     reg = pp.buffer(300)
     have = {tuple(b) for b in json.load(open(geo.DATA / "grid.json"))["angles"][angle]["blocks"]}

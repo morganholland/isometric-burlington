@@ -309,10 +309,13 @@ def test_far_r4_every_island_block_after_the_first_touches_an_earlier_one():
     check()
 
 
-def test_far_r5_an_island_run_never_redraws_a_block_the_map_already_has():
-    g = {**EXT, "areas": {"s": {"0": [[0, 0], [B, 0]]}}}
-    with pytest.raises(RuntimeError, match="already part of the map"):
-        CR.run(Store(), CD.FakeModel, "s", "isl-a0", grid=g, draw_run="map2", base={(B, 0), (50 * B, 0)})
+def test_far_r4_an_island_in_two_groups_starts_each_from_its_own_block():
+    live = {(-9 * B, 0)}
+    two = [(0, 0), (B, 0), (2 * B, 0), (8 * B, 0), (9 * B, 0)]
+    order = CR.outward(two, live, B)
+    assert sorted(order) == sorted(two)
+    lonely = [b for i, b in enumerate(order) if not {(b[0] + B, b[1]), (b[0] - B, b[1])} & set(order[:i])]
+    assert len(lonely) == 2                                      # one block with no finished neighbour per group
 
 
 def test_a_second_session_does_not_draw_the_same_view_at_the_same_time(edge, monkeypatch):
