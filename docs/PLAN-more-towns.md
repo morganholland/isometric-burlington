@@ -31,8 +31,15 @@
   I-89 (piece `richmond`, 127 blocks: 30, 34, 29, 34; it was 96 as an island). Milton reaches Colchester up
   Route 7 through Checkerberry (piece `milton`, 200 blocks: 49, 50, 50, 51; it was 138 as an island). The extra
   81 blocks, about 27 hours, buy one unbroken map and no new code for either town. Render jobs
-  `render-richmond-a<0-3>-s<0-1>` and `render-milton-a<0-3>-s<0-2>` started. Not yet done: water check
-  (Milton has Arrowhead Mountain Lake and the Lamoille; Richmond has the Winooski), queueing, drawing.
+  `render-richmond-a<0-3>-s<0-1>` and `render-milton-a<0-3>-s<0-2>` all finished 2026-12-30, 0 renders missing.
+- **Water check 2026-12-30, both passed** (CPU run of `blockdraw.water_plan` over every block, all four views).
+  Milton: the lake pin falls only on real water, never on marsh or fields, but it covers only patches of
+  Arrowhead Mountain Lake (4 to 6 blocks a view); the rest of the lake and the Lamoille are left to the
+  model. Look at the lake for a seam between pinned and unpinned water after the first drawn side. Richmond:
+  nothing pinned (the Winooski is not at lake level, as expected). Two things to look at after Richmond's
+  first side: the floodplain fields south of the village are dark teal in Google's photos and may come out
+  as ponds, and the far north-east edge has autumn colour against summer green.
+- **Queued 2026-12-30** after South Hero: richmond views 0 to 3, then milton views 0 to 3, 30 hours each.
 - **True islands left:** Waterbury and Montpelier, plus Barre and St. Albans if Morgan takes the swap.
 - **Nothing else in this plan is built yet.** Slices are listed below in the order they land.
 
