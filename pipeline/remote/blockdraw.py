@@ -52,7 +52,7 @@ def water_plan(store, prefix, angle, bx, by, have, canvas, pixel_m=Wt.PIXEL_M):
     h = Wt.heights_from_png(hpng)
     level = Wt.fit_level(h, level)
     rgb = np.asarray(canvas)
-    inland = Wt.inland_water(h, rgb)
+    inland = Wt.inland_water(h, rgb, level)
     wl = Wt.water_like(rgb)
     wpx = (Wt.water_pixels(h, level) | inland | Wt.smooth_water(h, level, rgb)) & wl
     # where a thin non-flat line may still be lake (imagery seams): low, and dark like water

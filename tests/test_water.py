@@ -228,3 +228,35 @@ def test_lake_raised_by_a_tile_is_still_lake_when_it_looks_like_water():
     # the same height, but textured like land, stays free
     grass = np.clip(np.array((70, 105, 60), np.float32) + rng.normal(0, 12, h.shape + (1,)), 0, 255).astype(np.uint8)
     assert not W.smooth_water(h, lv, grass).any()
+
+
+def test_a_big_flat_marsh_or_wet_meadow_inland_is_not_taken_for_a_lake():
+    """Charlotte, block a0 77824_4096: a level valley floor of dark teal marsh 45 m above the lake was pinned
+    as lake wherever its scrub happened not to be green enough for the texture veto. A lake is smooth."""
+    rng = np.random.default_rng(5)
+    n = 128
+    h = 70 + rng.normal(0, 2, (n * W.LAT, n * W.LAT))                 # rough land
+    rgb = np.full(h.shape + (3,), (90, 120, 70), np.uint8)
+    h[:, :70 * W.LAT] = 45.8                                             # the level valley floor
+    marsh = np.array((56, 76, 71), np.float32) + rng.normal(0, 11, (n * W.LAT, 70 * W.LAT, 1))   # dark, teal, textured
+    rgb[:, :70 * W.LAT] = np.clip(marsh, 0, 255).astype(np.uint8)
+    assert not W.inland_water(h, rgb).any()
+    wp = W.inland_water(h, rgb) & W.water_like(rgb)
+    w, _ = W.plan(wp, None, None)
+    assert (w.numpy() == 0).all()
+    # the same floor as smooth dark water (a real pond or lake) is still found
+    rgb[:, :70 * W.LAT] = np.clip(np.array((56, 76, 71), np.float32) + rng.normal(0, 2, (n * W.LAT, 70 * W.LAT, 1)), 0, 255).astype(np.uint8)
+    assert W.inland_water(h, rgb)[:, :70 * W.LAT].mean() > 0.95
+
+
+def test_choppy_lake_carried_a_little_above_the_level_is_still_pinned():
+    """Far out some tiles carry Champlain 2 m high and choppy: too rough for smooth_water, so inland_water is
+    what pins it. The marsh rule must not take that away (an unpinned open lake grows an invented town)."""
+    rng = np.random.default_rng(6)
+    n = 128
+    h = np.full((n * W.LAT, n * W.LAT), 0.4)                           # 2 m above the fitted level
+    lv = np.full((n, n), -1.6)
+    rgb = np.clip(np.array((69, 71, 76), np.float32) + rng.normal(0, 10, h.shape + (1,)), 0, 255).astype(np.uint8)
+    assert W.inland_water(h, rgb, lv).mean() > 0.95
+    h[:] = 45.8                                                          # the same look far above the lake: not lake
+    assert not W.inland_water(h, rgb, lv).any()

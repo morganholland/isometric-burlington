@@ -1,0 +1,84 @@
+# The drawing queue (docs/PLAN-laptop-off-runs.md): every half hour, start the next Colab drawing run if none is
+# going. No browser and no laptop. A red run here means the queue stopped itself and needs a person.
+name: draw-queue
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  push:
+    branches: [main]
+    paths: ['queue/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    concurrency:        # one check at a time; the wait in `again` is outside this, so a merge is checked at once
+      group: draw-queue
+      cancel-in-progress: false
+    timeout-minutes: 20
+    outputs:
+      on: ${{ steps.q.outputs.on }}
+      halted: ${{ steps.tick.outputs.halted }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - id: q
+        run: |
+          echo "on=$(jq -r '(.enabled == true) or ((.probe | type) == "number")' queue/draw-queue.json)" >> "$GITHUB_OUTPUT"
+          echo "probe=$(jq -r 'if (.probe | type) == "number" then (.probe | floor) else false end' queue/draw-queue.json)" >> "$GITHUB_OUTPUT"
+      - if: steps.q.outputs.on == 'true'
+        run: pip install -q google-colab-cli==0.8.1 boto3
+      - name: Sign in to Colab
+        if: steps.q.outputs.on == 'true'
+        env:
+          COLAB_CLI_TOKEN: ${{ secrets.COLAB_CLI_TOKEN }}
+        run: |
+          mkdir -p ~/.config/colab-cli && umask 077
+          printf '%s' "$COLAB_CLI_TOKEN" > ~/.config/colab-cli/token.json
+      - name: Proof run (a tiny CPU session), only on the push that asks for it
+        if: steps.q.outputs.probe != 'false' && github.event_name == 'push'
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          MINUTES: ${{ steps.q.outputs.probe }}
+        run: python3 pipeline/drawqueue.py probe --minutes "$MINUTES"
+      - name: Tick
+        id: tick
+        if: steps.q.outputs.on == 'true'
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set +e
+          python3 pipeline/drawqueue.py tick; rc=$?
+          [ "$rc" = 2 ] && echo "halted=true" >> "$GITHUB_OUTPUT"
+          exit $rc
+      - if: always()
+        run: rm -f ~/.config/colab-cli/token.json
+  # GitHub's timer did not fire once in the queue's first hours (2026-12-29), so the queue winds itself: while it
+  # is switched on and has not stopped itself, each check asks for the next one 25 minutes later. A newer check
+  # cancels the older one's wait, so there is only ever one chain. A change under queue/ starts it again.
+  again:
+    needs: tick
+    if: ${{ !cancelled() && needs.tick.outputs.on != 'false' && needs.tick.outputs.halted != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: write
+    concurrency:
+      group: draw-queue-again
+      cancel-in-progress: true
+    steps:
+      - run: sleep 1500
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in 1 2 3 4; do
+            gh workflow run draw-queue.yml --repo "$GITHUB_REPOSITORY" --ref main && exit 0
+            sleep 60
+          done
+          exit 1

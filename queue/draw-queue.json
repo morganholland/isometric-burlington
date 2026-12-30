@@ -1,0 +1,157 @@
+{
+  "enabled": false,
+  "min_units": 300,
+  "gpu": "L4",
+  "runs": [
+    {
+      "area": "charlotte-west",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "charlotte-west",
+      "angle": 3,
+      "max_hours": 30
+    },
+    {
+      "area": "colchester",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "colchester",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "colchester",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "colchester",
+      "angle": 3,
+      "max_hours": 30
+    },
+    {
+      "area": "williston",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "williston",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "williston",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "williston",
+      "angle": 3,
+      "max_hours": 30
+    },
+    {
+      "area": "south-hero",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "south-hero",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "south-hero",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "south-hero",
+      "angle": 3,
+      "max_hours": 30
+    },
+    {
+      "area": "richmond",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "richmond",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "richmond",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "richmond",
+      "angle": 3,
+      "max_hours": 30
+    },
+    {
+      "area": "milton",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "milton",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "milton",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "milton",
+      "angle": 3,
+      "max_hours": 30
+    },
+    {
+      "area": "waterbury",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "waterbury",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "waterbury",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "waterbury",
+      "angle": 3,
+      "max_hours": 30
+    },
+    {
+      "area": "montpelier",
+      "angle": 0,
+      "max_hours": 30
+    },
+    {
+      "area": "montpelier",
+      "angle": 1,
+      "max_hours": 30
+    },
+    {
+      "area": "montpelier",
+      "angle": 2,
+      "max_hours": 30
+    },
+    {
+      "area": "montpelier",
+      "angle": 3,
+      "max_hours": 30
+    }
+  ]
+}

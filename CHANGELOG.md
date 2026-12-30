@@ -5,6 +5,7 @@ All notable user-facing changes to [Isometric Burlington](https://isoburlington.
 ## 2026-12-30
 
 - **Architectural Era map, Daily Challenge hunts, mobile polish & Ride-Along upgrades**: Moved the Historic Era and height overlays into a normal-blended pane for daytime clarity and loaded 10,259 matched City of Burlington assessor parcel build years (with honest labeling for surrounding towns); added a mobile thumb-friendly tools drawer with 44px controls and non-clipping footer; added Daily Challenge and themed Scavenger Hunts with local streaks and best scores; added a one-click Ride-Along launcher (bus, train, plane, boat) with smooth camera damping across all four angles; extended shareable links and Postcard Studio to carry scrubbed time, season, weather, and Ride-Along; added Winter holiday lights on Church Street, drifting fog banks, and reduced-motion-safe storm lightning; added coordinate-aware `Fly BTV` links and `/api/buses` prep behind `SWIFTLY_API_KEY`.
+- **Jump to a town**: The line under the title names the town under the middle of the screen; pressing it lists every town with drawing (Burlington, Shelburne, Essex, Charlotte today) and picking one moves the map there, turning it if the town is not drawn from the side on screen. The list grows by itself as towns go public, and the place search now covers every town on the map.
 
 ## 2026-12-29
 

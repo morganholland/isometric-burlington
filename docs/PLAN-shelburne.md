@@ -68,7 +68,9 @@
   `tiles-ext-charlotte-west-a1`); view 2 started that afternoon, then view 3.
   **Flaw in Charlotte (found 2026-12-28):** the drawing turns small marsh ponds and wet ground into large blue
   lakes (compare render `renders/a0/77824_4096.png` with its tiles). Morgan was asked (keep drawing and fix later,
-  recommended / pause and test a fix / leave as is); drawing continues meanwhile. No fix found yet.
+  recommended / pause and test a fix / leave as is); drawing continues meanwhile. Cause found 2026-12-29: the lake pin
+  mistook flat marsh for an inland lake; fixed in `water.py` (`INLAND_SD`). Blocks drawn before the fix keep their
+  false ponds until redrawn.
   **2026-12-29 Morgan said "yes go" to getting Shelburne and Essex ready to go live before Charlotte is done;**
   That was overtaken: everything drawn was made live the same morning by `jobs/promote-ext-live.json` (commit 11e6865,
   PR 71, under Morgan's account, outside this thread). **Later that day Morgan chose "Every side as it finishes":
@@ -111,9 +113,19 @@ Whole Essex would be 337 blocks and whole Charlotte 390. Whether to draw the cor
 call (asked on a decision card); the cores are subsets, so their renders and drawing are not wasted either way.
 Coverage tests for these: jobs `render-test-essex`, `render-test-charlotte`, `render-test-shelburne2`.
 
-## Colchester (measured 2026-12-29, nothing rendered or drawn)
-Morgan asked only for a measurement and a coverage check. Not yet in `pipeline/ext.py`; adding it there is the
-first step if he says draw. Measured with the same rule as `ext.blocks()`, after every existing piece.
+## Colchester (measured 2026-12-29; renders started the same day, not yet drawn)
+
+- **Photographed and water-checked 2026-12-29.** All 181 renders exist (jobs `render-colchester-a<0-3>-s<0-2>`).
+  CPU lake check (`blockdraw.water_plan` over every block, all four views): Malletts Bay, the open lake round
+  the causeway and Colchester Pond are pinned as lake; the Malletts Creek marsh, the bog and the fields are
+  not. Two things to look at after the first drawn side: a dark patch in the bay's north arm that is left
+  unpinned (the model draws it), and the east end of Colchester Pond, also unpinned.
+- **Queued:** `queue/draw-queue.json` holds colchester views 0 to 3, 30 hours each. They sit after
+  Charlotte's last two sides, so view 0 starts by itself when Charlotte is drawn (Morgan's order).
+Morgan first asked only for a measurement and a coverage check, then said (2026-12-29, after seeing the outline
+with the causeway): "Start now in this order. Do the rest of Charlotte, then Colchester, then the other nine
+towns, then Montreal on its own map." It is piece `colchester` in `pipeline/ext.py`; render jobs
+`render-colchester-a<0-3>-s<0-2>`. Drawing waits for Colab to be free of Charlotte.
 
 - **Outline measured:** Colchester's boundary (Nominatim relation "Colchester, Chittenden County, Vermont") cut to
   three boxes (south, west, north, east), `lake_buffer_m=500`:

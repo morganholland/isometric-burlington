@@ -52,13 +52,17 @@ def _missing(e):
 def outward(blocks, base, size):
     """The order to draw in. With nothing around the area: as listed (raster order). Next to finished blocks:
     the blocks touching them first, then the blocks touching those, so every block is drawn against a
-    finished side-neighbour wherever the old map lies. Raster order inside each ring."""
+    finished side-neighbour wherever the old map lies. Raster order inside each ring. Blocks that touch
+    nothing drawn (a far-away town, docs/PLAN-more-towns.md) start from the one nearest their middle and
+    grow outward from it the same way, so only that first block is drawn with no finished neighbour."""
     if not base:
         return list(blocks)
     left, done, out = list(blocks), set(base), []
     while left:
         ring = [b for b in left if any((b[0] + dx, b[1] + dy) in done for dx, dy in ((size, 0), (-size, 0), (0, size), (0, -size)))]
-        ring = ring or left                    # an island (never the case for a tested grid): raster order
+        if not ring:
+            cx, cy = sum(b[0] for b in left) / len(left), sum(b[1] for b in left) / len(left)
+            ring = [min(left, key=lambda b: ((b[0] - cx) ** 2 + (b[1] - cy) ** 2, b[1], b[0]))]
         out += ring; done |= set(ring)
         left = [b for b in left if b not in done]
     return out
@@ -155,7 +159,7 @@ def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, str
                            f"the new blocks could not be joined to them. If they belong to a piece of new ground listed ahead of {area!r}, "
                            f"draw that piece in view {angle} first")
     res = {"run": run_name, "draw_run": draw_run, "area": area, "angle": angle, "blocks": len(blocks), "drawn_before": len(blocks) - len(todo),
-           "drawn_now": 0, "state": "running", **gpu_facts()}
+           "drawn_now": 0, "state": "running", "max_hours": max_hours, **gpu_facts()}
 
     def progress(state, detail=""):
         res["state"] = state
@@ -237,7 +241,9 @@ def main(argv=None):
     except Exception as e:  # noqa: BLE001
         res = {"state": "failed", "error": scrub(f"{type(e).__name__}: {e}"), "trace": scrub(traceback.format_exc())[-6000:], **gpu_facts()}
         try:    # so a watcher of progress.json can tell a crash from a run still going
-            store.put(f"runs/{a.run}/progress.json", json.dumps({"run": a.run, "state": "failed", "detail": type(e).__name__,
+            was = json.loads(store.get(f"runs/{a.run}/progress.json") or b"{}")     # keep the counts: the queue reads them
+            kept = {k: was[k] for k in ("blocks", "drawn_before", "drawn_now", "max_hours") if k in was}
+            store.put(f"runs/{a.run}/progress.json", json.dumps({**kept, "run": a.run, "state": "failed", "detail": type(e).__name__,
                                                                   "t": time.time()}).encode(), "application/json")
         except Exception:  # noqa: BLE001
             pass
