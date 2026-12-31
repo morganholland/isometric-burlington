@@ -253,8 +253,9 @@ def open_session(session, code, gpu=None, env=os.environ, colab=colab, on_made=l
         f.write_text(code)
         rc, out = colab("upload", "-s", session, str(keys), KEYS_AT)
         notes.append(f"upload: {rc} {public(out)}")
-        if rc == 0:    # the code runs for hours: leave after two minutes, the session keeps running it
-            rc, out = colab("exec", "-s", session, "--timeout", "0", "-f", str(f), timeout=120)
+        if rc == 0:    # the code runs for hours: leave after five minutes, the session keeps running it. Two minutes
+            # was once too short: a new machine printed nothing in that time and a good start was thrown away
+            rc, out = colab("exec", "-s", session, "--timeout", "0", "-f", str(f), timeout=300)
             notes.append(f"exec: {rc} {public(out)}")
             if TOOK in out:
                 return True, notes
