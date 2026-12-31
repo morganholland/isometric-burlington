@@ -209,3 +209,21 @@
   the jump mixed them and still passed a test that only asked "inside the town's outline": test the exact
   pixel, and test a full turn at the farthest town.
 - With the shared `GROUND_U` a turn at Montpelier lands about 700 m away and a search pin about 140 m off.
+
+## Rebuilding the bus timetable for new ground (2026-12-31)
+- The feed changes shape between releases: GMT's feed of 29 Dec 2026 gives arrival times only at timepoints
+  (4,683 of 30,860 stop rows). `transit.py` dropped every untimed stop, so the output looked right (same trip
+  count) but was a sixth of the size. Compare the count of timeline values with the file being replaced, not
+  only trips and routes.
+- Open-Meteo's elevation API answers 429 after a few hundred points from the cloud. `transit.py` now takes its
+  first-guess heights from the terrain tiles `labels.py` caches (`labels.elev`), which is also a closer first
+  guess (median 1.2 m from the measured road, was 3.2 m).
+- Build in two steps so the live map never shows unmeasured heights: write the draft to `data/`, merge a
+  `transit_heights` job with `"input": "data/<draft>.json"`, then copy `runs/<job>/transit.json` from the
+  bucket over `viewer/transit.json` in a second PR. The job reads new-ground blocks named in `ext.WITH_OVERLAYS`.
+- `labels.py`, `streetlife.py` and `buildings.py` set their height offset from the median of bus-route points,
+  so a new timetable can move every name, lamp and window height on their next rebuild. This time the median
+  moved 4 cm (-1.15 to -1.11 m); check it again when routes change a lot. Route points off the map keep the terrain
+  guess, so each adds a zero to that median (101 of 1,242 here, about 10 cm of bias): measured-only would be better.
+- To see a bus where you want it in a browser test, set `__iso.buses.offsetMs` so the bus clock lands on a time
+  a trip passes that point (work it out from the trip's timeline and the shape's distances).

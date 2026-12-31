@@ -4,6 +4,7 @@ All notable user-facing changes to [Isometric Burlington](https://isoburlington.
 
 ## 2026-12-31
 
+- **Buses to Shelburne village and Essex**: `viewer/transit.json` rebuilt from GMT's feed of 29 Dec 2026 with the box widened to the new ground (`pipeline/transit.py`); route 6 now runs to Shelburne village and route 4 on from Five Corners to Essex Center (five weekday trips), at road heights measured from the new blocks (job `transit-h3`). Stops the feed gives no time are timed by distance.
 - **Six places in Essex**: Five Corners, Essex Junction Station, the Champlain Valley Exposition, GlobalFoundries Fab 9, Memorial Hall in Essex Center and the Essex Experience join the hand-picked places (`data/places.json`, rebuilt into `viewer/labels.json`).
 - **Names and night lights in Charlotte**: Street names, street lamps, lit windows, simulated cars and building taps now cover the Charlotte lake side (data boxes in `pipeline/labels.py`, `buildings.py` and `api/building.js` widened south to 44.25; `charlotte-west` added to `ext.WITH_OVERLAYS`). The two Charlotte places moved into `data/places.json`, the ferry dock pin moved to the end of Ferry Road, and a stray "Lake Champlain" label on land is dropped.
 - **Charlotte from all four sides**: Charlotte lake side view 3 (64 blocks) promoted from the `?ext` preview to the live map; the lake side is now drawn in every view.
