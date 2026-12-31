@@ -78,8 +78,9 @@
   `ext.WITH_OVERLAYS`, data boxes widened south to 44.25, viewer test R12 for Charlotte village), two places
   (village crossroads, ferry dock) in `data/places.json`.
   **Essex places live 2026-12-31 (R16):** Five Corners, the station, the fairgrounds, GlobalFoundries, Memorial Hall and
-  the Essex Experience in `data/places.json`. **Buses (R17) in progress:** `pipeline/transit.py` now reaches the new
-  ground; draft `data/transit_draft.json` measured by job `transit-h3`; the viewer's timetable follows in its own PR.
+  the Essex Experience in `data/places.json`. **Buses live 2026-12-31 (R17):** `viewer/transit.json` rebuilt from GMT's feed of
+  29 Dec 2026 and measured by job `transit-h3`: route 6 to Shelburne village, routes 2 and 4 to Five Corners and Essex
+  Center. No bus in that feed reaches Charlotte (the Middlebury link is not in it).
   New flaw in view 3: roughly 10 to 15 blocks show a smooth dark green field as a pond (worst: `0_36864`,
   `-16384_45056`, `-20480_36864`). The lake pin pins nothing there, so this one is the drawing model itself;
   see learnings. Still to do for Charlotte: redraw the flawed blocks on all views (no tool yet to redo named
