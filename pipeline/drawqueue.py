@@ -34,7 +34,23 @@ UNREADABLE = {"state": "unreadable"}     # storage answered with an error: not t
 
 
 def run_name(r):
-    return f"{r['area']}-a{r['angle']}"
+    return r.get("name") or f"{r['area']}-a{r['angle']}"
+
+
+def redo_blocks(r):
+    """The blocks a redo entry names, as colab_run.py wants them: "x_y,x_y". None when the entry is no redo."""
+    return ",".join(t.strip() for t in str(r["redo"]).split(",") if t.strip()) if "redo" in r else None
+
+
+def usable(r):
+    """A queue entry the queue may start. An ordinary side always is. A redo ("redo": "x_y,x_y", drawing named blocks
+    of that side again in place) must carry a "name" of its own, so its hours and log never mix with the first
+    drawing's, and a list that is only blocks. Names are plain words: they become bucket paths and shell words."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", str(run_name(r))):
+        return False
+    if "redo" not in r:
+        return True
+    return run_name(r) != f"{r['area']}-a{r['angle']}" and bool(re.fullmatch(r"-?\d+_-?\d+(,-?\d+_-?\d+)*", redo_blocks(r)))
 
 
 def drawn(p):
@@ -56,7 +72,7 @@ def decide(queue, progress, state, units, now, sessions=0):
     other sessions are open (a person drawing in the browser), still never two of its own at once."""
     if not queue.get("enabled"):
         return {"do": "idle", "run": None, "why": "the queue is switched off"}
-    runs = queue.get("runs", [])
+    runs = [r for r in queue.get("runs", []) if usable(r)]
     todo = [r for r in runs if (progress.get(run_name(r)) or {}).get("state") != "done"]
     if not todo:
         return {"do": "idle", "run": None, "why": "every queued run is drawn"}
@@ -125,6 +141,8 @@ def launch_code(r):
     py, name = "/content/isovenv/bin/python", run_name(r)
     args = [py, "-u", "/content/iso/pipeline/remote/colab_run.py", "--grid", "ext",
             "--area", r["area"], "--run", name, "--angle", str(r["angle"]), "--max-hours", str(r.get("max_hours", 10))]
+    if redo_blocks(r):
+        args.append("--redo=" + redo_blocks(r))
     tell = [py, "/content/iso/pipeline/remote/tell.py", "--run", name, "--log", "/content/draw.log"]
     watch = " ".join(tell + ["--watch", "60"]) + " > /content/tell.log 2>&1 &"
     return _session_code(f"""    subprocess.run('rm -rf /content/iso && git clone -q --depth 1 {REPO} /content/iso && bash /content/iso/pipeline/remote/colab_setup.sh > /content/setup.log 2>&1', shell=True, check=True)
@@ -235,8 +253,9 @@ def open_session(session, code, gpu=None, env=os.environ, colab=colab, on_made=l
         f.write_text(code)
         rc, out = colab("upload", "-s", session, str(keys), KEYS_AT)
         notes.append(f"upload: {rc} {public(out)}")
-        if rc == 0:    # the code runs for hours: leave after two minutes, the session keeps running it
-            rc, out = colab("exec", "-s", session, "--timeout", "0", "-f", str(f), timeout=120)
+        if rc == 0:    # the code runs for hours: leave after five minutes, the session keeps running it. Two minutes
+            # was once too short: a new machine printed nothing in that time and a good start was thrown away
+            rc, out = colab("exec", "-s", session, "--timeout", "0", "-f", str(f), timeout=300)
             notes.append(f"exec: {rc} {public(out)}")
             if TOOK in out:
                 return True, notes

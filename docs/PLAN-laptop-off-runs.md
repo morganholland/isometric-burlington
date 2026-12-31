@@ -99,6 +99,9 @@ To stop everything, set `"enabled": false`. After a halt for "three starts drew 
   others, never has two of its own at once, and the unit floor and start limits still hold.
 - R17 After every check, a holder attaches to the queue's own machine (by its saved name, from any computer) and
   stays attached until the next check's holder replaces it. No machine, or a machine that is gone: it does nothing.
+- R18 A queue entry may be a redo: `"redo": "x_y,x_y"` with a `"name"` of its own draws those blocks of that side
+  again in place (colab_run.py `--redo`). A redo with no name of its own, the first drawing's name, or a list that is
+  not only blocks is skipped, never started.
 
 ## Open points
 - Others report that a refused GPU start can leave a paid machine running that the tool's list shows only some
