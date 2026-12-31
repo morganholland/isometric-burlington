@@ -142,7 +142,7 @@ def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, str
     if base and draw_run == run_name:
         raise RuntimeError("give this run its own name: its hours and progress must not mix with the live map's")
     have = set(blocks) | base
-    redo = [tuple(b) for b in redo]
+    redo = list(dict.fromkeys(tuple(b) for b in redo))        # a block named twice is drawn once
     lat_key = lambda b: f"{prefix}latents/{draw_run}/a{angle}/{b[0]}_{b[1]}.pt"
     if redo:
         stray = [b for b in redo if b not in set(blocks)]
@@ -151,6 +151,8 @@ def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, str
         if store.get(f"runs/{run_name}/draw-a{angle}.json") is not None:
             raise RuntimeError(f"give this redo its own name: {run_name!r} is the run that first drew the view, and its hours and log must not mix")
         blocks = redo
+        # every piece of new ground in this view is drawn by now: the ones listed after this area lie around it too
+        have |= {tuple(b) for blks in grid["areas"].values() for b in blks.get(str(angle), [])}
     else:
         blocks = outward(blocks, base, BD.BLOCK)
     last = json.loads(store.get(f"runs/{run_name}/progress.json") or b"{}")
@@ -230,7 +232,7 @@ def _blocks(text):
         out = [tuple(int(v) for v in t.split("_")) for t in (t.strip() for t in text.split(",")) if t]
     except ValueError:
         out = [()]
-    if any(len(b) != 2 for b in out):
+    if not out or any(len(b) != 2 for b in out):
         raise argparse.ArgumentTypeError(f"blocks look like 4096_-8192,-4096_0, not {text!r}")
     return out
 

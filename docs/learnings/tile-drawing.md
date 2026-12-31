@@ -169,3 +169,6 @@
   did not list stays at that edge. List whole clusters.
 - Redo under a new run name and cut tiles under a new kind: hours and logs stay apart, and a year-long tile
   cache never shows the old picture.
+- Most blocks have a negative x, and argparse reads `--redo -4096_0` as an unknown option. Pass `--redo=-4096_0`.
+  The first test only tried a positive block; the reviewer found it.
+- One redo name finishes a block once, for good. Trying the same view again needs a new round number.

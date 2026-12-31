@@ -475,3 +475,31 @@ def test_r15_the_command_line_takes_the_blocks_to_redraw():
     assert CR.parse(["--area", "s", "--run", "r"]).redo == []
     with pytest.raises(SystemExit):
         CR.parse(["--area", "s", "--run", "r", "--redo", "4096"])
+    assert CR.parse(["--area", "s", "--run", "r", "--redo=-4096_0,4096_0"]).redo == [(-4096, 0), (4096, 0)]   # most blocks have a negative x
+    for blank in (" ", ","):
+        with pytest.raises(SystemExit):
+            CR.parse(["--area", "s", "--run", "r", "--redo=" + blank])     # nothing named must not turn into an ordinary run
+
+
+def test_r15_the_notebook_names_each_redo_round_and_passes_blocks_that_start_with_a_minus():
+    nb = json.loads((ROOT / "notebooks" / "colab_extend.ipynb").read_text())
+    src = "".join("".join(c["source"]) for c in nb["cells"])
+    assert "REDO = ''  " in src and "REDO = REDO.strip()" in src and "['--redo=' + REDO] if REDO else []" in src
+    assert "f'-redo{REDO_ROUND}' if REDO else ''" in src
+    for c in nb["cells"]:
+        if c["cell_type"] == "code":
+            compile("".join(l for l in "".join(c["source"]).splitlines(keepends=True) if not l.startswith("!")), "cell", "exec")
+
+
+def test_r15_a_block_named_twice_is_drawn_once_and_a_later_piece_next_door_counts_as_a_neighbour(edge, monkeypatch):
+    store, _, go = edge
+    go()
+    two = {**EXT, "areas": {**EXT["areas"], "later": {"0": [[3 * B, 0]]}}}
+    store["renders/a0/3072_0.png"] = png(blocky(5).convert("RGBA"))
+    seen = []
+    real = BD.draw_block
+    monkeypatch.setattr(BD, "draw_block", lambda m, st, run, a, bx, by, have, *r, **k: seen.append(set(have)) or real(m, st, run, a, bx, by, have, *r, **k))
+    res = CR.run(store, lambda: CD.FakeModel(), "s", "shel-a0-redo1", grid=two, draw_run="map2", base={(0, 0)}, redo=[(2 * B, 0), (2 * B, 0)],
+                 window_model=Windows, pin_water=lambda *a, **k: None)
+    assert res["drawn_now"] == 1 and res["blocks"] == 1
+    assert (3 * B, 0) in seen[0]                                 # its render fills the margin instead of a mirror

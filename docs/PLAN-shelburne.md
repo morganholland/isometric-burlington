@@ -205,7 +205,7 @@ no existing block changes. New blocks are rendered to the same `renders/a<angle>
 ### Slice 5: go live (on Morgan's word)
 - R14 `data/grid.json` gains the new blocks and outline; tiles job with the new kind; deploy; real-browser check.
 - R15 A block of new ground whose drawing came out wrong can be drawn again in place: `colab_run.py --redo x_y,x_y`
-  under a run name of its own (the notebook's `REDO` line adds `-redo`). Only blocks of the area, never the live
+  under a run name of its own (the notebook's `REDO` line adds `-redo<round>`; a second try at a view takes the next `REDO_ROUND`). Only blocks of the area, never the live
   map; each block's first picture and latents are copied to `redo-backup/` before they are overwritten; a block
   still waiting its turn does not pin the one being drawn; a second session carries on from `redo-a<view>.json`.
   Afterwards cut the tiles under a new kind (`...-2`), because tiles are cached for a year.
