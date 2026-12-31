@@ -2,6 +2,10 @@
 
 All notable user-facing changes to [Isometric Burlington](https://isoburlington.com/) are recorded here and in the **Changes** section of [`viewer/how.html`](viewer/how.html) (newest first).
 
+## 2026-12-31
+
+- **Live Vermont sky & water alchemy, 1929 Trolley History, Brass Loupe, Peephole Duel, Snowplow Scramble, Night Owl stamps & Two-Way Lake Effect Portal**: Added the edge-cached `/api/vermont-live` endpoint aggregating NOAA SWPC Kp aurora curtains, USGS Winooski River discharge and Lake Champlain temperature/level, NOAA NDBC Colchester Reef mid-lake wind, and CelesTrak ISS orbital flyovers with honest Live vs Simulated badges, plus SunCalc Moon-Path reflections, the April 8, 2024 Total Solar Eclipse (`#m=eclipse`), and a UTC-synced Marching Lake-Effect Squall Wall (`#m=squall`). Added two-way Lake Effect portal upgrades (time/mood/season/moment passthrough, Drop a Bottle/Crate link builder, and incoming `&gull=<b64>` 30s looping gull flight ribbons), Peephole Duel (`#peep=<b64>` Daily + Create-a-Crop), Snowplow Scramble (`#storm=YYYYMMDD` 90s OSM-graph blizzard plow toy), 1929 Trolley & Disappearing City (`#y=1929` archival time machine with vintage yellow streetcars and 8 clickable sepia newspaper pins), Midnight Burlington Night Owl vignettes & `localStorage` stamp card (`#m=arthop`, `#m=firepits`), real Sun-Dial cast shadows plus a draggable circular Brass Time-Slice Loupe (Winter, Night, 1895), and stereo-panned Web Audio winter lake ice chirps and close-zoom downtown folk plucks.
+
 ## 2026-12-30
 
 - **Fly as a Gull bridge & close-up street sharpness**: Upgraded the header Fly as a Gull control (with 44px+ mobile touch targets and zero overlap) to open Lake Effect (`flyburlington.com`) at the exact WGS84 lat/lon of the current map center across all four angles, and added a crisp high-zoom vector street detail overlay (`viewer/closeup.js`, toggleable in the Layers panel) that fades in smoothly when zoomed close to render painted zebra crosswalks, stop bars, lane centerlines, curb edges, illustrated parked cars, and sidewalk planters aligned to OpenStreetMap street geometry with building occlusion and day/night/winter lighting.

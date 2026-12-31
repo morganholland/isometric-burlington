@@ -48,6 +48,7 @@
 <div id="golden" aria-hidden="true"></div>
 <div id="night" aria-hidden="true"></div>
 <canvas id="closeup" aria-hidden="true"></canvas>
+<canvas id="shadows" aria-hidden="true"></canvas>
 <canvas id="water" aria-hidden="true"></canvas>
 <canvas id="heights" aria-hidden="true"></canvas>
 <canvas id="lights" aria-hidden="true"></canvas>
@@ -58,6 +59,8 @@
 <canvas id="planes" aria-hidden="true"></canvas>
 <div id="bus-tip" class="card" hidden><span class="sw"></span><div><b></b><div class="long"></div><div class="until"></div></div></div>
 <canvas id="fx" aria-hidden="true"></canvas>
+<canvas id="toys" aria-hidden="true"></canvas>
+<div id="loupe-handle" class="loupe-handle" role="slider" tabindex="0" aria-label="Drag Brass Time-Slice Loupe across the map" hidden></div>
 
 <header class="card brand">
   <div class="brand-main">
@@ -212,6 +215,20 @@
         <span id="hunt-best" class="mono-val"></span>
       </div>
     </div>
+    <div class="toys-box">
+      <h2>Map games &amp; Night Owl</h2>
+      <div class="toys-grid">
+        <button id="peep-open" class="hunt-secondary" type="button">🔍 Peephole Duel</button>
+        <button id="plow-open" class="hunt-secondary" type="button">🚜 Snowplow 90s</button>
+      </div>
+      <div class="owl-box">
+        <div class="hunt-box-head">
+          <span class="owl-title">🦉 Night Owl Stamps</span>
+          <span id="owl-count" class="mono-val">0 / 4</span>
+        </div>
+        <div id="owl-picks" class="owl-picks"></div>
+      </div>
+    </div>
   </div>
   <h2>Places worth a look</h2>
   <ul></ul>
@@ -307,7 +324,128 @@
   <p class="bldg-src"></p>
 </section>
 
+<section id="peep-bar" class="card peep-bar" aria-label="Peephole Duel" hidden>
+  <button id="peep-close" class="about-close" type="button" aria-label="Close Peephole Duel">×</button>
+  <div class="tour-head">
+    <span id="peep-label" class="eyebrow">Peephole Duel</span>
+    <span id="peep-tries" class="tour-count">Try 1 / 3</span>
+  </div>
+  <div class="peep-tabs" role="group" aria-label="Peephole mode">
+    <button id="peep-tab-play" type="button" aria-pressed="true">Daily Peephole</button>
+    <button id="peep-tab-make" type="button" aria-pressed="false">Create a Crop</button>
+  </div>
+  <div id="peep-play-pane" class="peep-pane">
+    <div class="peep-crop-wrap"><canvas id="peep-crop" width="180" height="180" aria-label="Circular map peephole clue"></canvas></div>
+    <p id="peep-hint" class="hunt-hint-text" hidden></p>
+    <p id="peep-feedback" class="hunt-feedback" aria-live="polite">Tap the map where this 180px circle came from.</p>
+    <div id="peep-done" class="hunt-done" hidden>
+      <div id="peep-grid" class="hunt-grid"></div>
+      <div class="tour-nav">
+        <button id="peep-share" type="button" class="btn-primary">Copy Scorecard</button>
+        <button id="peep-again" type="button">Random Spot</button>
+      </div>
+    </div>
+  </div>
+  <div id="peep-make-pane" class="peep-pane" hidden>
+    <p class="mk-help">Pan and zoom to any secret Burlington spot, add an optional clue, then snap a challenge link for friends.</p>
+    <label class="mk-field"><span>Optional clue</span><input id="peep-make-hint" maxlength="60" placeholder="Hint: brick walk near a steeple"></label>
+    <div class="tour-nav">
+      <button id="peep-snap-link" type="button" class="btn-primary">Snap &amp; Copy Link</button>
+      <button id="peep-test-own" type="button">Preview Crop</button>
+    </div>
+    <input id="peep-url" readonly aria-label="Peephole challenge link" hidden>
+  </div>
+</section>
+
+<section id="plow-bar" class="card plow-bar" aria-label="Snowplow Scramble" hidden>
+  <button id="plow-close" class="about-close" type="button" aria-label="Exit Snowplow Scramble">×</button>
+  <div class="tour-head">
+    <span id="plow-label" class="eyebrow">Snowplow Scramble</span>
+    <span id="plow-timer" class="mono-val">90s</span>
+    <span id="plow-score" class="mono-val">0 pts</span>
+  </div>
+  <p id="plow-status" class="hunt-feedback" aria-live="polite">Drag across snowdrifts to plow lanes and unstick buses!</p>
+  <div class="plow-stats">
+    <span id="plow-unstuck">0 unstuck</span>
+    <span id="plow-lanes">0 lanes</span>
+    <span id="plow-waves">0 green waves</span>
+  </div>
+  <div class="tour-nav">
+    <button id="plow-toggle-drag" type="button" class="btn-primary" aria-pressed="true">Plow Active</button>
+    <button id="plow-restart" type="button">Restart</button>
+    <button id="plow-share" type="button" hidden>Copy Score</button>
+  </div>
+</section>
+
+<section id="history-bar" class="card history-bar" aria-label="1929 Trolley and Disappearing City" hidden>
+  <button id="history-close" class="about-close" type="button" aria-label="Close 1929 Trolley history mode">×</button>
+  <div class="era-head">
+    <span class="eyebrow">1929 Trolley &amp; Disappearing City</span>
+  </div>
+  <div class="history-presets" role="group" aria-label="Era presets">
+    <button type="button" data-year="1895" aria-pressed="false">1895</button>
+    <button type="button" data-year="1929" aria-pressed="true">1929</button>
+    <button type="button" data-year="1960" aria-pressed="false">1960</button>
+    <button type="button" data-year="2026" aria-pressed="false">Today</button>
+  </div>
+  <div class="era-year-row">
+    <strong id="history-year">1929</strong>
+    <span id="history-summary" class="era-milestone"></span>
+  </div>
+  <input type="range" id="history-scrub" min="1880" max="2026" step="1" value="1929" aria-label="Time machine year slider">
+  <div class="era-actions">
+    <span class="era-src">Newer buildings ghost to sepia blueprints. Tap any pin.</span>
+    <button id="history-share" type="button" class="mini-link-btn">Copy #y link</button>
+  </div>
+</section>
+
+<section id="news-card" class="card news-card" role="dialog" aria-modal="false" aria-labelledby="news-headline" hidden>
+  <button id="news-close" class="about-close" type="button" aria-label="Close archival clipping">×</button>
+  <p class="news-masthead">BURLINGTON FREE PRESS ARCHIVE</p>
+  <p id="news-date" class="news-date"></p>
+  <h2 id="news-headline"></h2>
+  <p id="news-body"></p>
+</section>
+
+<section id="bottle-modal" class="card studio bottle-modal" role="dialog" aria-modal="false" aria-labelledby="bottle-title" hidden>
+  <button id="bottle-close" class="about-close" type="button" aria-label="Close Drop a Bottle">×</button>
+  <p class="eyebrow">Two-Way Portal to Lake Effect</p>
+  <h2 id="bottle-title">Drop a Bottle or Crate</h2>
+  <p class="mk-help">Places a note at your current map center and opens Lake Effect right above it.</p>
+  <div class="peep-tabs" role="group" aria-label="Drop container type">
+    <button id="bottle-kind-bottle" type="button" aria-pressed="true">🍾 Bottle</button>
+    <button id="bottle-kind-drop" type="button" aria-pressed="false">📦 Supply Crate</button>
+  </div>
+  <div id="bottle-presets" class="bottle-presets"></div>
+  <label class="mk-field"><span>Message or 1-line riddle</span><input id="bottle-msg" maxlength="100" placeholder="Maple creemee waiting on Church Street"></label>
+  <div class="studio-actions">
+    <button id="bottle-copy" type="button" class="btn-secondary">Copy Link</button>
+    <a id="bottle-launch" class="btn-primary bottle-launch" href="https://flyburlington.com/" target="_blank" rel="noopener">Drop in Lake Effect ↗</a>
+  </div>
+</section>
+
+<section id="loupe-bar" class="card loupe-bar" aria-label="Brass Time-Slice Loupe controls" hidden>
+  <span class="eyebrow">Brass Loupe</span>
+  <div class="loupe-modes" role="group" aria-label="Loupe lens slice">
+    <button type="button" data-loupe="winter" aria-pressed="true">Winter</button>
+    <button type="button" data-loupe="night" aria-pressed="false">Night</button>
+    <button type="button" data-loupe="1895" aria-pressed="false">1895</button>
+  </div>
+  <button id="loupe-close" type="button" class="mini-link-btn" aria-label="Close Brass Loupe">Close</button>
+</section>
+
 <section id="layers" class="card panel layers-panel" hidden>
+  <fieldset class="vt-live-box"><legend>Live Vermont <span id="vt-badge" class="vt-badge">Simulated</span></legend>
+    <div id="vt-metrics" class="vt-metrics">Connecting to NOAA, USGS &amp; ISS...</div>
+    <div class="moment-pills" role="group" aria-label="Preview live sky and night moments">
+      <button type="button" data-moment="eclipse" aria-pressed="false">Eclipse '24</button>
+      <button type="button" data-moment="aurora" aria-pressed="false">Aurora</button>
+      <button type="button" data-moment="squall" aria-pressed="false">Squall</button>
+      <button type="button" data-moment="arthop" aria-pressed="false">Art Hop</button>
+      <button type="button" data-moment="firepits" aria-pressed="false">Firepits</button>
+      <button type="button" data-moment="" aria-pressed="true">Normal</button>
+    </div>
+  </fieldset>
   <fieldset><legend>Time of day</legend>
     <label><input type="radio" name="time" value="live" checked> Burlington's clock</label>
     <label><input type="radio" name="time" value="day"> Always day</label>
@@ -355,13 +493,17 @@
     <label><input type="checkbox" id="show-buses" checked> Buses and the Amtrak train (timetable)</label>
     <label><input type="checkbox" id="show-planes" checked> Planes (live)</label>
     <label><input type="checkbox" id="show-moments" checked> Fireworks, Champ, holiday lights</label>
+    <label><input type="checkbox" id="show-shadows"> Sun-dial cast shadows</label>
+    <label><input type="checkbox" id="show-loupe"> Brass Time-Slice Loupe</label>
+    <label><input type="checkbox" id="show-history"> 1929 Trolley &amp; Disappearing City</label>
     <label><input type="checkbox" id="show-heights"> Building heights map</label>
-    <label><input type="checkbox" id="show-eras"> Historic era map (1800–2026)</label>
+    <label><input type="checkbox" id="show-eras"> Historic era map (1800-2026)</label>
   </fieldset>
-  <button id="studio-open" class="studio-open" type="button">🖼 Open Postcard Studio…</button>
+  <button id="studio-open" class="studio-open" type="button">🖼 Open Postcard Studio...</button>
+  <button id="bottle-open" class="studio-open" type="button">🍾 Drop a Bottle / Crate in Lake Effect</button>
 </section>
 
-<footer class="status card"><span id="status">Burlington</span><span class="credit-short">Imagery © Google</span><span class="credit"><a class="by" href="https://morgz.org" target="_blank" rel="noopener">by morgz.org</a> · <a class="by" href="./how.html">About</a> · <a class="by tip-inline" href="https://venmo.com/morgan-holland?txn=pay&amp;note=Isometric%20Burlington%20%E2%98%95" target="_blank" rel="noopener">☕ Tip</a><span class="tip-sep"> · </span>Imagery © Google · Cesium ion · Qwen · © OSM · NWS · GMT &amp; Amtrak · adsb.lol</span></footer>
+<footer class="status card"><span id="status">Burlington</span><span class="credit-short">Imagery © Google</span><span class="credit"><a class="by" href="https://morgz.org" target="_blank" rel="noopener">by morgz.org</a> · <a class="by" href="./how.html">About</a> · <a class="by tip-inline" href="https://venmo.com/morgan-holland?txn=pay&amp;note=Isometric%20Burlington%20%E2%98%95" target="_blank" rel="noopener">☕ Tip</a><span class="tip-sep"> · </span>Imagery © Google · Cesium ion · Qwen · © OSM · NWS · NOAA · USGS · GMT &amp; Amtrak · adsb.lol</span></footer>
 <script type="module" src="./app.js"></script>
 </body>
 </html>

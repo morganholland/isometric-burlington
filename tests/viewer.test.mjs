@@ -36,6 +36,15 @@ async function open(opts) {
   await page.route('**/api/flights', r => r.fulfill({ json: { now: Date.now(), ac: [
     { id: 'a1b2c3', flight: 'JBU1234', type: 'A320', lat: 44.4759, lon: -73.2121, altFt: 3000, ground: false, gs: 160, track: 15, vr: -700, age: 1 },
   ] } }));
+  // live Vermont environmental feed also comes from a serverless function: answer deterministically
+  await page.route('**/api/vermont-live', r => r.fulfill({ json: {
+    now: Date.now(), mode: 'live',
+    aurora: { kp: 2.3, active: false, live: true },
+    river: { site: '04290500', cfs: 1600, flowScale: 1.0, live: true },
+    lake: { site: '04294500', elevFt: 95.8, tempC: 14.0, tempF: 57, freezeRisk: false, live: true },
+    reef: { station: 'CLLV1', windMph: 8.5, gustMph: 11.0, windDeg: 270, live: true },
+    iss: { name: 'ISS (ZARYA)', epoch: new Date().toISOString(), meanMotion: 15.495, inclinationDeg: 51.64, raanDeg: 210, argPerigeeDeg: 80, meanAnomalyDeg: 40, live: true },
+  } }));
   // snow lying at BTV (Open-Meteo): none unless a test says otherwise
   await page.route('**/api.open-meteo.com/**', r => r.fulfill({ json: { current: { snow_depth: snowDepth ?? 0 } } }));
   if (at) await page.clock.setFixedTime(new Date(at));   // a test whose result depends on the hour or the season
@@ -2087,4 +2096,51 @@ test('Fly as a Gull bridge tracks exact map center across all 4 angles and close
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('mega-pack: Eclipse, 1929 Trolley History, Brass Loupe, Peephole Duel, Snowplow Scramble, and Drop a Bottle work cleanly', async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1360, height: 860 }, hash: '#y=1929' });
+
+  // 1929 Trolley & Disappearing City opens from #y=1929 with archival newspaper pins
+  await page.waitForSelector('#history-bar:not([hidden])');
+  assert.equal(await page.textContent('#history-year'), '1929');
+  await page.waitForFunction(() => window.__iso.state.history.markers.length === 8, null, { timeout: 10000 });
+  await page.click('.news-pin >> nth=0');
+  await page.waitForSelector('#news-card:not([hidden])');
+  await page.click('#news-close');
+  await page.click('#history-close');
+
+  // Eclipse 2024 moment & Drop a Bottle modal inside Layers
+  await page.click('#layers-btn');
+  await page.click('.moment-pills button[data-moment="eclipse"]');
+  await page.waitForFunction(() => document.querySelector('#status').textContent.includes('Total Eclipse'));
+  await page.click('#bottle-open');
+  await page.waitForSelector('#bottle-modal:not([hidden])');
+  const bottleHref = await page.getAttribute('#bottle-launch', 'href');
+  assert.match(bottleHref, /^https:\/\/flyburlington\.com\/\?.*bottle=/);
+  await page.click('#bottle-close');
+
+  // Brass Time-Slice Loupe opens and switches slice modes
+  await page.evaluate(() => window.__iso.setLoupeMode(true, 'winter'));
+  await page.waitForSelector('#loupe-bar:not([hidden])');
+  await page.click('#loupe-bar button[data-loupe="night"]');
+  assert.equal(await page.evaluate(() => window.__iso.state.loupe.mode), 'night');
+  await page.click('#loupe-close');
+
+  // Peephole Duel opens with 180px circular crop
+  await page.evaluate(() => window.__iso.startPeephole('daily'));
+  await page.waitForSelector('#peep-bar:not([hidden])');
+  const cropBox = await page.locator('#peep-crop').boundingBox();
+  assert.ok(cropBox && Math.round(cropBox.width) === 180 && Math.round(cropBox.height) === 180);
+  await page.click('#peep-close');
+
+  // Snowplow Scramble loads real OSM street segments
+  await page.evaluate(() => window.__iso.startSnowplow('20261231'));
+  await page.waitForSelector('#plow-bar:not([hidden])');
+  await page.waitForFunction(() => window.__iso.state.plow && window.__iso.state.plow.segments.length >= 12, null, { timeout: 10000 });
+  await page.click('#plow-close');
+
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 

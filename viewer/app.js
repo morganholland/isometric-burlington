@@ -4,7 +4,7 @@ import { unpackNames } from './names.js';
 import grid from './grid-lite.json';
 import extGrid from './ext-lite.json';
 import { latLonToPx, llaToEnu, pxToEnu, enuToPx, enuToLla, GRID, GROUND_U, dampenPoint } from './geo.js';
-import { skyState, seasonFor, minutesToOffsetMs, formatMinutes, fetchWeather, sunset } from './sky.js';
+import { skyState, seasonFor, moonState, eclipseState, auroraIntensity, issPositionAt, fetchVermontLive, minutesToOffsetMs, formatMinutes, fetchWeather, sunset } from './sky.js';
 import { FrameLoop } from './loop.js';
 import { PanelManager } from './panels.js';
 import { buildLocalIndex, searchLocal, mergeSearchResults } from './search.js';
@@ -24,9 +24,22 @@ import { HUNT_THEMES, pickHuntDeck, dailyDateKey, dailyHuntDeck, evaluateGuess, 
 import { correction } from './fix.js';
 import { groundU, indexBuildings, hitBuilding, lookupPoint, describeBuilding, prismGeometry } from './buildings.js';
 import { encodeList, decodeList, LINK_MAX, LIMITS } from './lists.js';
-import { viewHash, readViewHash, readList, listAngle, readMoment, readScrub, readSeason, readWeather, readFollow, readHunt, flyGullUrlForView, shareLink, snapshot, deliver } from './share.js';
+import {
+  viewHash, readViewHash, readList, listAngle, readMoment, readScrub, readSeason, readWeather, readFollow, readHunt,
+  readHistoryYear, readPeephole, readStorm, readLoupe, readGullPath,
+  flyGullUrlForView, bottleDropUrl, BOTTLE_PRESETS, shareLink, snapshot, deliver,
+} from './share.js';
 import { captureBaseCanvas, renderFramedCanvas, exportCanvas } from './studio.js';
-import { MomentLayer, groundSnow, fetchSnowDepth, FW_SITE, CHAMP_SPOTS } from './moments.js';
+import { MomentLayer, groundSnow, fetchSnowDepth, FW_SITE, CHAMP_SPOTS, NIGHT_OWL_VIGNETTES, loadNightOwlStamps, stampNightOwl, nightOwlProgress } from './moments.js';
+import {
+  PEEPHOLE_APERTURES, PEEPHOLE_SPOTS, encodePeephole, decodePeephole,
+  dailyPeepholeChallenge, peepholeTargetEnu, evaluatePeepholeGuess, renderPeepholeCrop, formatPeepholeScorecard,
+} from './peephole.js';
+import {
+  stormDateKey, dailyStormSeed, createSnowplowState, plowSweep, stepSnowplow, drawSnowplowOverlay, formatSnowplowScorecard,
+} from './snowplow.js';
+import { NEWSPAPER_PINS, drawHistoryOverlay, historySummary } from './history.js';
+import { drawSunShadows, drawBrassLoupe } from './loupe.js';
 import { initTracking, track } from './track.js';
 import { afterTiles, afterNames } from './later.js';
 import { again, retryTiles } from './retry.js';
@@ -48,12 +61,19 @@ const $ = s => document.querySelector(s);
 const state = {
   angle: 0, manifest: null, layer: null, detail: null, outline: null,
   timeMode: 'live', seasonMode: 'auto', weatherMode: 'live', weather: null,
+  vtLive: null, iss: null,
   marker: null, snowDepth: null, moment: null,
   scrubMin: null, timelapse: false,
   follow: null,         // { kind: 'bus' | 'plane' | 'boat', id, trip, si, color, name }
   tour: null,           // { tour, index }
   showHeights: false,
+  showShadows: false,
   showEras: false, eraYear: 2026, eraPlaying: false, eraYears: null, eraExact: false,
+  history: { on: false, year: 1929, markers: [] },
+  loupe: { on: false, mode: 'winter', x: 0, y: 0, r: 108 },
+  peep: null,
+  plow: null, plowDrag: true, plowDateKey: null,
+  gullPath: null,
   hunt: null,           // { deck, index, score, attempts, usedHint, resolved, results, marker }
 };
 
@@ -74,12 +94,14 @@ const map = L.map('map', {
 // the paper grain, golden wash and night tint sit over the drawing, era/height fills in normal blend above them,
 // night lights in screen blend above that, names above those, and place pins (Leaflet's marker pane, 600) on top
 map.createPane('detail').style.zIndex = 235; // high-zoom crisp vector street details directly over tiles, under snow/tint/cars/names
+map.createPane('shadows').style.zIndex = 238; // real solar building cast shadows
 map.createPane('snow').style.zIndex = 240;   // snow lying on the ground: lightens the drawing, under the night tint
 map.createPane('tint').style.zIndex = 250;
 map.createPane('eras').style.zIndex = 280;   // building era and height fills: normal blend so colors stay vivid by day and night
 map.createPane('glow').style.zIndex = 300;   // what is lit at night: over the tint, under the names
 map.createPane('ink').style.zIndex = 450;
 map.getPane('detail').append($('#closeup'));
+map.getPane('shadows').append($('#shadows'));
 map.getPane('snow').append($('#snowcover'));
 map.getPane('tint').append($('#paper'), $('#golden'), $('#night'));
 map.getPane('eras').append($('#heights'));
@@ -206,8 +228,10 @@ function showAngle(a, centerPx, zoom) {
   closeup.draw();
   cars.aim();
   drawHeights();
+  drawShadows();
   if (places.list.length) drawPlaces();
   drawVisitorPins();
+  drawNewspaperPins();
   drawBuildingOutline();
   if (state.follow) state.follow.snapNext = true;
   saveHash();
@@ -250,14 +274,29 @@ function saveHash() {
     time: state.timeMode, moment: state.moment, list: vlist.code,
     scrub: state.scrubMin, season: state.seasonMode, weather: state.weatherMode,
     follow: followHashValue(),
+    year: state.history.on ? state.history.year : null,
+    loupe: state.loupe.on ? state.loupe.mode : null,
   }));
+}
+function currentPortalExtra() {
+  const extra = {};
+  if (state.timeMode !== 'live') extra.time = state.timeMode;
+  else if (state.scrubMin != null) {
+    const hh = String(Math.floor(state.scrubMin / 60)).padStart(2, '0');
+    const mm = String(Math.round(state.scrubMin % 60)).padStart(2, '0');
+    extra.time = `${hh}:${mm}`;
+  }
+  if (state.weatherMode !== 'live' && state.weatherMode !== 'clear') extra.mood = state.weatherMode;
+  if (state.seasonMode !== 'auto') extra.season = state.seasonMode;
+  if (state.moment) extra.moment = state.moment;
+  return Object.keys(extra).length ? extra : null;
 }
 function updateFlyBtvLink() {
   const link = $('#fly-btv');
   if (!link || !map._loaded) return;
   const [x, y] = toPx(map.getCenter());
   const u = towns.groundAt(state.angle, x, y);
-  link.href = flyGullUrlForView(state.angle, x, y, u, null);
+  link.href = flyGullUrlForView(state.angle, x, y, u, null, currentPortalExtra());
 }
 map.on('moveend', () => { if (!state.follow) { saveHash(); updateFlyBtvLink(); } });
 for (const ev of ['pointerdown', 'focus', 'click', 'auxclick']) {
@@ -963,7 +1002,11 @@ loop.add('director', {
 function showTip() {
   const tip = $('#bus-tip');
   let d = tipAt && planes.on && planes.hit(tipAt.x, tipAt.y), layer = planes, key = d && d.a.id;
-  if (!d) { d = tipAt && moments.on && moments.hit(tipAt.x, tipAt.y); layer = moments; key = d && 'champ'; }
+  if (!d) {
+    d = tipAt && (moments.on || moments.gullPath) && moments.hit(tipAt.x, tipAt.y);
+    layer = moments;
+    key = d && (d.iss ? 'iss' : d.gull ? 'gull' : d.owl ? `owl:${d.owl.id}` : 'champ');
+  }
   if (!d) { d = tipAt && buses.on && buses.data && buses.hit(tipAt.x, tipAt.y); layer = buses; key = d && d.b.trip; }
   if (!d) { d = tipAt && water.on && water.hit(tipAt.x, tipAt.y); layer = water; key = d && `boat:${d.v.id}`; }
   if (!d) {
@@ -992,9 +1035,26 @@ function showTip() {
 }
 function busTip(e) { tipAt = e.containerPoint; showTip(); }
 map.on('click', e => {
+  if (state.peep && state.peep.tab === 'play' && !state.peep.done) { handlePeepGuess(e.latlng); return; }
   if (state.hunt && !state.hunt.done && !state.hunt.resolved) { handleHuntGuess(e.latlng); return; }
   const { x, y } = e.containerPoint;
-  if (moments.on && moments.hit(x, y)) { track('champ_tapped'); return; }
+  const mh = (moments.on || moments.gullPath) && moments.hit(x, y);
+  if (mh) {
+    if (mh.owl) {
+      const res = stampNightOwl(mh.owl.id);
+      renderNightOwlMenu();
+      const prog = nightOwlProgress(res.stamps);
+      toast(res.added ? `Night Owl stamped: ${mh.owl.name} (${prog.count}/${prog.total})` : `${mh.owl.name} · already stamped (${prog.count}/${prog.total})`);
+      if (res.added) audio.playChime();
+    } else if (mh.iss) {
+      toast(`${mh.info?.name || 'ISS'} · ${mh.info?.altKm || 420} km · ${mh.info?.live ? 'Live CelesTrak GP' : 'Simulated orbit'}`);
+    } else if (mh.gull) {
+      toast('Replaying Lake Effect gull flight over Burlington');
+    } else {
+      track('champ_tapped');
+    }
+    return;
+  }
   const ph = planes.on && planes.hit(x, y);
   if (ph) { startFollow('plane', ph); return; }
   const bh = buses.on && buses.data && buses.hit(x, y);
@@ -1374,9 +1434,9 @@ map.on('mousemove', e => {
   }
 });
 
-const busyElsewhere = () => panels.anyOpen(['place', 'placesList', 'mklist', 'fix', 'about', 'layers', 'studio', 'hunt']);
+const busyElsewhere = () => panels.anyOpen(['place', 'placesList', 'mklist', 'fix', 'about', 'layers', 'studio', 'hunt', 'peep', 'plow', 'bottle', 'news']);
 async function openBuilding(cx, cy) {
-  if (map.getZoom() < -1.5 || busyElsewhere() || state.hunt) return;
+  if (map.getZoom() < -1.5 || busyElsewhere() || state.hunt || state.peep || state.plow) return;
   const [x, y] = toPx(map.containerPointToLatLng([cx, cy]));
   if (!onMap(state.angle, x, y)) return;
   const seq = ++bldg.seq, angle = state.angle;
@@ -1418,15 +1478,15 @@ async function lookUp(seq, angle, x, y) {
 }
 $('#bldg-close').addEventListener('click', () => closeBuilding(true));
 map.on('click', e => {
-  if (state.hunt) return;
+  if (state.hunt || state.peep || state.plow) return;
   const { x, y } = e.containerPoint;
   clearTimeout(bldg.timer);
   if (panels.anyOpen(['place', 'layers', 'placesList'])) {
     panels.close('place'); panels.close('placesList'); panels.close('layers');
     return;
   }
-  if (map.getZoom() < -1.5 || !$('#mklist').hidden || !$('#fix').hidden || !$('#studio').hidden) return;
-  if ((planes.on && planes.hit(x, y)) || (moments.on && moments.hit(x, y)) || (buses.on && buses.data && buses.hit(x, y)) || (water.on && water.hit(x, y))) return;
+  if (map.getZoom() < -1.5 || !$('#mklist').hidden || !$('#fix').hidden || !$('#studio').hidden || !$('#bottle-modal').hidden || !$('#news-card').hidden) return;
+  if ((planes.on && planes.hit(x, y)) || ((moments.on || moments.gullPath) && moments.hit(x, y)) || (buses.on && buses.data && buses.hit(x, y)) || (water.on && water.hit(x, y))) return;
   const lakePt = water.screenToLakeEnu(x, y);
   if (lakePt && isOpenWater(lakePt[0], lakePt[1], 16)) return;
   bldg.timer = setTimeout(() => openBuilding(x, y), 300);
@@ -1507,6 +1567,7 @@ document.querySelectorAll('input[name=season]').forEach(i => i.addEventListener(
   state.seasonMode = i.value;
   applySky();
   saveHash();
+  updateFlyBtvLink();
 }));
 
 function updateSpatialAudio() {
@@ -1515,9 +1576,10 @@ function updateSpatialAudio() {
   const [e, n] = pxToEnu(state.angle, x, y, GROUND_U);
   const w = state.weatherMode === 'live' ? (state.weather || { kind: 'clear', windMph: 6 }) : { kind: state.weatherMode, windMph: 8 };
   audio.update({
-    e, n, zoom: map.getZoom(),
+    e, n, zoom: map.getZoom(), angle: state.angle,
     weather: w.kind, windMph: w.windMph,
     snow: +getComputedStyle(document.documentElement).getPropertyValue('--snow') || 0,
+    lakeTempC: state.vtLive?.lake?.tempC ?? null,
     night: +getComputedStyle(document.documentElement).getPropertyValue('--night') || 0,
     planesNearby: planes.drawn.length,
   });
@@ -1530,15 +1592,38 @@ $('#sound-btn').addEventListener('click', () => {
   else toast('Soundscape muted');
 });
 
+function renderVermontLiveCard() {
+  const badge = $('#vt-badge');
+  const box = $('#vt-metrics');
+  const vt = state.vtLive;
+  if (!badge || !box || !vt) return;
+  const liveLabel = vt.mode === 'live' ? 'Live' : vt.mode === 'partial' ? 'Partial Live' : 'Simulated';
+  badge.textContent = liveLabel;
+  badge.classList.toggle('live', vt.mode === 'live' || vt.mode === 'partial');
+  const parts = [];
+  if (vt.aurora?.kp != null) parts.push(`Kp ${vt.aurora.kp}`);
+  if (vt.river?.cfs != null) parts.push(`Winooski ${vt.river.cfs.toLocaleString()} cfs`);
+  if (vt.reef?.windMph != null) parts.push(`Reef ${Math.round(vt.reef.windMph)} mph`);
+  if (vt.lake?.tempF != null) parts.push(`Lake ${vt.lake.tempF}°F`);
+  box.textContent = parts.join(' · ') || 'Vermont sensors ready';
+}
+
 function applySky() {
   const simDate = state.scrubMin != null ? new Date(Date.now() + minutesToOffsetMs(state.scrubMin)) : new Date();
   const sky = skyState(simDate);
-  const night = state.timeMode === 'day' ? 0 : state.timeMode === 'night' ? 1 : sky.night;
-  const golden = state.timeMode === 'live' ? sky.golden : 0;
+  const moon = moonState(simDate);
+  const ecl = eclipseState(state.moment === 'eclipse');
+  let night = state.timeMode === 'day' ? 0 : state.timeMode === 'night' ? 1 : sky.night;
+  let golden = state.timeMode === 'live' ? sky.golden : 0;
+  if (ecl.active) {
+    night = Math.max(night, ecl.night);
+    golden = ecl.golden;
+  }
   document.documentElement.style.setProperty('--night', night.toFixed(3));
   document.documentElement.style.setProperty('--golden', golden.toFixed(3));
   // Place directional sun glow along projected solar azimuth
-  const relRad = ((sky.azDeg - GRID.headings[state.angle]) * Math.PI) / 180;
+  const az = ecl.active ? ecl.sunAzDeg : sky.azDeg;
+  const relRad = ((az - GRID.headings[state.angle]) * Math.PI) / 180;
   document.documentElement.style.setProperty('--sun-x', `${Math.round(50 + Math.sin(relRad) * 44)}%`);
   document.documentElement.style.setProperty('--sun-y', `${Math.round(50 - Math.cos(relRad) * 40)}%`);
 
@@ -1547,11 +1632,15 @@ function applySky() {
   document.body.classList.toggle('is-night', isNight);
   document.body.classList.toggle('has-golden', golden > 0.02);
 
-  buses.night = night; planes.night = night; cars.night = night; moments.night = night; moments.seasonMode = state.seasonMode; labels.night = night; labels.draw();
+  buses.night = night; planes.night = night; cars.night = night;
+  moments.night = night; moments.golden = golden; moments.seasonMode = state.seasonMode;
+  labels.night = night; labels.draw();
   const simHour = burlingtonClock(simDate).s / 3600;
-  lights.set(night, state.timeMode === 'night' ? 1 : litShare(simHour));
+  lights.set(ecl.active ? 0.88 : night, (state.timeMode === 'night' || ecl.active) ? 1 : litShare(simHour));
+
   const w = state.weatherMode === 'live' ? (state.weather || { kind: 'clear' }) : { kind: state.weatherMode, heavy: false, windMph: 8, windFromDeg: 300 };
-  fx.set(w.kind, w.heavy, w.windMph, w.windFromDeg, GRID.headings[state.angle]);
+  const reefWindMph = state.weatherMode === 'live' && state.vtLive?.reef?.windMph != null ? state.vtLive.reef.windMph : w.windMph;
+  const reefWindDeg = state.weatherMode === 'live' && state.vtLive?.reef?.windDeg != null ? state.vtLive.reef.windDeg : w.windFromDeg;
 
   let snow = groundSnow(state.weatherMode, state.snowDepth, (state.weather?.kind) === 'snow');
   if (state.seasonMode === 'winter') snow = 1;
@@ -1566,23 +1655,51 @@ function applySky() {
   // by day with no snow and no foliage filter the drawing carries no colour filter
   document.body.classList.toggle('plain-tiles', +night.toFixed(3) === 0 && +snow.toFixed(3) === 0 && !isFoliage);
 
+  fx.set(w.kind, w.heavy, w.windMph, w.windFromDeg, GRID.headings[state.angle]);
+  const kp = state.vtLive?.aurora?.kp ?? 2;
+  fx.setAlchemy({
+    aurora: ecl.active ? 0 : auroraIntensity(kp, night, state.moment === 'aurora'),
+    eclipse: ecl.active ? ecl.corona : 0,
+    squall: state.moment === 'squall',
+    squallSnow: snow > 0.3 || state.seasonMode === 'winter',
+  });
+
+  if (state.vtLive?.iss) {
+    state.iss = issPositionAt(state.vtLive.iss, simDate);
+    moments.setIss(state.iss);
+  }
+
   water.setEnv({
     night, golden, blueHour: sky.blueHour, snow,
-    windMph: w.windMph, windDeg: w.windFromDeg,
-    sunAzDeg: sky.azDeg, sunAltDeg: sky.altDeg, weather: w.kind,
+    windMph: reefWindMph, windDeg: reefWindDeg,
+    sunAzDeg: az, sunAltDeg: ecl.active ? ecl.sunAltDeg : sky.altDeg,
+    moonAzDeg: moon.azDeg, moonAltDeg: moon.altDeg, moonFraction: moon.fraction,
+    riverFlowScale: state.vtLive?.river?.flowScale ?? 1,
+    lakeTempC: state.vtLive?.lake?.tempC ?? null,
+    weather: w.kind,
   });
   closeup.setEnv({ night, snow, season: isFoliage ? 'foliage' : state.seasonMode });
+  drawShadows(sky.altDeg, sky.azDeg);
 
   const t = simDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
   const ww = state.weather;
   const inches = state.weatherMode === 'live' && state.seasonMode === 'auto' && state.snowDepth != null && state.snowDepth >= 0.01 ? Math.round(state.snowDepth * 39.37) : 0;
   const wxText = ww ? [ww.tempF != null ? `${ww.tempF}°F` : '', (ww.text || '').toLowerCase()].filter(Boolean).join(' ') : '';
-  $('#status').textContent = `Burlington ${t}` + (wxText ? ` · ${wxText}` : '')
-    + (inches ? ` · ${inches}″ of snow on the ground` : '');
+  $('#status').textContent = ecl.active
+    ? ecl.label
+    : `Burlington ${t}` + (wxText ? ` · ${wxText}` : '') + (inches ? ` · ${inches}″ of snow on the ground` : '');
   updateSpatialAudio();
 }
 
 let weatherAt = -Infinity, weatherTried = -Infinity;
+function refreshVermontLive() {
+  if (document.visibilityState === 'hidden') return;
+  fetchVermontLive().then(vt => {
+    state.vtLive = vt;
+    renderVermontLiveCard();
+    applySky();
+  }).catch(() => {});
+}
 function refreshWeather() {
   if (document.visibilityState === 'hidden') return;
   weatherTried = performance.now();
@@ -1591,7 +1708,8 @@ function refreshWeather() {
 }
 setInterval(() => { if (!state.timelapse) applySky(); }, 30000);
 setInterval(refreshWeather, 10 * 60000);
-const weatherWake = () => { if (document.visibilityState !== 'hidden' && performance.now() - weatherAt >= 10 * 60000 && performance.now() - weatherTried >= 10000) refreshWeather(); };
+setInterval(refreshVermontLive, 10 * 60000);
+const weatherWake = () => { if (document.visibilityState !== 'hidden' && performance.now() - weatherAt >= 10 * 60000 && performance.now() - weatherTried >= 10000) { refreshWeather(); refreshVermontLive(); } };
 document.addEventListener('visibilitychange', weatherWake); for (const e of ['online', 'pageshow']) addEventListener(e, weatherWake);
 
 // ---------- controls & interactive compass ----------
@@ -1636,9 +1754,9 @@ $('#layers-btn').addEventListener('click', () => {
 document.querySelectorAll('input[name=time]').forEach(i => i.addEventListener('change', () => {
   if (i.value !== 'live') { stopTimelapse(); state.scrubMin = null; cars.offsetMs = buses.offsetMs = moments.offsetMs = 0; $('#time-readout').textContent = i.value === 'day' ? 'Day' : 'Night'; $('#time-reset').hidden = true; }
   else { $('#time-readout').textContent = 'Live'; }
-  state.timeMode = i.value; forgetMoment(); applySky(); saveHash();
+  state.timeMode = i.value; forgetMoment(); applySky(); saveHash(); updateFlyBtvLink();
 }));
-document.querySelectorAll('input[name=wx]').forEach(i => i.addEventListener('change', () => { state.weatherMode = i.value; applySky(); saveHash(); }));
+document.querySelectorAll('input[name=wx]').forEach(i => i.addEventListener('change', () => { state.weatherMode = i.value; applySky(); saveHash(); updateFlyBtvLink(); }));
 
 // ---------- share, quick snapshot & Postcard Studio ----------
 let toastTimer;
@@ -1669,11 +1787,13 @@ function snapshotOpts(caption = 'isoburlington.com') {
     tileUrl: src => (TILE_BASE && src.startsWith(TILE_BASE) ? 'tiles' + src.slice(TILE_BASE.length) : src),
     layers: [
       { canvas: $('#closeup') },
+      ...(state.showShadows ? [{ canvas: $('#shadows') }] : []),
       { canvas: $('#water') },
       ...(state.showEras || state.showHeights ? [{ canvas: $('#heights') }] : []),
       { canvas: $('#lights'), blend: 'screen', alpha: +$('#lights').style.opacity || 0 },
       { canvas: $('#labels') }, { canvas: $('#cars') }, { canvas: $('#buses') },
       { canvas: $('#moments') }, { canvas: $('#planes') }, { canvas: $('#fx') },
+      ...(state.loupe.on || state.history.on || state.plow ? [{ canvas: $('#toys') }] : []),
     ],
   };
 }
@@ -1805,9 +1925,626 @@ $('#fix-form').addEventListener('submit', e => {
   toast("Thanks, it's on its way.");
 });
 
+// ---------- Sun-Dial Cast Shadows ----------
+const shadowsCanvas = $('#shadows');
+const shadowsCtx = shadowsCanvas.getContext('2d');
+let lastSunAlt = 35, lastSunAz = 210;
+function resizeShadows() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  shadowsCanvas.width = innerWidth * d; shadowsCanvas.height = innerHeight * d;
+}
+resizeShadows();
+addEventListener('resize', () => { resizeShadows(); drawShadows(); });
+function drawShadows(altDeg = lastSunAlt, azDeg = lastSunAz) {
+  if (Number.isFinite(altDeg)) lastSunAlt = altDeg;
+  if (Number.isFinite(azDeg)) lastSunAz = azDeg;
+  const d = Math.min(devicePixelRatio || 1, 2);
+  shadowsCtx.setTransform(1, 0, 0, 1, 0, 0);
+  shadowsCtx.clearRect(0, 0, shadowsCanvas.width, shadowsCanvas.height);
+  if (!state.showShadows || !bldg.index || !map._loaded || map.getZoom() < -3.5) return;
+  const p = map.containerPointToLayerPoint([0, 0]);
+  shadowsCanvas.style.transform = `translate3d(${p.x}px,${p.y}px,0)`;
+  shadowsCtx.setTransform(d, 0, 0, d, 0, 0);
+  const a = state.angle, s = 2 ** map.getZoom();
+  const o = map.latLngToContainerPoint(toLL(0, 0));
+  const E = enuToPx(a, 1, 0, 0), N = enuToPx(a, 0, 1, 0), U = enuToPx(a, 0, 0, 1);
+  const P = (e, n, u) => [o.x + s * (E[0] * e + N[0] * n + U[0] * u), o.y + s * (E[1] * e + N[1] * n + U[1] * u)];
+  drawSunShadows(shadowsCtx, { buildings: bldg.index.list, sunAltDeg: lastSunAlt, sunAzDeg: lastSunAz, P, W: innerWidth, H: innerHeight });
+}
+map.on('move zoomend viewreset', () => drawShadows());
+$('#show-shadows')?.addEventListener('change', async e => {
+  state.showShadows = e.target.checked;
+  if (state.showShadows && !bldg.index) await buildingIndex();
+  drawShadows();
+});
+
+// ---------- Shared interactive overlay canvas (#toys): History, Snowplow, Brass Loupe ----------
+const toysCanvas = $('#toys');
+const toysCtx = toysCanvas.getContext('2d');
+const toysReduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let toysNeedsClear = false;
+function resizeToys() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  toysCanvas.width = innerWidth * d; toysCanvas.height = innerHeight * d;
+  toysCtx.setTransform(d, 0, 0, d, 0, 0);
+  if (state.loupe.on) syncLoupeHandle();
+}
+resizeToys();
+addEventListener('resize', resizeToys);
+
+function screenProjection() {
+  const a = state.angle, s = 2 ** map.getZoom(), scale = s / 0.23;
+  const o = map.latLngToContainerPoint(toLL(0, 0));
+  const E = enuToPx(a, 1, 0, 0), N = enuToPx(a, 0, 1, 0), U = enuToPx(a, 0, 0, 1);
+  const P = (e, n, u) => [o.x + s * (E[0] * e + N[0] * n + U[0] * u), o.y + s * (E[1] * e + N[1] * n + U[1] * u)];
+  return { P, scale };
+}
+
+loop.add('toys', {
+  isActive: () => map._loaded && (state.history.on || state.loupe.on || !!state.plow),
+  clearIdle() {
+    if (!toysNeedsClear) return;
+    toysCtx.clearRect(0, 0, innerWidth, innerHeight);
+    toysNeedsClear = false;
+  },
+  frame(t, dt) {
+    toysNeedsClear = true;
+    const W = innerWidth, H = innerHeight;
+    toysCtx.clearRect(0, 0, W, H);
+    const { P, scale } = screenProjection();
+
+    if (state.history.on) {
+      const info = drawHistoryOverlay(toysCtx, {
+        year: state.history.year,
+        buildings: bldg.index?.list || null,
+        eraYears: state.eraYears,
+        P, scale, W, H, t, reduced: toysReduced,
+      });
+      const sum = $('#history-summary');
+      if (sum) sum.textContent = historySummary(state.history.year, info.standing, info.total);
+    }
+
+    if (state.plow) {
+      stepSnowplow(state.plow, dt);
+      drawSnowplowOverlay(toysCtx, state.plow, P, scale, t);
+      updatePlowHud();
+    }
+
+    if (state.loupe.on) {
+      drawBrassLoupe(toysCtx, {
+        x: state.loupe.x, y: state.loupe.y, r: state.loupe.r,
+        mode: state.loupe.mode, t,
+        buildings: bldg.index?.list || null,
+        eraYears: state.eraYears,
+        P, reduced: toysReduced,
+      });
+    }
+  },
+});
+
+// ---------- Draggable Brass Time-Slice Loupe ----------
+const loupeHandle = $('#loupe-handle');
+function syncLoupeHandle() {
+  if (!loupeHandle) return;
+  const r = Math.min(108, Math.max(76, Math.round(Math.min(innerWidth, innerHeight) * 0.22)));
+  state.loupe.r = r;
+  state.loupe.x = Math.max(r + 16, Math.min(innerWidth - r - 16, state.loupe.x || Math.round(innerWidth * 0.52)));
+  state.loupe.y = Math.max(r + 74, Math.min(innerHeight - r - 56, state.loupe.y || Math.round(innerHeight * 0.48)));
+  loupeHandle.style.width = `${r * 2}px`;
+  loupeHandle.style.height = `${r * 2}px`;
+  loupeHandle.style.margin = `${-r}px 0 0 ${-r}px`;
+  loupeHandle.style.left = `${state.loupe.x}px`;
+  loupeHandle.style.top = `${state.loupe.y}px`;
+  loupeHandle.hidden = !state.loupe.on;
+}
+async function setLoupeMode(on, mode = null) {
+  state.loupe.on = !!on;
+  if (mode) state.loupe.mode = mode;
+  if ($('#show-loupe')) $('#show-loupe').checked = state.loupe.on;
+  $('#loupe-bar').hidden = !state.loupe.on;
+  document.querySelectorAll('#loupe-bar button[data-loupe]').forEach(btn => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.loupe === state.loupe.mode));
+  });
+  if (state.loupe.on) {
+    if (!state.loupe.x) { state.loupe.x = Math.round(innerWidth * 0.52); state.loupe.y = Math.round(innerHeight * 0.48); }
+    syncLoupeHandle();
+    if (!bldg.index) { await buildingIndex(); loadParcelEras(); }
+    loop.wake();
+  } else {
+    loupeHandle.hidden = true;
+    toysCtx.clearRect(0, 0, innerWidth, innerHeight);
+  }
+  saveHash();
+}
+$('#show-loupe')?.addEventListener('change', e => setLoupeMode(e.target.checked));
+$('#loupe-close')?.addEventListener('click', () => setLoupeMode(false));
+document.querySelectorAll('#loupe-bar button[data-loupe]').forEach(btn => {
+  btn.addEventListener('click', () => setLoupeMode(true, btn.dataset.loupe));
+});
+if (loupeHandle) {
+  let dragging = false, offX = 0, offY = 0;
+  loupeHandle.addEventListener('pointerdown', e => {
+    dragging = true;
+    offX = e.clientX - state.loupe.x;
+    offY = e.clientY - state.loupe.y;
+    loupeHandle.setPointerCapture(e.pointerId);
+    e.stopPropagation();
+  });
+  loupeHandle.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    state.loupe.x = e.clientX - offX;
+    state.loupe.y = e.clientY - offY;
+    syncLoupeHandle();
+    loop.wake();
+  });
+  const endDrag = () => { dragging = false; };
+  loupeHandle.addEventListener('pointerup', endDrag);
+  loupeHandle.addEventListener('pointercancel', endDrag);
+  loupeHandle.addEventListener('keydown', e => {
+    const step = e.shiftKey ? 40 : 18;
+    if (e.key === 'ArrowLeft') { state.loupe.x -= step; syncLoupeHandle(); loop.wake(); e.preventDefault(); }
+    if (e.key === 'ArrowRight') { state.loupe.x += step; syncLoupeHandle(); loop.wake(); e.preventDefault(); }
+    if (e.key === 'ArrowUp') { state.loupe.y -= step; syncLoupeHandle(); loop.wake(); e.preventDefault(); }
+    if (e.key === 'ArrowDown') { state.loupe.y += step; syncLoupeHandle(); loop.wake(); e.preventDefault(); }
+  });
+}
+
+// ---------- 1929 Trolley & Disappearing City ----------
+function openNewsPin(pin) {
+  $('#news-date').textContent = pin.date;
+  $('#news-headline').textContent = pin.headline;
+  $('#news-body').textContent = pin.body;
+  $('#news-card').hidden = false;
+  $('#news-close').focus();
+}
+function closeNewsCard(restoreFocus = false) {
+  $('#news-card').hidden = true;
+  if (restoreFocus && !$('#history-bar').hidden) $('#history-scrub')?.focus();
+}
+$('#news-close')?.addEventListener('click', () => closeNewsCard(true));
+
+const NEWS_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="4.5" y1="5" x2="11.5" y2="5" stroke="currentColor" stroke-width="1.4"/><line x1="4.5" y1="8" x2="8.5" y2="8" stroke="currentColor" stroke-width="1.2"/><line x1="4.5" y1="10.8" x2="11.5" y2="10.8" stroke="currentColor" stroke-width="1.2"/><rect x="9.6" y="7" width="2" height="2" fill="currentColor"/></svg>';
+
+function drawNewspaperPins() {
+  for (const m of state.history.markers) map.removeLayer(m);
+  state.history.markers = [];
+  if (!state.history.on || !map._loaded) return;
+  for (const pin of NEWSPAPER_PINS) {
+    const [x, y] = latLonToPx(state.angle, pin.lat, pin.lon, pin.h);
+    if (!onMap(state.angle, x, y)) continue;
+    const icon = L.divIcon({
+      className: 'news-pin-wrap', iconSize: [0, 0],
+      html: `<button type="button" class="news-pin" title="${esc(pin.headline)}" aria-label="${pin.year}: ${esc(pin.headline)}">${NEWS_SVG}</button>`,
+    });
+    const m = L.marker(toLL(x, y), { icon, keyboard: false, zIndexOffset: 560 }).addTo(map);
+    m.on('click', () => openNewsPin(pin));
+    state.history.markers.push(m);
+  }
+}
+function setHistoryYear(year) {
+  const y = Math.max(1880, Math.min(2026, Math.round(Number(year) || 1929)));
+  state.history.year = y;
+  if ($('#history-year')) $('#history-year').textContent = y >= 2026 ? 'Today' : String(y);
+  if ($('#history-scrub')) $('#history-scrub').value = String(y);
+  document.querySelectorAll('#history-bar .history-presets button').forEach(btn => {
+    btn.setAttribute('aria-pressed', String(Number(btn.dataset.year) === y));
+  });
+  saveHash();
+  loop.wake();
+}
+async function setHistoryMode(on, year = null) {
+  state.history.on = !!on;
+  if ($('#show-history')) $('#show-history').checked = state.history.on;
+  if (state.history.on) {
+    panels.closeOthers('history');
+    if (state.showEras) setEraMode(false);
+    $('#history-bar').hidden = false;
+    if (!bldg.index) await buildingIndex();
+    loadParcelEras();
+    setHistoryYear(year ?? state.history.year);
+    drawNewspaperPins();
+    if (map.getZoom() < -3.5) map.setZoom(-2.0, { animate: false });
+    loop.wake();
+  } else {
+    $('#history-bar').hidden = true;
+    closeNewsCard();
+    drawNewspaperPins();
+    saveHash();
+    if (!state.loupe.on && !state.plow) toysCtx.clearRect(0, 0, innerWidth, innerHeight);
+  }
+}
+$('#show-history')?.addEventListener('change', e => setHistoryMode(e.target.checked));
+$('#history-close')?.addEventListener('click', () => setHistoryMode(false));
+$('#history-scrub')?.addEventListener('input', e => setHistoryYear(Number(e.target.value)));
+document.querySelectorAll('#history-bar .history-presets button').forEach(btn => {
+  btn.addEventListener('click', () => setHistoryYear(Number(btn.dataset.year)));
+});
+$('#history-share')?.addEventListener('click', async () => {
+  const url = `${location.origin}${location.pathname}#y=${state.history.year}`;
+  const how = await shareLink(url);
+  toast(how === 'copied' ? `Copied #y=${state.history.year} time machine link` : url);
+});
+
+// ---------- Peephole Duel (Daily + Create-a-Crop) ----------
+function clearPeepMarker() {
+  if (state.peep?.marker) { map.removeLayer(state.peep.marker); state.peep.marker = null; }
+}
+function setPeepTab(tab) {
+  if (!state.peep) return;
+  state.peep.tab = tab;
+  $('#peep-tab-play').setAttribute('aria-pressed', String(tab === 'play'));
+  $('#peep-tab-make').setAttribute('aria-pressed', String(tab === 'make'));
+  $('#peep-play-pane').hidden = tab !== 'play';
+  $('#peep-make-pane').hidden = tab !== 'make';
+  if (tab === 'make') $('#fix-aim').hidden = false;
+  else if ($('#mklist').hidden && $('#fix').hidden) $('#fix-aim').hidden = true;
+}
+async function capturePeepholeSource(ch) {
+  const prevCenter = map.getCenter(), prevZoom = map.getZoom(), prevAngle = state.angle;
+  const saved = { angle: prevAngle, center: prevCenter, zoom: prevZoom };
+  if (ch.a !== state.angle) showAngle(ch.a, [ch.x, ch.y], ch.z);
+  else map.setView(toLL(ch.x, ch.y), ch.z, { animate: false });
+  await new Promise(r => setTimeout(r, 320));
+  let src = null;
+  try { src = await captureBaseCanvas(snapshotOpts('')); } catch { src = null; }
+  // Fallback architectural vector crop when local server has no /tiles/ CORS proxy
+  if (!src) {
+    if (!bldg.index) await buildingIndex().catch(() => null);
+    const c = document.createElement('canvas');
+    c.width = 480; c.height = 480;
+    const g = c.getContext('2d');
+    const bg = g.createRadialGradient(240, 240, 10, 240, 240, 240);
+    bg.addColorStop(0, '#5a7d66'); bg.addColorStop(1, '#2b4757');
+    g.fillStyle = bg; g.fillRect(0, 0, 480, 480);
+    const { P } = screenProjection();
+    const ox = innerWidth / 2 - 240, oy = innerHeight / 2 - 240;
+    if (bldg.index) {
+      for (const b of bldg.index.list) {
+        const [sx, sy] = P(b.ring[0][0], b.ring[0][1], b.top);
+        if (sx - ox < -40 || sy - oy < -40 || sx - ox > 520 || sy - oy > 520) continue;
+        g.beginPath();
+        b.ring.forEach(([e, n], idx) => {
+          const [px, py] = P(e, n, b.top);
+          if (idx === 0) g.moveTo(px - ox, py - oy); else g.lineTo(px - ox, py - oy);
+        });
+        g.closePath();
+        g.fillStyle = '#d9b589';
+        g.fill();
+        g.strokeStyle = '#25313a';
+        g.lineWidth = 1.2;
+        g.stroke();
+      }
+    }
+    src = c;
+  }
+  // Hide the exact location by jumping out to overview on Angle 0
+  if (saved.angle !== state.angle) showAngle(0, latLonToPx(0, 44.4765, -73.214, 32), -2.5);
+  else map.setView(toLL(...latLonToPx(state.angle, 44.4765, -73.214, 32)), -2.5, { animate: false });
+  return src;
+}
+async function startPeephole(spec = 'daily') {
+  panels.closeOthers('peep');
+  closePlacesList();
+  clearPeepMarker();
+  let ch = null;
+  if (spec && typeof spec === 'object') ch = spec;
+  else if (spec && spec !== 'daily') ch = decodePeephole(spec);
+  if (!ch) ch = dailyPeepholeChallenge();
+
+  state.peep = {
+    tab: 'play',
+    challenge: ch,
+    targetEnu: peepholeTargetEnu(ch),
+    tries: 0,
+    badges: [],
+    done: false,
+    won: false,
+    source: null,
+    marker: null,
+  };
+  $('#peep-bar').hidden = false;
+  setPeepTab('play');
+  $('#peep-label').textContent = ch.daily ? `Daily Peephole · ${ch.dateKey}` : 'Custom Peephole Duel';
+  $('#peep-tries').textContent = 'Try 1 / 3';
+  $('#peep-hint').hidden = !ch.hint;
+  $('#peep-hint').textContent = ch.hint ? `Clue: ${ch.hint}` : '';
+  $('#peep-feedback').textContent = 'Snapping 180px peephole crop...';
+  $('#peep-done').hidden = true;
+  renderPeepholeCrop($('#peep-crop'), null, PEEPHOLE_APERTURES[0], ch.hint ? 'Loading crop...' : 'Peephole');
+
+  const src = await capturePeepholeSource(ch);
+  if (!state.peep) return;
+  state.peep.source = src;
+  renderPeepholeCrop($('#peep-crop'), src, PEEPHOLE_APERTURES[0], ch.hint || 'Guess the spot');
+  $('#peep-feedback').textContent = 'Tap the map where this 180px circle came from.';
+}
+function handlePeepGuess(latlng) {
+  const p = state.peep;
+  if (!p || p.done || p.tab !== 'play') return;
+  const [px, py] = toPx(latlng);
+  const guessEnu = pxToEnu(state.angle, px, py, groundU(state.angle, px, py, streetPts));
+  p.tries++;
+  const res = evaluatePeepholeGuess(p.targetEnu, guessEnu, p.tries);
+  p.badges.push(res.badge);
+  p.lastDist = res.distM;
+  clearPeepMarker();
+  const [mx, my] = res.done ? [p.challenge.x, p.challenge.y] : [px, py];
+  const lbl = res.hit ? `Found (${res.distM}m)` : res.done ? (p.challenge.name || 'Target spot') : `${res.distM}m ${res.dir}`;
+  const icon = L.divIcon({ className: 'pin', html: `<span class="pin-dot"></span><span class="pin-label">${esc(lbl)}</span>`, iconSize: [0, 0] });
+  p.marker = L.marker(toLL(mx, my), { icon, interactive: false }).addTo(map);
+  $('#peep-feedback').textContent = res.message;
+  if (res.done) {
+    p.done = true;
+    p.won = res.hit;
+    $('#peep-tries').textContent = res.hit ? 'Solved!' : 'Finished';
+    $('#peep-grid').textContent = p.badges.join(' ');
+    $('#peep-done').hidden = false;
+    renderPeepholeCrop($('#peep-crop'), p.source, PEEPHOLE_APERTURES[2], p.challenge.name || 'Revealed');
+    if (res.hit) audio.playChime();
+  } else {
+    $('#peep-tries').textContent = `Try ${p.tries + 1} / 3`;
+    renderPeepholeCrop($('#peep-crop'), p.source, res.nextAperture, p.challenge.hint || 'Widened view');
+  }
+}
+function closePeephole(restoreFocus = false) {
+  clearPeepMarker();
+  state.peep = null;
+  $('#peep-bar').hidden = true;
+  if ($('#mklist').hidden && $('#fix').hidden) $('#fix-aim').hidden = true;
+  if (restoreFocus) $('#places-btn').focus();
+}
+$('#peep-open')?.addEventListener('click', () => startPeephole('daily'));
+$('#peep-close')?.addEventListener('click', () => closePeephole(true));
+$('#peep-tab-play')?.addEventListener('click', () => setPeepTab('play'));
+$('#peep-tab-make')?.addEventListener('click', () => setPeepTab('make'));
+$('#peep-again')?.addEventListener('click', () => {
+  const spot = PEEPHOLE_SPOTS[Math.floor(Math.random() * PEEPHOLE_SPOTS.length)];
+  const [x, y] = latLonToPx(spot.angle, spot.lat, spot.lon, spot.h);
+  startPeephole({ daily: false, name: spot.name, a: spot.angle, x: Math.round(x), y: Math.round(y), z: spot.zoom, hint: spot.hint });
+});
+$('#peep-share')?.addEventListener('click', async () => {
+  const p = state.peep;
+  if (!p) return;
+  const code = encodePeephole(p.challenge);
+  const shareUrl = `${location.origin}${location.pathname}#peep=${p.challenge.daily ? 'daily' : code}`;
+  const text = formatPeepholeScorecard({ daily: p.challenge.daily, dateKey: p.challenge.dateKey, badges: p.badges, won: p.won, distM: p.lastDist || 0, url: shareUrl });
+  const how = await shareLink(text);
+  toast(how === 'copied' ? 'Peephole scorecard copied!' : 'Scorecard ready');
+});
+$('#peep-snap-link')?.addEventListener('click', async () => {
+  const [x, y] = toPx(map.getCenter());
+  const code = encodePeephole({ a: state.angle, x, y, z: map.getZoom(), hint: $('#peep-make-hint').value });
+  if (!code) return;
+  const url = `${location.origin}${location.pathname}#peep=${code}`;
+  $('#peep-url').value = url;
+  $('#peep-url').hidden = false;
+  const how = await shareLink(url);
+  toast(how === 'copied' ? 'Custom Peephole link copied!' : 'Challenge link ready');
+});
+$('#peep-test-own')?.addEventListener('click', () => {
+  const [x, y] = toPx(map.getCenter());
+  startPeephole({ daily: false, a: state.angle, x: Math.round(x), y: Math.round(y), z: map.getZoom(), hint: $('#peep-make-hint').value });
+});
+
+// ---------- Snowplow Scramble (90s Daily Blizzard Traffic Toy) ----------
+function updatePlowHud() {
+  const pl = state.plow;
+  if (!pl) return;
+  $('#plow-timer').textContent = `${Math.ceil(pl.timeLeft)}s`;
+  $('#plow-score').textContent = `${pl.score} pts`;
+  $('#plow-unstuck').textContent = `${pl.unstuck} unstuck`;
+  $('#plow-lanes').textContent = `${pl.lanesCleared} lanes`;
+  $('#plow-waves').textContent = `${pl.greenWaveCount} green waves`;
+  if (pl.done) {
+    $('#plow-status').textContent = `Time's up! Unstuck ${pl.unstuck} commuters (${pl.score} pts).`;
+    $('#plow-share').hidden = false;
+    setPlowDragActive(false);
+  }
+}
+function setPlowDragActive(on) {
+  state.plowDrag = !!on && !!state.plow && !state.plow.done;
+  toysCanvas.classList.toggle('plow-drag', state.plowDrag);
+  const btn = $('#plow-toggle-drag');
+  if (btn) {
+    btn.setAttribute('aria-pressed', String(state.plowDrag));
+    btn.textContent = state.plowDrag ? 'Plow Active' : 'Pan Map';
+  }
+}
+async function startSnowplow(dateKey = stormDateKey()) {
+  panels.closeOthers('plow');
+  closePlacesList();
+  const key = dateKey === 'daily' ? stormDateKey() : dateKey;
+  state.plowDateKey = key;
+  $('#plow-bar').hidden = false;
+  $('#plow-label').textContent = `Snowplow Scramble · ${key}`;
+  $('#plow-status').textContent = 'Loading Burlington street graph...';
+  $('#plow-share').hidden = true;
+  // Switch into winter snow atmosphere for the blizzard scramble
+  const snowRadio = document.querySelector('input[name=wx][value=snow]');
+  if (snowRadio) { snowRadio.checked = true; state.weatherMode = 'snow'; applySky(); }
+  const [cx, cy] = latLonToPx(state.angle, 44.4772, -73.2132, 34);
+  map.setView(toLL(cx, cy), -1.25, { animate: false });
+  try {
+    const graph = await loadRoadGraph();
+    const [ce, cn] = pxToEnu(state.angle, cx, cy, GROUND_U);
+    state.plow = createSnowplowState(graph, [ce, cn], dailyStormSeed(key));
+    $('#plow-status').textContent = 'Drag across snowdrifts to plow lanes and unstick GMT buses!';
+    setPlowDragActive(true);
+    updatePlowHud();
+    loop.wake();
+  } catch {
+    toast('Could not load street graph for Snowplow Scramble');
+    closeSnowplow();
+  }
+}
+function closeSnowplow(restoreFocus = false) {
+  state.plow = null;
+  setPlowDragActive(false);
+  $('#plow-bar').hidden = true;
+  if (!state.loupe.on && !state.history.on) toysCtx.clearRect(0, 0, innerWidth, innerHeight);
+  if (restoreFocus) $('#places-btn').focus();
+}
+$('#plow-open')?.addEventListener('click', () => startSnowplow('daily'));
+$('#plow-close')?.addEventListener('click', () => closeSnowplow(true));
+$('#plow-restart')?.addEventListener('click', () => startSnowplow(state.plowDateKey || 'daily'));
+$('#plow-toggle-drag')?.addEventListener('click', () => setPlowDragActive(!state.plowDrag));
+$('#plow-share')?.addEventListener('click', async () => {
+  if (!state.plow) return;
+  const url = `${location.origin}${location.pathname}#storm=${state.plowDateKey || stormDateKey()}`;
+  const text = formatSnowplowScorecard({
+    dateKey: state.plowDateKey || stormDateKey(),
+    score: state.plow.score,
+    unstuck: state.plow.unstuck,
+    lanesCleared: state.plow.lanesCleared,
+    greenWaveCount: state.plow.greenWaveCount,
+    url,
+  });
+  const how = await shareLink(text);
+  toast(how === 'copied' ? 'Snowplow Scramble score copied!' : 'Scorecard ready');
+});
+{
+  let plowing = false;
+  const sweepClient = (clientX, clientY) => {
+    if (!state.plow || state.plow.done) return;
+    const rect = toysCanvas.getBoundingClientRect();
+    const ll = map.containerPointToLatLng([clientX - rect.left, clientY - rect.top]);
+    const [px, py] = toPx(ll);
+    const [e, n] = pxToEnu(state.angle, px, py, GROUND_U);
+    const res = plowSweep(state.plow, e, n);
+    if (res.greenWave) {
+      $('#plow-status').textContent = 'Bus Green Wave! +35 bonus pts!';
+      audio.playChime();
+    } else if (res.unstuckNow > 0) {
+      $('#plow-status').textContent = `Cleared! ${res.unstuckNow} commuter${res.unstuckNow > 1 ? 's' : ''} back on the road.`;
+    }
+    updatePlowHud();
+  };
+  toysCanvas.addEventListener('pointerdown', e => {
+    if (!state.plowDrag) return;
+    plowing = true;
+    toysCanvas.setPointerCapture(e.pointerId);
+    sweepClient(e.clientX, e.clientY);
+  });
+  toysCanvas.addEventListener('pointermove', e => { if (plowing && state.plowDrag) sweepClient(e.clientX, e.clientY); });
+  const endPlow = () => { plowing = false; };
+  toysCanvas.addEventListener('pointerup', endPlow);
+  toysCanvas.addEventListener('pointercancel', endPlow);
+}
+
+// ---------- Two-Way Living Portal: Drop a Bottle / Crate ----------
+let bottleKind = 'bottle';
+function buildCurrentBottleUrl() {
+  const [x, y] = map._loaded ? toPx(map.getCenter()) : [0, 0];
+  const u = map._loaded ? towns.groundAt(state.angle, x, y) : GROUND_U;
+  return bottleDropUrl({ angle: state.angle, x, y, u, message: $('#bottle-msg').value, kind: bottleKind, extra: currentPortalExtra() });
+}
+function syncBottleModal() {
+  $('#bottle-kind-bottle').setAttribute('aria-pressed', String(bottleKind === 'bottle'));
+  $('#bottle-kind-drop').setAttribute('aria-pressed', String(bottleKind === 'drop'));
+  $('#bottle-launch').href = buildCurrentBottleUrl();
+}
+function openBottleModal() {
+  panels.closeOthers('bottle');
+  const host = $('#bottle-presets');
+  if (host && !host.children.length) {
+    for (const msg of BOTTLE_PRESETS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = msg;
+      b.addEventListener('click', () => { $('#bottle-msg').value = msg; syncBottleModal(); });
+      host.appendChild(b);
+    }
+  }
+  if (!$('#bottle-msg').value.trim()) $('#bottle-msg').value = BOTTLE_PRESETS[0];
+  syncBottleModal();
+  $('#bottle-modal').hidden = false;
+  $('#bottle-close').focus();
+}
+function closeBottleModal(restoreFocus = false) {
+  $('#bottle-modal').hidden = true;
+  if (restoreFocus) $('#layers-btn').focus();
+}
+$('#bottle-open')?.addEventListener('click', openBottleModal);
+$('#bottle-close')?.addEventListener('click', () => closeBottleModal(true));
+$('#bottle-kind-bottle')?.addEventListener('click', () => { bottleKind = 'bottle'; syncBottleModal(); });
+$('#bottle-kind-drop')?.addEventListener('click', () => { bottleKind = 'drop'; syncBottleModal(); });
+$('#bottle-msg')?.addEventListener('input', syncBottleModal);
+$('#bottle-copy')?.addEventListener('click', async () => {
+  const url = buildCurrentBottleUrl();
+  const how = await shareLink(url);
+  toast(how === 'copied' ? 'Lake Effect drop link copied!' : 'Drop link ready');
+});
+
+// ---------- Live Vermont Moment Preview Pills & Night Owl Stamp Card ----------
+function setMomentPreview(m) {
+  state.moment = moments.forced = m || null;
+  if (state.moment && !moments.on) { moments.on = true; $('#show-moments').checked = true; }
+  document.querySelectorAll('.moment-pills button[data-moment]').forEach(btn => {
+    btn.setAttribute('aria-pressed', String((btn.dataset.moment || null) === state.moment));
+  });
+  if (state.moment === 'aurora' || state.moment === 'arthop' || state.moment === 'firepits') {
+    state.timeMode = 'night';
+    const r = document.querySelector('input[name=time][value=night]');
+    if (r) r.checked = true;
+  } else if (state.moment === 'eclipse' || state.moment === 'squall') {
+    state.timeMode = 'live';
+    const r = document.querySelector('input[name=time][value=live]');
+    if (r) r.checked = true;
+  }
+  applySky();
+  saveHash();
+  updateFlyBtvLink();
+}
+document.querySelectorAll('.moment-pills button[data-moment]').forEach(btn => {
+  btn.addEventListener('click', () => setMomentPreview(btn.dataset.moment || null));
+});
+
+function renderNightOwlMenu() {
+  const stamps = loadNightOwlStamps();
+  const prog = nightOwlProgress(stamps);
+  const cnt = $('#owl-count');
+  if (cnt) cnt.textContent = `${prog.count} / ${prog.total}`;
+  const host = $('#owl-picks');
+  if (!host) return;
+  host.textContent = '';
+  const shortLabels = {
+    firepits: 'ONE Firepits',
+    arthop: 'Art Hop',
+    kayaks: 'Lantern Kayaks',
+    drums: 'Drum Circle',
+  };
+  for (const v of NIGHT_OWL_VIGNETTES) {
+    const got = stamps.includes(v.id);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = got ? 'stamped' : '';
+    b.textContent = `${got ? '★ ' : '○ '}${shortLabels[v.id] || v.name}`;
+    b.title = v.name;
+    b.addEventListener('click', () => {
+      closePlacesList();
+      state.timeMode = 'night';
+      const nr = document.querySelector('input[name=time][value=night]');
+      if (nr) nr.checked = true;
+      if (!moments.on) { moments.on = true; $('#show-moments').checked = true; }
+      applySky();
+      const [x, y] = latLonToPx(state.angle, v.lat, v.lon, v.h);
+      map.flyTo(toLL(x, y), -1.0, { duration: 0.9 });
+      const res = stampNightOwl(v.id);
+      renderNightOwlMenu();
+      const p = nightOwlProgress(res.stamps);
+      toast(res.added ? `Night Owl stamped: ${v.name} (${p.count}/${p.total})` : `${v.name} (${p.count}/${p.total})`);
+      if (res.added) audio.playChime();
+    });
+    host.appendChild(b);
+  }
+}
+renderNightOwlMenu();
+
 // Register all exclusive panels with PanelManager (registration order = Escape dismissal priority)
+panels.register('news', { isOpen: () => !$('#news-card').hidden, close: r => closeNewsCard(r) });
 panels.register('towns', { isOpen: () => !$('#town-list').hidden, close: r => closeTowns(r) });
 panels.register('studio', { isOpen: () => !$('#studio').hidden, close: r => closeStudio(r) });
+panels.register('bottle', { isOpen: () => !$('#bottle-modal').hidden, close: r => closeBottleModal(r) });
 panels.register('place', { isOpen: () => !$('#place').hidden, close: r => closePlace(r) });
 panels.register('bldg', { isOpen: () => !$('#bldg').hidden || $('#map').classList.contains('looking'), close: r => closeBuilding(r) });
 panels.register('mklist', { isOpen: () => !$('#mklist').hidden, close: r => showMaker(false, r) });
@@ -1818,12 +2555,16 @@ panels.register('layers', { isOpen: () => !$('#layers').hidden, close: r => clos
 panels.register('tools', { isOpen: () => !!controlsEl?.classList.contains('tools-open'), close: r => setToolsOpen(false, r) });
 panels.register('tour', { isOpen: () => !$('#tour-bar').hidden, close: r => closeTour(r) });
 panels.register('hunt', { isOpen: () => !$('#hunt-bar').hidden, close: r => closeHunt(r) });
+panels.register('peep', { isOpen: () => !$('#peep-bar').hidden, close: r => closePeephole(r) });
+panels.register('plow', { isOpen: () => !$('#plow-bar').hidden, close: r => closeSnowplow(r) });
+panels.register('history', { isOpen: () => !$('#history-bar').hidden, close: () => setHistoryMode(false), exclusive: false });
 panels.register('era', { isOpen: () => !$('#era-bar').hidden, close: () => setEraMode(false), exclusive: false });
 panels.register('vlist', { isOpen: () => !$('#vlist').hidden, close: () => closeVisitorList(), exclusive: false });
 
 addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (panels.handleEscape()) return;
+    if (state.loupe.on) { setLoupeMode(false); return; }
     if (state.follow) { stopFollow(); return; }
   }
   if (e.target.closest('textarea, select, [contenteditable]') || (e.target.matches('input') && !/^(checkbox|radio|button|submit|range)$/.test(e.target.type))) return;
@@ -1849,6 +2590,12 @@ async function loadManifest() {
   const initWeather = readWeather(initialHash);
   const initFollow = readFollow(initialHash);
   const initHunt = readHunt(initialHash);
+  const initHistoryYear = readHistoryYear(initialHash);
+  const initPeep = readPeephole(initialHash);
+  const initStorm = readStorm(initialHash);
+  const initLoupe = readLoupe(initialHash);
+  const initGull = readGullPath(initialHash);
+
   state.manifest = await loadManifest();
   if (places.list.length) offerPlaces();
   const any = state.manifest && state.manifest.angles && state.manifest.angles.some(Boolean);
@@ -1857,7 +2604,14 @@ async function loadManifest() {
   if (h && h.t !== 'live') { state.timeMode = h.t; document.querySelector(`input[name=time][value=${h.t}]`).checked = true; }
   state.moment = moments.forced = readMoment(initialHash);
   if (state.moment && !moments.on) { moments.on = true; $('#show-moments').checked = true; }
-  if (state.moment && state.moment !== 'champ' && !(h && h.t !== 'live')) { state.timeMode = 'night'; $('input[name=time][value=night]').checked = true; }
+  const nightMoments = ['fireworks', 'holiday', 'aurora', 'arthop', 'firepits'];
+  if (state.moment && nightMoments.includes(state.moment) && !(h && h.t !== 'live')) {
+    state.timeMode = 'night';
+    $('input[name=time][value=night]').checked = true;
+  }
+  document.querySelectorAll('.moment-pills button[data-moment]').forEach(btn => {
+    btn.setAttribute('aria-pressed', String((btn.dataset.moment || null) === state.moment));
+  });
   if (initSeason !== 'auto') {
     state.seasonMode = initSeason;
     const seRadio = document.querySelector(`input[name=season][value=${initSeason}]`);
@@ -1872,11 +2626,24 @@ async function loadManifest() {
   else {
     showAngle(listCode ? listAngle(initialHash) : 0, null);
     if (any) {
-      const [lat, lon, u, z] = state.moment === 'fireworks' ? [...FW_SITE, 200, -1.75] : state.moment === 'champ' ? [...CHAMP_SPOTS[0], 0, -1.25] : [44.4759, -73.2160, 32, -2.5];
+      const [lat, lon, u, z] = state.moment === 'fireworks' ? [...FW_SITE, 200, -1.75]
+        : state.moment === 'champ' ? [...CHAMP_SPOTS[0], 0, -1.25]
+        : state.moment === 'arthop' ? [44.4648, -73.2142, 32, -1.5]
+        : state.moment === 'firepits' ? [44.4864, -73.2136, 36, -1.5]
+        : [44.4759, -73.2160, 32, -2.5];
       const [x, y] = latLonToPx(state.angle, lat, lon, u);
       map.setView(toLL(x, y), z, { animate: false });
     } else {
       map.fitBounds(L.latLngBounds(grid.angles[state.angle].region.map(([x, y]) => toLL(x, y))), { padding: [40, 40], animate: false });
+    }
+  }
+  if (initGull) {
+    state.gullPath = initGull;
+    moments.setGullPath(initGull);
+    const mid = initGull[Math.floor(initGull.length / 2)];
+    if (!h && mid) {
+      const [gx, gy] = enuToPx(state.angle, mid.e, mid.n, GROUND_U + mid.alt);
+      map.setView(toLL(gx, gy), -1.25, { animate: false });
     }
   }
   if (initScrub != null && state.timeMode === 'live') {
@@ -1885,11 +2652,21 @@ async function loadManifest() {
   if (wantFix) { saveHash(); showFix(true); }
   if (listCode && showVisitorList(listCode, !h)) track('list_opened', { items: vlist.list.items.length });
   else if (listCode) toast('This list link looks cut short: ask for it again');
-  if (initHunt && !wantFix && !listCode) {
+  if (initHistoryYear != null && !wantFix && !listCode) {
+    setHistoryMode(true, initHistoryYear);
+  }
+  if (initLoupe && !wantFix) {
+    setLoupeMode(true, initLoupe);
+  }
+  if (initPeep && !wantFix && !listCode) {
+    startPeephole(initPeep);
+  } else if (initStorm && !wantFix && !listCode) {
+    startSnowplow(initStorm);
+  } else if (initHunt && !wantFix && !listCode) {
     if (initHunt === 'daily') startHunt({ daily: true });
     else { selectedHuntTheme = initHunt; renderHuntMenu(); startHunt({ daily: false, theme: initHunt }); }
   }
-  if (initFollow && !wantFix && !initHunt) {
+  if (initFollow && !wantFix && !initHunt && !initPeep && !initStorm) {
     // Try immediately (works for boats right away), and retry briefly while transit/planes load
     let tries = 0;
     const tryFollow = () => {
@@ -1904,6 +2681,13 @@ async function loadManifest() {
   if (state.scrubMin == null) syncSliderCss(currentBurlingtonMinutes());
   updateFlyBtvLink();
   refreshWeather();
+  afterNames.then(refreshVermontLive);
   $('#sun').textContent = `Sunset ${sunset().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })}`;
-  window.__iso = { map, state, rotate, goTo, towns, jumpToTown, toPx, onMap, latLonToPx, buses, planes, cars, closeup, lights, labels, moments, water, places, audio, loop, panels, snapshot, applySky, updateFlyBtvLink, startTour, startHunt, launchRideAlong, setEraMode, setEraYear, stopFollow };
+  window.__iso = {
+    map, state, rotate, goTo, towns, jumpToTown, toPx, onMap, latLonToPx,
+    buses, planes, cars, closeup, lights, labels, moments, water, places, audio, loop, panels,
+    snapshot, applySky, updateFlyBtvLink, startTour, startHunt, launchRideAlong,
+    setEraMode, setEraYear, stopFollow, setHistoryMode, setHistoryYear, setLoupeMode,
+    startPeephole, startSnowplow, openBottleModal, setMomentPreview,
+  };
 })();

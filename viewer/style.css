@@ -415,3 +415,81 @@ input[type=range]#time-scrub:focus-visible{outline:2px solid var(--accent);outli
 .bldg-outline{fill:rgba(255,214,102,.22);stroke:#f2b632;stroke-width:2.5;stroke-linejoin:round;pointer-events:none}
 .bldg-prism{fill:rgba(255,214,102,.07);stroke:rgba(242,182,50,.55);stroke-width:1.4;stroke-dasharray:4 3;stroke-linejoin:round;pointer-events:none}
 .bldg-hover{fill:rgba(255,255,255,.1);stroke:rgba(255,232,160,.65);stroke-width:1.5;stroke-linejoin:round;pointer-events:none}
+
+/* Mega-pack canvases and interactive loupe/plow surfaces */
+#shadows{position:absolute;left:0;top:0;width:100vw;height:100vh;pointer-events:none}
+.leaflet-shadows-pane{pointer-events:none}
+#toys{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:403}
+#toys.plow-drag{pointer-events:auto;cursor:crosshair;touch-action:none}
+.loupe-handle{position:fixed;width:216px;height:216px;margin:-108px 0 0 -108px;border-radius:50%;cursor:grab;z-index:460;touch-action:none;background:transparent}
+.loupe-handle:active{cursor:grabbing}
+.loupe-handle:focus-visible{outline:2px solid #e8c77a;outline-offset:4px}
+
+/* Live Vermont telemetry strip & moment preview pills inside Layers */
+.vt-live-box{padding-bottom:6px;border-bottom:1px solid var(--line);gap:5px}
+.vt-badge{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;font:600 9.5px var(--mono);background:rgba(127,140,150,.22);color:var(--muted);vertical-align:middle}
+.vt-badge.live{background:rgba(42,168,108,.18);color:#1e8655}
+:root.is-night .vt-badge.live{color:#68e5a4}
+.vt-metrics{font:500 11px/1.35 var(--mono);color:var(--muted)}
+.moment-pills{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.moment-pills button,.loupe-modes button,.history-presets button,.peep-tabs button{font:600 11px var(--body);border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:6px;padding:5px 4px;cursor:pointer;min-height:28px}
+.moment-pills button[aria-pressed="true"],.loupe-modes button[aria-pressed="true"],.history-presets button[aria-pressed="true"],.peep-tabs button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* Map Games & Night Owl Stamps inside Places panel */
+.toys-box{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);display:grid;gap:6px}
+.toys-box h2{margin:0}
+.toys-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:5px}
+.owl-box{display:grid;gap:4px;padding-top:4px;border-top:1px dashed var(--line)}
+.owl-title{font:600 11.5px var(--body);color:var(--ink)}
+.owl-picks{display:grid;grid-template-columns:repeat(2,1fr);gap:4px}
+.owl-picks button{font:500 11px var(--body);border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:6px;padding:4px 6px;cursor:pointer;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.owl-picks button.stamped{border-color:rgba(232,168,62,.55);color:var(--ink);background:rgba(232,168,62,.12)}
+
+/* Floating feature bars: Peephole Duel, Snowplow Scramble, 1929 History, Brass Loupe */
+.peep-bar,.plow-bar,.history-bar{box-sizing:border-box;position:fixed;left:calc(12px + var(--safe-l));bottom:calc(44px + var(--safe-b));width:min(365px,calc(100vw - 88px - var(--safe-l) - var(--safe-r)));padding:13px 15px 12px;z-index:556;display:grid;gap:8px;max-height:calc(100vh - 150px);overflow:auto}
+.peep-bar>*,.plow-bar>*,.history-bar>*{min-width:0}
+.history-bar .era-year-row{min-width:0;overflow:hidden}
+.history-bar .era-milestone{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis}
+.peep-tabs{display:grid;grid-template-columns:repeat(2,1fr);gap:5px}
+.peep-pane{display:grid;gap:7px}
+.peep-crop-wrap{display:grid;place-items:center;padding:4px 0}
+#peep-crop{display:block;border-radius:50%;box-shadow:0 4px 16px rgba(0,0,0,.28)}
+.peep-bar input{box-sizing:border-box;width:100%;font:16px/1.35 var(--body);color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:7px;padding:6px 8px}
+
+.plow-stats{display:flex;justify-content:space-between;gap:8px;font:600 11.5px var(--mono);color:var(--muted);padding:4px 8px;border-radius:6px;background:var(--line)}
+.history-presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#history-year{font:700 24px/1 var(--display);color:var(--ink);flex:none}
+#history-scrub{width:100%;accent-color:var(--accent);cursor:pointer;margin:2px 0}
+.mini-link-btn{font:600 11px var(--mono);border:1px solid var(--line);background:transparent;color:var(--accent);border-radius:6px;padding:4px 8px;cursor:pointer;flex:none}
+.mini-link-btn:hover{background:var(--line)}
+
+/* Sepia archival newspaper pins & clipping card */
+.news-pin-wrap{position:relative}
+.news-pin{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:6px;border:2px solid #3c2917;background:#f4e6c8;color:#3c2917;font:700 11px var(--mono);display:grid;place-items:center;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.35);padding:0}
+.news-pin svg{width:15px;height:15px;display:block}
+.news-pin:hover,.news-pin:focus-visible{background:#fff4db;transform:scale(1.1);outline:none}
+.news-card{box-sizing:border-box;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(380px,calc(100vw - 32px));padding:16px 18px;z-index:625;background:#f6ebd2;color:#2a1d12;border:2px solid #8c6b42;box-shadow:0 12px 32px rgba(24,14,6,.36)}
+.news-card .about-close{color:#2a1d12;border-color:rgba(60,41,23,.28)}
+.news-masthead{margin:0 28px 2px 0;font:700 10px var(--mono);letter-spacing:.14em;color:#6e4e2a;border-bottom:1px solid rgba(60,41,23,.3);padding-bottom:4px}
+.news-date{margin:6px 0 2px;font:600 11.5px var(--mono);color:#7a552c}
+.news-card h2{margin:0 0 8px;font:700 19px/1.2 "IBM Plex Serif",Georgia,serif;color:#1f150c}
+.news-card p:last-child{margin:0;font:14px/1.45 "IBM Plex Serif",Georgia,serif;color:#2a1d12}
+
+/* Drop a Bottle modal */
+.bottle-presets{display:grid;gap:4px}
+.bottle-presets button{text-align:left;font:500 12px/1.3 var(--body);border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:6px;padding:6px 8px;cursor:pointer}
+.bottle-presets button:hover{border-color:var(--accent);background:var(--line)}
+.bottle-launch{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+
+/* Brass Loupe floating switcher pill */
+.loupe-bar{position:fixed;left:calc(12px + var(--safe-l));bottom:calc(44px + var(--safe-b));display:flex;align-items:center;gap:8px;padding:7px 10px;z-index:552}
+.loupe-bar .eyebrow{margin:0;font:600 10.5px var(--mono);letter-spacing:.07em;text-transform:uppercase;color:#c8983e}
+.loupe-modes{display:flex;gap:4px}
+
+@media (max-width:640px){
+  .peep-bar,.plow-bar,.history-bar{width:min(340px,calc(100vw - 74px - var(--safe-l) - var(--safe-r)))}
+  .loupe-bar{max-width:calc(100vw - 74px - var(--safe-l) - var(--safe-r));flex-wrap:wrap}
+  .moment-pills button,.loupe-modes button,.history-presets button,.peep-tabs button,.toys-grid button{min-height:36px}
+  .news-pin{width:34px;height:34px;left:-17px;top:-17px}
+}
+
