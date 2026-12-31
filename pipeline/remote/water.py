@@ -312,3 +312,75 @@ def encode_tiles(encode, img, weight, core=64, ctx=16):
             hh, ww = min(core, H - cy), min(core, W - cx)
             out[:, cy:cy + hh, cx:cx + ww] = lat[:, cy - y0:cy - y0 + hh, cx - x0:cx - x0 + ww]
     return out
+
+
+# ---- ponds the model invents on dry ground (found after the fact, mended when the block is drawn again) ----
+FIELD_MIN = 60                # an invented pond smaller than this many cells (a pool, a blue roof) is left alone
+FIELD_SHORE = 8               # cells next to pinned lake where the model's own water is the real shore
+FIELD_LEVEL_M = 1.5           # real water is level: its heights span less than this ...
+FIELD_SMOOTH = 6              # ... and smooth: its typical cell's brightness varies less than this
+FIELD_TO = np.array([92.0, 150.0, 62.0])     # the render green the model always draws as a meadow
+
+
+def _cell_stats(rgb):
+    H, W = rgb.shape[0] // LAT, rgb.shape[1] // LAT
+    c = rgb[:H * LAT, :W * LAT].reshape(H, LAT, W, LAT, 3)
+    return c.mean(axis=(1, 3)), (c.astype(np.float32) @ LUM).std(axis=(1, 3))
+
+
+def _grow(cells, r):
+    out = cells.copy()
+    for axis in (0, 1):
+        src = out.copy()
+        for d in range(1, r + 1):
+            for s in (d, -d):
+                sh = np.roll(src, s, axis)
+                edge = [slice(None)] * 2
+                edge[axis] = slice(0, s) if s > 0 else slice(s, None)
+                sh[tuple(edge)] = False
+                out |= sh
+    return out
+
+
+def false_water(drawn_rgb, render_rgb, h, pinned_cells):
+    """Cells (H, W bool) that a drawing shows as water where there is none: the model turns some dull fields
+    (olive, brown, dark green; smooth or not) into ponds with ripples and a clean shore. Such a cell is blue in
+    the drawing, not blue in the render, and not pinned lake or its shore. Real ponds the render shows grey or
+    green stay: they are level and smooth, and an invented pond's ground slopes or is textured like a field."""
+    dm, _ = _cell_stats(drawn_rgb)
+    rm, sd = _cell_stats(render_rgb)
+    blue_drawn = (dm[..., 2] > dm[..., 1] + 25) & (dm[..., 2] > dm[..., 0] + 60)
+    blue_render = (rm[..., 2] > rm[..., 1] + 10) & (rm[..., 2] > rm[..., 0] + 10)
+    cand = blue_drawn & ~blue_render & ~_grow(pinned_cells.astype(bool), FIELD_SHORE)
+    H, W = cand.shape
+    with np.errstate(invalid="ignore"):
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            hc = np.nanmean(h[:H * LAT, :W * LAT].reshape(H, LAT, W, LAT), axis=(1, 3))
+    out = np.zeros_like(cand)
+    for ys, xs in _components(cand):
+        if len(ys) < FIELD_MIN:
+            continue
+        hh = hc[ys, xs]; hh = hh[np.isfinite(hh)]
+        level = hh.size > 0 and float(np.percentile(hh, 95) - np.percentile(hh, 5)) < FIELD_LEVEL_M
+        if level and float(np.median(sd[ys, xs])) < FIELD_SMOOTH:
+            continue                                   # level and smooth: a real pond in an odd colour
+        out[ys, xs] = True
+    return out
+
+
+def as_field(render_rgb, cells, feather=8):
+    """The render with these cells (H, W bool) repainted as plain meadow green, each pixel keeping how far it
+    stands from its cell's average (furrows, tracks, a lone tree's shadow), so the model reads grass, not water."""
+    if not cells.any():
+        return render_rgb
+    from PIL import Image, ImageFilter
+    img = render_rgb.astype(np.float32)
+    mean, _ = _cell_stats(render_rgb)
+    lum = img @ LUM
+    detail = lum - _up(mean @ LUM)
+    field = np.clip(FIELD_TO[None, None] + detail[..., None], 0, 255)
+    m = np.asarray(Image.fromarray((_up(cells) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(feather))).astype(np.float32) / 255
+    m = np.where(_up(_grow(cells, 2)), m, 0.0)[..., None]         # the soft edge never reaches further than two cells
+    return np.where(m > 0, img * (1 - m) + field * m, img).round().astype(np.uint8)

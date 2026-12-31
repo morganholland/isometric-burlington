@@ -122,7 +122,7 @@ def gpu_facts():
 
 
 def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, stride=48, stage=None, *, grid,
-        draw_run=None, base=frozenset(), redo=(), **draw_kw):
+        draw_run=None, base=frozenset(), redo=(), false_ponds=BD.false_ponds, **draw_kw):
     """Draw every block of the area not yet drawn. `load_model()` is only called when there is work.
     Stops before a block that would take the run's total drawing time (all sessions) past max_hours.
     Returns a summary; progress goes to runs/<run>/progress.json and draw-a<angle>.json after every block.
@@ -131,7 +131,9 @@ def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, str
     `redo` names blocks of the area to draw again in place (a drawing that came out wrong, after its cause is
     fixed): each one's first drawing is copied to redo-backup/ before it is overwritten, a block still waiting
     its turn does not pin the one being drawn, and the work is logged in redo-a<angle>.json so a second session
-    carries on. A redo run needs a name of its own."""
+    carries on. A redo run needs a name of its own. Before a block is drawn again, the ponds its drawings invented
+    on dry ground (`false_ponds`, in the first drawing and the latest) are painted as meadow in what the model is
+    shown, because the same render would give the same pond."""
     blocks = [tuple(b) for b in grid["areas"][area][str(angle)]]
     prefix, pixel_m = grid["prefix"], grid["pixel_m"]
     draw_run = draw_run or run_name
@@ -207,15 +209,23 @@ def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, str
             progress("loading model")
             model = load_model()
         progress("drawing", f"block {blocks.index(b) + 1} of {len(blocks)} ({b[0]},{b[1]})")
-        waiting = frozenset()
+        waiting, kw = frozenset(), draw_kw
         if redo:
             waiting = frozenset(w for w in todo if w != b and not finished(w))     # still the flawed drawing: no pin from it
-            for old, ctype in ((lat_key(b), "application/octet-stream"), (f"{prefix}drawn/{draw_run}/a{angle}/{b[0]}_{b[1]}.png", "image/png")):
+            pic = f"{prefix}drawn/{draw_run}/a{angle}/{b[0]}_{b[1]}.png"
+            pics = {p for p in (store.get(pic), store.get(f"{prefix}redo-backup/{pic[len(prefix):].split('/', 1)[1]}")) if p is not None}
+            fields = None
+            for p in pics:                                                          # the latest drawing and the very first
+                f = false_ponds(store, prefix, angle, b[0], b[1], have, p, pixel_m)
+                fields = f if fields is None else fields | f
+            if fields is not None:
+                kw = {**draw_kw, "fields": fields}
+            for old, ctype in ((lat_key(b), "application/octet-stream"), (pic, "image/png")):
                 aside = f"{prefix}redo-backup/{old[len(prefix):].split('/', 1)[1]}"
                 if store.get(aside) is None and store.get(old) is not None:           # the very first drawing stays the backup
                     store.put(aside, store.get(old), ctype)
         r = BD.draw_block(model, store, draw_run, angle, b[0], b[1], have, CAPTION, skip=waiting, prefix=prefix, pixel_m=pixel_m,
-                          stride=stride, stage=stage(model) if stage else None, **draw_kw)
+                          stride=stride, stage=stage(model) if stage else None, **kw)
         log.append(r); res["drawn_now"] += 1
         print(json.dumps(r), flush=True)
         store.put(logkey, json.dumps(log).encode(), "application/json")

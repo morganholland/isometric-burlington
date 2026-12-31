@@ -155,8 +155,18 @@
 - How to tell them apart: a pinned patch is blurred flat blue; a model pond has drawn ripples and a clean shore.
 - Quick count without a GPU: compare each block's tiles (zoom -4) with its render shrunk to the same size and
   count pixels that are blue in the tiles but not in the render. Noisy near the real shore, good enough to rank.
-- Not fixed yet. Ideas, untested: tell the model "not water" for inland ground that the pin rejected (the reverse
-  of the pin), or lift the brightness of dark smooth fields in the render before drawing.
+- Measured later the same day on eight of the worst blocks: it is not only smooth dark green. The invented ponds
+  sit on dull olive, brown and grey-green fields and even a brown lawn (cell brightness spread 2 to 16, so not
+  smooth either), each bounded by a hedge or a track. No colour or smoothness rule on the render catches more
+  than half of them without also catching fields that came out fine, so a pre-pass that "lifts dark fields"
+  would have missed half and repainted thousands of good cells.
+- The drawing is deterministic (noise is seeded by position), so drawing the same render again gives the same pond.
+- What does separate them, after the fact: blue in the drawing, not blue in the render, not pinned lake or its
+  shore, and either sloping (heights span over 1.5 m) or textured. `water.false_water` finds them from a finished
+  drawing; `blockdraw.false_ponds` is the block-level call. A redo run now shows the model those cells repainted
+  as plain meadow (`water.as_field`), from the first drawing and the latest. One tile at zoom -3 is exactly one
+  block at 8 map pixels a tile pixel, so the same check runs over the public tiles without the big pictures.
+- **Not proven on a GPU yet** (written 2026-12-31): whether the model then draws a meadow there is the test.
 
 ## Drawing a flawed block again (2026-12-31)
 - `draw_block` already had a `skip` argument ("a neighbour waiting to be redrawn is bad"), so redrawing was a
