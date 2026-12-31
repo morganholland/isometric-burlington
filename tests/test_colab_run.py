@@ -409,3 +409,97 @@ def test_progress_carries_the_hour_limit_and_a_crash_keeps_the_counts_for_the_qu
         CR.main(["--area", "t", "--run", "r1"])
     after = json.loads(store["runs/r1/progress.json"])
     assert after["state"] == "failed" and after["drawn_now"] == 1 and after["max_hours"] == 7 and after["blocks"] == p["blocks"]
+
+
+# --- redrawing named blocks of new ground whose drawing came out wrong (docs/PLAN-shelburne.md, R15) ---
+def test_r15_a_named_block_is_redrawn_in_place_and_its_first_drawing_is_kept_aside(edge):
+    store, _, go = edge
+    go()
+    old_png, old_lat, other = store["drawn/map2/a0/1024_0.png"], store["latents/map2/a0/1024_0.pt"], store["drawn/map2/a0/2048_0.png"]
+    store["renders/a0/1024_0.png"] = png(blocky(9).convert("RGBA"))            # stands in for "the fix": the block now comes out different
+    n = len(store["_order"])
+    res = CR.run(store, lambda: CD.FakeModel(), "s", "shel-a0-redo", grid=EXT, draw_run="map2", base={(0, 0)}, redo=[(B, 0)],
+                 window_model=Windows, pin_water=lambda *a, **k: None)
+    assert res["state"] == "done" and res["drawn_now"] == 1 and res["blocks"] == 1
+    assert store["drawn/map2/a0/1024_0.png"] != old_png
+    assert store["redo-backup/map2/a0/1024_0.png"] == old_png and store["redo-backup/map2/a0/1024_0.pt"] == old_lat
+    assert store["drawn/map2/a0/2048_0.png"] == other and store["drawn/map2/a0/0_0.png"] == b"the live block"
+    wrote = store["_order"][n:]
+    assert wrote.index("redo-backup/map2/a0/1024_0.pt") < wrote.index("drawn/map2/a0/1024_0.png")   # set aside before it is overwritten
+    log = json.loads(store["runs/shel-a0-redo/redo-a0.json"])
+    assert [r["block"] for r in log] == [[B, 0]] and sorted(log[0]["pinned"]) == ["e", "w"]             # joined to both finished sides
+    assert json.loads(store["runs/shel-a0/draw-a0.json"])[0]["block"] == [B, 0] and len(json.loads(store["runs/shel-a0/draw-a0.json"])) == 2   # the first run's own log is untouched
+
+
+def test_r15_blocks_waiting_to_be_redrawn_do_not_pin_each_other_and_a_second_session_carries_on(edge):
+    store, loads, go = edge
+    go()
+    redo = lambda **kw: CR.run(store, lambda: loads.append(1) or CD.FakeModel(), "s", "shel-a0-redo", grid=EXT, draw_run="map2", base={(0, 0)},
+                               redo=[(B, 0), (2 * B, 0)], window_model=Windows, pin_water=lambda *a, **k: None, **kw)
+    first = redo(limit=1)
+    assert first["state"] == "paused" and first["drawn_now"] == 1
+    kept = store["redo-backup/map2/a0/1024_0.png"]
+    second = redo()
+    assert second["state"] == "done" and second["drawn_before"] == 1 and second["drawn_now"] == 1
+    log = {tuple(r["block"]): r for r in json.loads(store["runs/shel-a0-redo/redo-a0.json"])}
+    assert log[(B, 0)]["pinned"] == ["w"]            # its east neighbour was still the flawed drawing: not pinned to
+    assert log[(2 * B, 0)]["pinned"] == ["w"]        # by then (B, 0) was the new drawing
+    assert store["redo-backup/map2/a0/1024_0.png"] == kept
+    n = len(loads)
+    assert redo()["drawn_now"] == 0 and len(loads) == n       # nothing left: the model is not loaded
+    redo_again = CR.run(store, lambda: CD.FakeModel(), "s", "shel-a0-redo2", grid=EXT, draw_run="map2", base={(0, 0)}, redo=[(B, 0)],
+                        window_model=Windows, pin_water=lambda *a, **k: None)
+    assert redo_again["drawn_now"] == 1 and store["redo-backup/map2/a0/1024_0.png"] == kept   # the very first drawing stays the backup
+
+
+def test_r15_only_drawn_blocks_of_the_area_can_be_redrawn_and_never_the_live_map(edge):
+    store, loads, go = edge
+    redo = lambda blocks: CR.run(store, lambda: loads.append(1) or CD.FakeModel(), "s", "shel-a0-redo", grid=EXT, draw_run="map2", base={(0, 0)},
+                                 redo=blocks, window_model=Windows, pin_water=lambda *a, **k: None)
+    with pytest.raises(RuntimeError, match="not blocks of"):
+        redo([(0, 0)])                                # the live map
+    with pytest.raises(RuntimeError, match="not blocks of"):
+        redo([(5 * B, 0)])
+    with pytest.raises(RuntimeError, match="never drawn"):
+        redo([(B, 0)])                                # nothing to redraw yet
+    go()
+    with pytest.raises(RuntimeError, match="its own name"):
+        CR.run(store, lambda: CD.FakeModel(), "s", "shel-a0", grid=EXT, draw_run="map2", base={(0, 0)}, redo=[(B, 0)],
+               window_model=Windows, pin_water=lambda *a, **k: None)   # the first run's name: its hours and log would mix
+    assert loads == [1] and "redo-backup/map2/a0/1024_0.png" not in store
+
+
+def test_r15_the_command_line_takes_the_blocks_to_redraw():
+    a = CR.parse(["--area", "s", "--run", "s-a0-redo", "--grid", "ext", "--redo", "4096_-8192, -4096_0"])
+    assert a.redo == [(4096, -8192), (-4096, 0)]
+    assert CR.parse(["--area", "s", "--run", "r"]).redo == []
+    with pytest.raises(SystemExit):
+        CR.parse(["--area", "s", "--run", "r", "--redo", "4096"])
+    assert CR.parse(["--area", "s", "--run", "r", "--redo=-4096_0,4096_0"]).redo == [(-4096, 0), (4096, 0)]   # most blocks have a negative x
+    for blank in (" ", ","):
+        with pytest.raises(SystemExit):
+            CR.parse(["--area", "s", "--run", "r", "--redo=" + blank])     # nothing named must not turn into an ordinary run
+
+
+def test_r15_the_notebook_names_each_redo_round_and_passes_blocks_that_start_with_a_minus():
+    nb = json.loads((ROOT / "notebooks" / "colab_extend.ipynb").read_text())
+    src = "".join("".join(c["source"]) for c in nb["cells"])
+    assert "REDO = ''  " in src and "REDO = REDO.strip()" in src and "['--redo=' + REDO] if REDO else []" in src
+    assert "f'-redo{REDO_ROUND}' if REDO else ''" in src
+    for c in nb["cells"]:
+        if c["cell_type"] == "code":
+            compile("".join(l for l in "".join(c["source"]).splitlines(keepends=True) if not l.startswith("!")), "cell", "exec")
+
+
+def test_r15_a_block_named_twice_is_drawn_once_and_a_later_piece_next_door_counts_as_a_neighbour(edge, monkeypatch):
+    store, _, go = edge
+    go()
+    two = {**EXT, "areas": {**EXT["areas"], "later": {"0": [[3 * B, 0]]}}}
+    store["renders/a0/3072_0.png"] = png(blocky(5).convert("RGBA"))
+    seen = []
+    real = BD.draw_block
+    monkeypatch.setattr(BD, "draw_block", lambda m, st, run, a, bx, by, have, *r, **k: seen.append(set(have)) or real(m, st, run, a, bx, by, have, *r, **k))
+    res = CR.run(store, lambda: CD.FakeModel(), "s", "shel-a0-redo1", grid=two, draw_run="map2", base={(0, 0)}, redo=[(2 * B, 0), (2 * B, 0)],
+                 window_model=Windows, pin_water=lambda *a, **k: None)
+    assert res["drawn_now"] == 1 and res["blocks"] == 1
+    assert (3 * B, 0) in seen[0]                                 # its render fills the margin instead of a mirror

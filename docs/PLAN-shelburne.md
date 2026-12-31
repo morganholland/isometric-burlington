@@ -73,6 +73,7 @@
   View 3: the queue's run of 2026-12-30 died with nothing drawn; restarted in Chrome 4:57 PM Eastern with both
   lake-pin fixes on main and drawn 2026-12-31 (64 blocks, 22.01 hours; `tiles-ext-charlotte-west-a3`, live via
   `promote-ext-charlotte-west-a3`). **All four charlotte-west views are drawn and live (266 blocks).**
+  **Redraw tool built 2026-12-31 (R15), not yet used:** the flawed blocks wait for a free Colab session.
   **Charlotte overlays live 2026-12-31:** names, lamps, lit windows, cars and building taps (`charlotte-west` in
   `ext.WITH_OVERLAYS`, data boxes widened south to 44.25, viewer test R12 for Charlotte village), two places
   (village crossroads, ferry dock) in `data/places.json`.
@@ -203,6 +204,11 @@ no existing block changes. New blocks are rendered to the same `renders/a<angle>
 
 ### Slice 5: go live (on Morgan's word)
 - R14 `data/grid.json` gains the new blocks and outline; tiles job with the new kind; deploy; real-browser check.
+- R15 A block of new ground whose drawing came out wrong can be drawn again in place: `colab_run.py --redo x_y,x_y`
+  under a run name of its own (the notebook's `REDO` line adds `-redo<round>`; a second try at a view takes the next `REDO_ROUND`). Only blocks of the area, never the live
+  map; each block's first picture and latents are copied to `redo-backup/` before they are overwritten; a block
+  still waiting its turn does not pin the one being drawn; a second session carries on from `redo-a<view>.json`.
+  Afterwards cut the tiles under a new kind (`...-2`), because tiles are cached for a year.
 
 ## Shared files this touches
 Slice 1: `pipeline/job.py` (one option on `render_blocks`), new `pipeline/ext.py`, `data/grid_ext.json`,

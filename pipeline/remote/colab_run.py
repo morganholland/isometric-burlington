@@ -122,12 +122,16 @@ def gpu_facts():
 
 
 def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, stride=48, stage=None, *, grid,
-        draw_run=None, base=frozenset(), **draw_kw):
+        draw_run=None, base=frozenset(), redo=(), **draw_kw):
     """Draw every block of the area not yet drawn. `load_model()` is only called when there is work.
     Stops before a block that would take the run's total drawing time (all sessions) past max_hours.
     Returns a summary; progress goes to runs/<run>/progress.json and draw-a<angle>.json after every block.
     `draw_run` is the run the pictures and latents are saved under (default: run_name); `base` is blocks that
-    already exist around the area. Hours and progress are always this run's own (run_name)."""
+    already exist around the area. Hours and progress are always this run's own (run_name).
+    `redo` names blocks of the area to draw again in place (a drawing that came out wrong, after its cause is
+    fixed): each one's first drawing is copied to redo-backup/ before it is overwritten, a block still waiting
+    its turn does not pin the one being drawn, and the work is logged in redo-a<angle>.json so a second session
+    carries on. A redo run needs a name of its own."""
     blocks = [tuple(b) for b in grid["areas"][area][str(angle)]]
     prefix, pixel_m = grid["prefix"], grid["pixel_m"]
     draw_run = draw_run or run_name
@@ -138,14 +142,33 @@ def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, str
     if base and draw_run == run_name:
         raise RuntimeError("give this run its own name: its hours and progress must not mix with the live map's")
     have = set(blocks) | base
-    blocks = outward(blocks, base, BD.BLOCK)
+    redo = list(dict.fromkeys(tuple(b) for b in redo))        # a block named twice is drawn once
+    lat_key = lambda b: f"{prefix}latents/{draw_run}/a{angle}/{b[0]}_{b[1]}.pt"
+    if redo:
+        stray = [b for b in redo if b not in set(blocks)]
+        if stray:
+            raise RuntimeError(f"{stray[:3]} are not blocks of {area!r} in view {angle}: only new ground is drawn again, never the live map")
+        if store.get(f"runs/{run_name}/draw-a{angle}.json") is not None:
+            raise RuntimeError(f"give this redo its own name: {run_name!r} is the run that first drew the view, and its hours and log must not mix")
+        blocks = redo
+        # every piece of new ground in this view is drawn by now: the ones listed after this area lie around it too
+        have |= {tuple(b) for blks in grid["areas"].values() for b in blks.get(str(angle), [])}
+    else:
+        blocks = outward(blocks, base, BD.BLOCK)
     last = json.loads(store.get(f"runs/{run_name}/progress.json") or b"{}")
     if last.get("state") in ("drawing", "loading model") and time.time() - last.get("t", 0) < STALE_S:
         raise RuntimeError(f"another session is already drawing {run_name} (it reported {int((time.time() - last['t']) / 60)} minutes ago). "
                            f"Let it finish, or if it has died wait {STALE_S // 60} minutes and run again")
-    logkey = f"runs/{run_name}/draw-a{angle}.json"
+    logkey = f"runs/{run_name}/{'redo' if redo else 'draw'}-a{angle}.json"
     log = json.loads(store.get(logkey) or b"[]")
-    todo = [b for b in blocks if store.get(f"{prefix}latents/{draw_run}/a{angle}/{b[0]}_{b[1]}.pt") is None]
+    if redo:
+        finished = lambda b: any(tuple(r["block"]) == b for r in log)      # drawn again by this redo, in any session
+        never = [b for b in blocks if store.get(lat_key(b)) is None]
+        if never:
+            raise RuntimeError(f"{len(never)} blocks were never drawn, e.g. {never[:3]}: draw the view first")
+    else:
+        finished = lambda b: store.get(lat_key(b)) is not None
+    todo = [b for b in blocks if not finished(b)]
     missing = [b for b in todo if store.get(f"{prefix}renders/a{angle}/{b[0]}_{b[1]}.png") is None]
     if missing:
         raise RuntimeError(f"{len(missing)} blocks have no render yet, e.g. {missing[:3]}: run the render job first")
@@ -178,23 +201,40 @@ def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, str
         if over():
             progress("paused", f"the next block would pass {max_hours:g} hours of drawing")
             return res
-        if store.get(f"{prefix}latents/{draw_run}/a{angle}/{b[0]}_{b[1]}.pt") is not None:
+        if not redo and finished(b):
             continue                           # finished since this session listed its work
         if model is None:
             progress("loading model")
             model = load_model()
         progress("drawing", f"block {blocks.index(b) + 1} of {len(blocks)} ({b[0]},{b[1]})")
-        r = BD.draw_block(model, store, draw_run, angle, b[0], b[1], have, CAPTION, prefix=prefix, pixel_m=pixel_m,
+        waiting = frozenset()
+        if redo:
+            waiting = frozenset(w for w in todo if w != b and not finished(w))     # still the flawed drawing: no pin from it
+            for old, ctype in ((lat_key(b), "application/octet-stream"), (f"{prefix}drawn/{draw_run}/a{angle}/{b[0]}_{b[1]}.png", "image/png")):
+                aside = f"{prefix}redo-backup/{old[len(prefix):].split('/', 1)[1]}"
+                if store.get(aside) is None and store.get(old) is not None:           # the very first drawing stays the backup
+                    store.put(aside, store.get(old), ctype)
+        r = BD.draw_block(model, store, draw_run, angle, b[0], b[1], have, CAPTION, skip=waiting, prefix=prefix, pixel_m=pixel_m,
                           stride=stride, stage=stage(model) if stage else None, **draw_kw)
         log.append(r); res["drawn_now"] += 1
         print(json.dumps(r), flush=True)
         store.put(logkey, json.dumps(log).encode(), "application/json")
         if limit and res["drawn_now"] >= limit:
             break
-    left = len([b for b in blocks if store.get(f"{prefix}latents/{draw_run}/a{angle}/{b[0]}_{b[1]}.pt") is None])
+    left = len([b for b in blocks if not finished(b)])
     res["hours_total"] = round(sum(r["seconds"] for r in log) / 3600, 2)
     progress("done" if left == 0 else "paused", f"{left} blocks left")
     return res
+
+
+def _blocks(text):
+    try:
+        out = [tuple(int(v) for v in t.split("_")) for t in (t.strip() for t in text.split(",")) if t]
+    except ValueError:
+        out = [()]
+    if not out or any(len(b) != 2 for b in out):
+        raise argparse.ArgumentTypeError(f"blocks look like 4096_-8192,-4096_0, not {text!r}")
+    return out
 
 
 def parse(argv=None):
@@ -207,13 +247,14 @@ def parse(argv=None):
     ap.add_argument("--max-hours", type=float, default=10.0, help="stop before the run's total drawing time passes this")
     ap.add_argument("--stride", type=int, default=48)
     ap.add_argument("--lora", default="/content/lora.safetensors")
+    ap.add_argument("--redo", type=_blocks, default=[], help="blocks to draw again in place, as x_y,x_y (give the run its own name)")
     return ap.parse_args(argv)
 
 
 def draw(a, store, load, stage, **draw_kw):
     """The run the command line asks for: its grid, the run its drawings belong to and the blocks around it."""
     grid, draw_run, base = settings(a.grid, a.area, a.angle)
-    return run(store, load, a.area, a.run, a.angle, a.limit, a.max_hours, a.stride, stage, grid=grid, draw_run=draw_run, base=base, **draw_kw)
+    return run(store, load, a.area, a.run, a.angle, a.limit, a.max_hours, a.stride, stage, grid=grid, draw_run=draw_run, base=base, redo=a.redo, **draw_kw)
 
 
 def main(argv=None):
