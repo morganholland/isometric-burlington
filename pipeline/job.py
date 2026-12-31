@@ -111,8 +111,10 @@ def run_transit_heights(job, out, log):
     {"type":"transit_heights","name":"transit-h2","angles":[0,1,2,3]}"""
     import numpy as np
     from PIL import Image
-    data = json.loads((ROOT / "viewer/transit.json").read_text())
+    data = json.loads((ROOT / job.get("input", "viewer/transit.json")).read_text())   # "input": a draft kept out of the viewer until its heights are right
     grid = json.loads((ROOT / "data/grid.json").read_text())["angles"]
+    import ext
+    ext_grid = json.loads((ROOT / "data/grid_ext.json").read_text())["areas"]
     B, R, Q = geo.BLOCK, job.get("window", 6), job.get("q", 25)
     pts = [p for sh in data["shapes"] for p in sh]
     lat = np.array([p[0] for p in pts]); lon = np.array([p[1] for p in pts]); hd = np.array([p[2] for p in pts])
@@ -120,6 +122,8 @@ def run_transit_heights(job, out, log):
     per = []
     for a in job.get("angles", [0, 1, 2, 3]):
         have = {tuple(b) for b in grid[a]["blocks"]}
+        for piece in ext.WITH_OVERLAYS:                      # new ground with overlays: buses run there too
+            have |= {tuple(b) for b in ext_grid.get(piece, {}).get(str(a), [])}
         cache = {}
 
         def heights(bx, by):
