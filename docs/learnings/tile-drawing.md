@@ -157,3 +157,15 @@
   count pixels that are blue in the tiles but not in the render. Noisy near the real shore, good enough to rank.
 - Not fixed yet. Ideas, untested: tell the model "not water" for inland ground that the pin rejected (the reverse
   of the pin), or lift the brightness of dark smooth fields in the render before drawing.
+
+## Drawing a flawed block again (2026-12-31)
+- `draw_block` already had a `skip` argument ("a neighbour waiting to be redrawn is bad"), so redrawing was a
+  change to the run loop only: which blocks, in which order, and what counts as finished.
+- "Finished" cannot be "its latents exist" for a redo, since they always do. The redo's own log is the record,
+  and that is also what lets a second session carry on.
+- A redo overwrites live pictures, so the first drawing is copied aside before the model touches the block, and
+  never replaced by a later redo. Restoring is copying `redo-backup/<run>/a<view>/x_y.{png,pt}` back.
+- A good neighbour that is not on the list still pins its edge strip, so a pond that crosses into a block you
+  did not list stays at that edge. List whole clusters.
+- Redo under a new run name and cut tiles under a new kind: hours and logs stay apart, and a year-long tile
+  cache never shows the old picture.
