@@ -314,3 +314,21 @@ def test_r5d_every_block_lies_inside_the_render_cameras_depth_range():
                     s = (-y * P - h * math.cos(el)) / math.sin(el)           # metres along the view heading
                     worst = max(worst, abs(s * math.cos(el) - h * math.sin(el)))
     assert worst + 1000 < dist, f"ground {worst:.0f} m from the camera's middle plane, camera reaches {dist:.0f} m"
+
+
+ESSEX_PLACES = ("Five Corners", "Essex Junction Station", "Champlain Valley Exposition", "GlobalFoundries Fab 9",
+                "Memorial Hall, Essex Center", "Essex Experience")
+
+
+def test_r16_essex_has_six_hand_picked_places_each_on_drawn_ground_and_in_the_viewers_names():
+    import geo
+    places = {p["name"]: p for p in json.loads((ROOT / "data/places.json").read_text())}
+    built = {p[0]: p for p in json.loads((ROOT / "viewer/labels.json").read_text())["places"]}
+    drawn = {tuple(b) for b in ext.blocks("essex-core", 0)} | BASE[0]      # the old map already reached the fairgrounds
+    for name in ESSEX_PLACES:
+        p = places[name]
+        assert 20 < len(p["note"]) < 260
+        e, n, _ = geo.lla_to_enu(p["lat"], p["lon"], 100.0)
+        x, y = geo.enu_to_px(0, e, n, 100.0)
+        assert (int(x // geo.BLOCK * geo.BLOCK), int(y // geo.BLOCK * geo.BLOCK)) in drawn, name
+        assert built[name][1] == p["note"] and abs(built[name][2] - p["lat"]) < 1e-4
