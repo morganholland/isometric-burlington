@@ -324,6 +324,22 @@ def test_r18_real_water_a_pinned_lake_its_shore_and_a_garden_pool_are_not_called
     assert not W.false_water(drawn, render, h, pinned).any()
 
 
+def test_r18_a_real_pond_the_model_drew_a_little_too_big_is_still_real():
+    """The model draws its own shoreline, so its water runs over the bank and its trees. The pond is judged by its
+    middle, not by the bank cells the drawing swallowed."""
+    rng, h, render, drawn = _scene()
+    _put(h, 29, 29, 22, 66.0)                                              # trees all round the bank, 8 m up
+    _put(h, 30, 30, 20, 57.0); _put(render, 30, 30, 20, np.clip(np.array((62, 79, 87), np.float32) + rng.normal(0, 1.5, (320, 320, 1)), 0, 255).astype(np.uint8))
+    _put(drawn, 29, 29, 22, (5, 74, 125))                                  # drawn one cell past every bank
+    assert not W.false_water(drawn, render, h, np.zeros((96, 96), bool)).any()
+
+
+def test_r18_without_heights_nothing_is_called_false():
+    rng, h, render, drawn = _scene()
+    _put(drawn, 20, 20, 30, (5, 74, 125))
+    assert not W.false_water(drawn, render, np.full_like(h, np.nan), np.zeros((96, 96), bool)).any()
+
+
 def test_r18_a_level_but_rough_marsh_drawn_as_a_pond_is_false_water():
     rng, h, render, drawn = _scene()
     _put(h, 30, 30, 30, 55.0)                                 # a level valley floor, textured like the fields around it

@@ -92,9 +92,10 @@ def false_ponds(store, prefix, angle, bx, by, have, drawn_png, pixel_m=Wt.PIXEL_
     h = Wt.heights_from_png(np.asarray(render_canvas(store, prefix, angle, bx, by, have, ".h.png", "RGBA")))[m:-m, m:-m]
     plan = water_plan(store, prefix, angle, bx, by, have, canvas, pixel_m)
     n = BLOCK // LAT
-    pinned = np.zeros((n, n), bool) if plan is None else plan[1].numpy()[c:-c, c:-c] > 0
+    # the lake's shore is grown on the whole canvas first, so lake pinned just outside the block still counts
+    pinned = np.zeros((n, n), bool) if plan is None else Wt._grow(plan[1].numpy() > 0, Wt.FIELD_SHORE)[c:-c, c:-c]
     drawn = np.asarray(Image.open(io.BytesIO(drawn_png)).convert("RGB"))
-    return Wt.false_water(drawn, rgb, h, pinned)
+    return Wt.false_water(drawn, rgb, h, pinned, shore=0)
 
 
 def neighbour_latents(store, prefix, run, angle, bx, by, C, dev, skip=frozenset()):

@@ -319,6 +319,7 @@ FIELD_MIN = 60                # an invented pond smaller than this many cells (a
 FIELD_SHORE = 8               # cells next to pinned lake where the model's own water is the real shore
 FIELD_LEVEL_M = 1.5           # real water is level: its heights span less than this ...
 FIELD_SMOOTH = 6              # ... and smooth: its typical cell's brightness varies less than this
+FIELD_CORE = 2                # a pond is judged this many cells in from its drawn edge, clear of the bank
 FIELD_TO = np.array([92.0, 150.0, 62.0])     # the render green the model always draws as a meadow
 
 
@@ -342,16 +343,19 @@ def _grow(cells, r):
     return out
 
 
-def false_water(drawn_rgb, render_rgb, h, pinned_cells):
+def false_water(drawn_rgb, render_rgb, h, pinned_cells, shore=FIELD_SHORE):
     """Cells (H, W bool) that a drawing shows as water where there is none: the model turns some dull fields
     (olive, brown, dark green; smooth or not) into ponds with ripples and a clean shore. Such a cell is blue in
     the drawing, not blue in the render, and not pinned lake or its shore. Real ponds the render shows grey or
-    green stay: they are level and smooth, and an invented pond's ground slopes or is textured like a field."""
+    green stay: they are level and smooth, and an invented pond's ground slopes or is textured like a field.
+    A pond is judged by its middle (FIELD_CORE cells in from its edge) because the model draws its own shoreline,
+    over the bank and its trees. Where the heights are missing nothing is called false. `shore` is how far from
+    `pinned_cells` the model's water is left alone; pass 0 when they are already grown."""
     dm, _ = _cell_stats(drawn_rgb)
     rm, sd = _cell_stats(render_rgb)
     blue_drawn = (dm[..., 2] > dm[..., 1] + 25) & (dm[..., 2] > dm[..., 0] + 60)
     blue_render = (rm[..., 2] > rm[..., 1] + 10) & (rm[..., 2] > rm[..., 0] + 10)
-    cand = blue_drawn & ~blue_render & ~_grow(pinned_cells.astype(bool), FIELD_SHORE)
+    cand = blue_drawn & ~blue_render & ~_grow(pinned_cells.astype(bool), shore)
     H, W = cand.shape
     with np.errstate(invalid="ignore"):
         import warnings
@@ -362,9 +366,14 @@ def false_water(drawn_rgb, render_rgb, h, pinned_cells):
     for ys, xs in _components(cand):
         if len(ys) < FIELD_MIN:
             continue
-        hh = hc[ys, xs]; hh = hh[np.isfinite(hh)]
-        level = hh.size > 0 and float(np.percentile(hh, 95) - np.percentile(hh, 5)) < FIELD_LEVEL_M
-        if level and float(np.median(sd[ys, xs])) < FIELD_SMOOTH:
+        comp = np.zeros_like(cand); comp[ys, xs] = True
+        core = ~_grow(~comp, FIELD_CORE)
+        cy, cx = np.nonzero(core) if core.sum() >= FIELD_MIN // 4 else (ys, xs)
+        hh = hc[cy, cx]; hh = hh[np.isfinite(hh)]
+        if hh.size == 0:
+            continue                                   # no heights to judge by: leave the drawing alone
+        level = float(np.percentile(hh, 95) - np.percentile(hh, 5)) < FIELD_LEVEL_M
+        if level and float(np.median(sd[cy, cx])) < FIELD_SMOOTH:
             continue                                   # level and smooth: a real pond in an odd colour
         out[ys, xs] = True
     return out

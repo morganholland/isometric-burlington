@@ -9,10 +9,12 @@ from Colab Secrets; nothing here prints them). Plan: docs/PLAN-downtown-2x.md.
     python3 colab_run.py --area downtown --run x2-downtown-1 [--limit 1] [--max-hours 10]
     python3 colab_run.py --grid ext --area shelburne --run shelburne-a0 --angle 0 --max-hours 10
 """
-import argparse, json, os, sys, time, traceback
+import argparse, io, json, os, sys, time, traceback
 from pathlib import Path
 
+import numpy as np
 import torch
+from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -215,11 +217,18 @@ def run(store, load_model, area, run_name, angle=0, limit=0, max_hours=10.0, str
             pic = f"{prefix}drawn/{draw_run}/a{angle}/{b[0]}_{b[1]}.png"
             pics = {p for p in (store.get(pic), store.get(f"{prefix}redo-backup/{pic[len(prefix):].split('/', 1)[1]}")) if p is not None}
             fields = None
-            for p in pics:                                                          # the latest drawing and the very first
-                f = false_ponds(store, prefix, angle, b[0], b[1], have, p, pixel_m)
-                fields = f if fields is None else fields | f
+            try:
+                for p in pics:                                                      # the latest drawing and the very first
+                    f = false_ponds(store, prefix, angle, b[0], b[1], have, p, pixel_m)
+                    fields = f if fields is None else fields | f
+            except Exception as e:                      # a drawing it cannot read must not stop a run that is paid for
+                print(f"redo {b[0]}_{b[1]}: could not look for invented ponds ({e!r}); drawing it as it is", flush=True)
+                fields = None
             if fields is not None:
                 kw = {**draw_kw, "fields": fields}
+                if fields.any():                                                    # what was repainted, to look at afterwards
+                    buf = io.BytesIO(); Image.fromarray(fields.astype(np.uint8) * 255).save(buf, "PNG")
+                    store.put(f"{prefix}runs/{run_name}/fields-a{angle}/{b[0]}_{b[1]}.png", buf.getvalue(), "image/png")
             for old, ctype in ((lat_key(b), "application/octet-stream"), (pic, "image/png")):
                 aside = f"{prefix}redo-backup/{old[len(prefix):].split('/', 1)[1]}"
                 if store.get(aside) is None and store.get(old) is not None:           # the very first drawing stays the backup
