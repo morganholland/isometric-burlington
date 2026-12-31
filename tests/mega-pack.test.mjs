@@ -296,3 +296,22 @@ test('Vermont Acoustic Sculpture stereo-pans landmarks across view angles and ga
   assert.equal(shouldTriggerIceChirp({ snow: 0, lakeTempC: 18, dLake: 500 }), false);
   assert.ok(folkNoteFreq(0) > 200 && folkNoteFreq(7) > folkNoteFreq(0));
 });
+
+test('Brass Loupe toolbar button, Charlotte places, and updated About page copy are wired', () => {
+  const indexHtml = fs.readFileSync(new URL('../viewer/index.html', import.meta.url), 'utf8');
+  const howHtml = fs.readFileSync(new URL('../viewer/how.html', import.meta.url), 'utf8');
+  const labels = JSON.parse(fs.readFileSync(new URL('../viewer/labels.json', import.meta.url), 'utf8'));
+  const extLite = JSON.parse(fs.readFileSync(new URL('../viewer/ext-lite.json', import.meta.url), 'utf8'));
+  assert.match(indexHtml, /id="loupe-btn"[^>]*aria-pressed="false"/);
+  assert.match(howHtml, /Brass Time-Slice Loupe/);
+  assert.match(howHtml, /1929 Trolley and Disappearing City/);
+  assert.match(howHtml, /NOAA SWPC/);
+  assert.match(howHtml, /Charlotte/);
+  const charlottePlaces = labels.places.filter(p => /Charlotte/i.test(p[0]));
+  assert.ok(charlottePlaces.length >= 2, `expected >= 2 Charlotte places, got ${charlottePlaces.length}`);
+  for (const [name, , lat, lon, h] of charlottePlaces) {
+    const [x, y] = latLonToPx(0, lat, lon, h);
+    assert.ok(insideRing(extLite['charlotte-west'][0], x, y), `${name} sits inside drawn charlotte-west ground`);
+  }
+});
+

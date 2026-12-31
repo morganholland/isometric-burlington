@@ -464,7 +464,18 @@ function closeLayers(restoreFocus = false) {
 function flyToPlace(i) {
   stopFollow();
   const p = places.list[i];
-  const [x, y] = latLonToPx(state.angle, p.lat, p.lon, p.h);
+  let a = state.angle;
+  let [x, y] = latLonToPx(a, p.lat, p.lon, p.h);
+  if (!onMap(a, x, y)) {
+    const alt = [0, 1, 2, 3].find(ang => onMap(ang, ...latLonToPx(ang, p.lat, p.lon, p.h)));
+    if (alt !== undefined) {
+      a = alt;
+      [x, y] = latLonToPx(a, p.lat, p.lon, p.h);
+      showAngle(a, [x, y], Math.max(map.getZoom(), -1));
+      openPlace(i, 'list', null);
+      return;
+    }
+  }
   map.flyTo(toLL(x, y), Math.max(map.getZoom(), -0.5), { duration: 1.1 });
   openPlace(i, 'list', null);
 }
@@ -2041,11 +2052,13 @@ async function setLoupeMode(on, mode = null) {
   state.loupe.on = !!on;
   if (mode) state.loupe.mode = mode;
   if ($('#show-loupe')) $('#show-loupe').checked = state.loupe.on;
+  $('#loupe-btn')?.setAttribute('aria-pressed', String(state.loupe.on));
   $('#loupe-bar').hidden = !state.loupe.on;
   document.querySelectorAll('#loupe-bar button[data-loupe]').forEach(btn => {
     btn.setAttribute('aria-pressed', String(btn.dataset.loupe === state.loupe.mode));
   });
   if (state.loupe.on) {
+    if ($('#hint')) $('#hint').hidden = true;
     if (!state.loupe.x) { state.loupe.x = Math.round(innerWidth * 0.52); state.loupe.y = Math.round(innerHeight * 0.48); }
     syncLoupeHandle();
     if (!bldg.index) { await buildingIndex(); loadParcelEras(); }
@@ -2056,6 +2069,7 @@ async function setLoupeMode(on, mode = null) {
   }
   saveHash();
 }
+$('#loupe-btn')?.addEventListener('click', () => setLoupeMode(!state.loupe.on));
 $('#show-loupe')?.addEventListener('change', e => setLoupeMode(e.target.checked));
 $('#loupe-close')?.addEventListener('click', () => setLoupeMode(false));
 document.querySelectorAll('#loupe-bar button[data-loupe]').forEach(btn => {

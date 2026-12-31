@@ -2119,12 +2119,14 @@ test('mega-pack: Eclipse, 1929 Trolley History, Brass Loupe, Peephole Duel, Snow
   assert.match(bottleHref, /^https:\/\/flyburlington\.com\/\?.*bottle=/);
   await page.click('#bottle-close');
 
-  // Brass Time-Slice Loupe opens and switches slice modes
-  await page.evaluate(() => window.__iso.setLoupeMode(true, 'winter'));
+  // Brass Time-Slice Loupe opens directly via the visible toolbar button and switches slice modes
+  await page.click('#loupe-btn');
   await page.waitForSelector('#loupe-bar:not([hidden])');
+  assert.equal(await page.getAttribute('#loupe-btn', 'aria-pressed'), 'true');
   await page.click('#loupe-bar button[data-loupe="night"]');
   assert.equal(await page.evaluate(() => window.__iso.state.loupe.mode), 'night');
   await page.click('#loupe-close');
+  assert.equal(await page.getAttribute('#loupe-btn', 'aria-pressed'), 'false');
 
   // Peephole Duel opens with 180px circular crop
   await page.evaluate(() => window.__iso.startPeephole('daily'));
