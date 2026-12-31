@@ -14,6 +14,7 @@
       "angle": 3,
       "max_hours": 30
     },
+    {"area": "charlotte-west", "angle": 3, "name": "charlotte-west-a3-redo1", "redo": "0_36864,0_32768", "max_hours": 2},
     {
       "area": "colchester",
       "angle": 0,
