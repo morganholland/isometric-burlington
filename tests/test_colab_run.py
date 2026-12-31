@@ -503,3 +503,89 @@ def test_r15_a_block_named_twice_is_drawn_once_and_a_later_piece_next_door_count
                  window_model=Windows, pin_water=lambda *a, **k: None)
     assert res["drawn_now"] == 1 and res["blocks"] == 1
     assert (3 * B, 0) in seen[0]                                 # its render fills the margin instead of a mirror
+
+
+def test_r18_a_redo_repaints_what_the_old_drawings_showed_as_water_on_dry_ground(edge):
+    store, _, go = edge
+    go()
+    key = "drawn/map2/a0/1024_0.png"
+    first, seen = store[key], []
+
+    def ponds(store_, prefix, angle, bx, by, have, drawn_png, pixel_m):
+        seen.append(drawn_png)
+        m = np.zeros((B // 16, B // 16), bool)
+        m[(slice(0, 8), slice(0, 8)) if drawn_png == first else (slice(20, 24), slice(20, 24))] = True
+        return m
+    redo = lambda name: CR.run(store, lambda: CD.FakeModel(), "s", name, grid=EXT, draw_run="map2", base={(0, 0)}, redo=[(B, 0)],
+                               window_model=Windows, pin_water=lambda *a, **k: None, false_ponds=ponds)
+    redo("shel-a0-redo")
+    assert seen == [first]
+    assert json.loads(store["runs/shel-a0-redo/redo-a0.json"])[0]["fields"] == 64
+    second = store[key]
+    im = np.asarray(Image.open(io.BytesIO(second)).convert("RGB")).astype(float)
+    r, g, b = im[16:112, 16:112].reshape(-1, 3).mean(axis=0)
+    assert g > r + 30 and g > b + 50                              # drawn from a render that says meadow there
+    # a second round mends what the first drawing invented as well as what the latest one shows, or the first pond comes back
+    redo("shel-a0-redo2")
+    assert seen == [first, second, first] or seen == [first, first, second]
+    assert json.loads(store["runs/shel-a0-redo2/redo-a0.json"])[0]["fields"] == 80
+
+
+def test_r18_a_redo_whose_pond_search_fails_still_draws_the_block_without_repainting(edge):
+    store, _, go = edge
+    go()
+
+    def broken(*a, **k):
+        raise ValueError("a drawing of the wrong size")
+    res = CR.run(store, lambda: CD.FakeModel(), "s", "shel-a0-redo", grid=EXT, draw_run="map2", base={(0, 0)}, redo=[(B, 0)],
+                 window_model=Windows, pin_water=lambda *a, **k: None, false_ponds=broken)
+    assert res["drawn_now"] == 1
+    assert "fields" not in json.loads(store["runs/shel-a0-redo/redo-a0.json"])[0]
+
+
+def test_r18_the_cells_a_redo_repainted_are_kept_as_a_picture_to_look_at(edge):
+    store, _, go = edge
+    go()
+    m = np.zeros((B // 16, B // 16), bool); m[2:6, 3:9] = True
+    CR.run(store, lambda: CD.FakeModel(), "s", "shel-a0-redo", grid=EXT, draw_run="map2", base={(0, 0)}, redo=[(B, 0)],
+           window_model=Windows, pin_water=lambda *a, **k: None, false_ponds=lambda *a, **k: m)
+    got = np.asarray(Image.open(io.BytesIO(store["runs/shel-a0-redo/fields-a0/1024_0.png"]))) > 0
+    assert (got == m).all()
+
+
+def test_r18_an_ordinary_run_repaints_nothing(edge):
+    store, _, go = edge
+    go(false_ponds=lambda *a, **k: pytest.fail("only a redo looks for invented ponds"))
+    assert all("fields" not in r for r in json.loads(store["runs/shel-a0/draw-a0.json"]))
+
+
+def test_r18_invented_ponds_are_found_from_the_block_s_render_heights_and_lake_plan(monkeypatch):
+    monkeypatch.setattr(BD, "BLOCK", B)
+    rng = np.random.default_rng(3)
+    store = Store()
+    olive = np.clip(np.array((85, 93, 69), np.float32) + rng.normal(0, 9, (B, B, 1)), 0, 255).astype(np.uint8)
+    store["renders/a0/0_0.png"] = png(Image.fromarray(olive).convert("RGBA"))
+    v = ((60 + np.linspace(0, -6, B)[None].repeat(B, 0) + 200) * 100).astype(np.int64)        # dry ground 60 m up, sloping
+    hp = np.stack([v >> 16, (v >> 8) & 255, v & 255, np.full_like(v, 255)], axis=-1).astype(np.uint8)
+    store["renders/a0/0_0.h.png"] = png(Image.fromarray(hp, "RGBA"))
+    drawn = np.full((B, B, 3), (110, 180, 50), np.uint8)
+    drawn[160:480, 320:640] = (5, 74, 125)
+    got = BD.false_ponds(store, "", 0, 0, 0, {(0, 0)}, png(Image.fromarray(drawn)))
+    assert got.shape == (B // 16, B // 16) and got[10:30, 20:40].all() and got.sum() == 400
+
+
+def test_r18_lake_pinned_just_outside_the_block_still_protects_its_shore_inside(monkeypatch):
+    monkeypatch.setattr(BD, "BLOCK", B)
+    rng = np.random.default_rng(3)
+    store = Store()
+    olive = np.clip(np.array((85, 93, 69), np.float32) + rng.normal(0, 9, (B, B, 1)), 0, 255).astype(np.uint8)
+    store["renders/a0/0_0.png"] = png(Image.fromarray(olive).convert("RGBA"))
+    v = ((60 + np.linspace(0, -6, B)[None].repeat(B, 0) + 200) * 100).astype(np.int64)
+    hp = np.stack([v >> 16, (v >> 8) & 255, v & 255, np.full_like(v, 255)], axis=-1).astype(np.uint8)
+    store["renders/a0/0_0.h.png"] = png(Image.fromarray(hp, "RGBA"))
+    n, c = B // 16, BD.MARGIN
+    w = np.zeros((n + 2 * c, n + 2 * c), np.float32); w[:, :c] = 1.0          # the lake fills the west margin only
+    monkeypatch.setattr(BD, "water_plan", lambda *a, **k: (None, BD.torch.from_numpy(w)))
+    drawn = np.full((B, B, 3), (110, 180, 50), np.uint8)
+    drawn[:, :8 * 16] = (5, 74, 125)                                          # the model's shore, eight cells into the block
+    assert not BD.false_ponds(store, "", 0, 0, 0, {(0, 0)}, png(Image.fromarray(drawn))).any()

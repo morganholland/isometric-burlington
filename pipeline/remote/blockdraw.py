@@ -83,6 +83,21 @@ def water_pin(model, store, prefix, angle, bx, by, have, canvas, pixel_m=Wt.PIXE
     return clean.to(dev), weight.to(dev)
 
 
+def false_ponds(store, prefix, angle, bx, by, have, drawn_png, pixel_m=Wt.PIXEL_M):
+    """Cells of the block (BLOCK/LAT square, bool) that `drawn_png`, a finished drawing of it, shows as water
+    where the render, its heights and the lake plan say dry ground (water.false_water). No model needed."""
+    m, c = MARGIN * LAT, MARGIN
+    canvas = render_canvas(store, prefix, angle, bx, by, have)
+    rgb = np.asarray(canvas)[m:-m, m:-m]
+    h = Wt.heights_from_png(np.asarray(render_canvas(store, prefix, angle, bx, by, have, ".h.png", "RGBA")))[m:-m, m:-m]
+    plan = water_plan(store, prefix, angle, bx, by, have, canvas, pixel_m)
+    n = BLOCK // LAT
+    # the lake's shore is grown on the whole canvas first, so lake pinned just outside the block still counts
+    pinned = np.zeros((n, n), bool) if plan is None else Wt._grow(plan[1].numpy() > 0, Wt.FIELD_SHORE)[c:-c, c:-c]
+    drawn = np.asarray(Image.open(io.BytesIO(drawn_png)).convert("RGB"))
+    return Wt.false_water(drawn, rgb, h, pinned, shore=0)
+
+
 def neighbour_latents(store, prefix, run, angle, bx, by, C, dev, skip=frozenset()):
     H = W = BLOCK // LAT + 2 * MARGIN
     m = MARGIN
@@ -113,10 +128,12 @@ def _window_model(model, canvas, caption):
 
 
 def draw_block(model, store, run, angle, bx, by, have, caption, skip=frozenset(), prefix="", pixel_m=Wt.PIXEL_M,
-               stride=48, stage=None, window_model=_window_model, pin_water=water_pin):
+               stride=48, stage=None, window_model=_window_model, pin_water=water_pin, fields=None):
     """Draw block (bx, by) and save its picture and latents. `stage(names)`, when given, is called before
     each stage with the model parts that stage needs on the GPU ('text', 'vae', 'transformer'): a small GPU
-    holds one stage's parts at a time, and every window's conditioning is then computed before sampling."""
+    holds one stage's parts at a time, and every window's conditioning is then computed before sampling.
+    `fields`: cells of the block (BLOCK/LAT square, bool) the model is shown as plain meadow, because an earlier
+    drawing invented a pond there (false_ponds); the lake plan still reads the render as it is."""
     t0 = time.time()
     if store.get(f"{prefix}renders/a{angle}/{bx}_{by}.png") is None:
         # never draw (and pin neighbours to) a block from black
@@ -139,7 +156,12 @@ def draw_block(model, store, run, angle, bx, by, have, caption, skip=frozenset()
         water_share = round(float((ww[MARGIN:H - MARGIN, MARGIN:W - MARGIN] >= 0.999).float().mean()), 3)
     y0, x0 = by // LAT - MARGIN, bx // LAT - MARGIN
     noise = S.global_noise(C, y0, x0, H, W, SEED + angle, dev)
-    wm = window_model(model, canvas, caption)
+    shown = canvas
+    if fields is not None and fields.any():
+        cells = np.zeros((H, W), bool)
+        cells[MARGIN:H - MARGIN, MARGIN:W - MARGIN] = fields
+        shown = Image.fromarray(Wt.as_field(np.asarray(canvas), cells))
+    wm = window_model(model, shown, caption)
     if stage:
         for pos in S.positions(pw, stride=stride, shift=stride // 2):
             wm.cond(pos)
@@ -158,4 +180,7 @@ def draw_block(model, store, run, angle, bx, by, have, caption, skip=frozenset()
     store.put(f"{prefix}drawn/{run}/a{angle}/{bx}_{by}.png", buf.getvalue(), "image/png")
     lb = io.BytesIO(); torch.save(block_lat.to(torch.float16).cpu(), lb)
     store.put(f"{prefix}latents/{run}/a{angle}/{bx}_{by}.pt", lb.getvalue(), "application/octet-stream")
-    return {"block": [bx, by], "evals": evals, "seconds": round(time.time() - t0, 1), "pinned": [d for d, v in done.items() if v], "water": water_share, "decode": how}
+    res = {"block": [bx, by], "evals": evals, "seconds": round(time.time() - t0, 1), "pinned": [d for d, v in done.items() if v], "water": water_share, "decode": how}
+    if fields is not None:
+        res["fields"] = int(fields.sum())
+    return res

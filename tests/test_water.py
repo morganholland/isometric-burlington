@@ -282,3 +282,80 @@ def test_a_smooth_dull_field_on_a_gentle_slope_is_not_taken_for_a_lake():
     assert look((56, 69, 103), 1.4)[:, :70 * W.LAT].mean() > 0.4          # the lake: blue, very smooth, same fall
     assert look((75, 81, 109), 4)[:, :70 * W.LAT].mean() > 0.4            # the river: blue, riffled
     assert look((56, 76, 71), 1.5)[:, :70 * W.LAT].mean() > 0.4           # a green pond, very smooth
+
+
+def _scene(n=96):
+    """A 96-cell square of textured farmland 60 m up that falls 6 m from west to east, as a render, its heights
+    and a drawing of it in the style's greens."""
+    rng = np.random.default_rng(11)
+    px = n * W.LAT
+    h = 60 + np.linspace(0, -6, px)[None].repeat(px, 0)
+    render = np.clip(np.array((85, 93, 69), np.float32) + rng.normal(0, 9, (px, px, 1)), 0, 255).astype(np.uint8)   # a dull olive field
+    drawn = np.full((px, px, 3), (110, 180, 50), np.uint8)
+    return rng, h, render, drawn
+
+
+def _put(a, y, x, size, value):
+    a[y * W.LAT:(y + size) * W.LAT, x * W.LAT:(x + size) * W.LAT] = value
+
+
+def test_r18_a_field_the_model_drew_as_a_pond_is_found():
+    """Charlotte view 3, block 0_36864: dull olive and brown fields between hedges came out as five ponds. Nothing
+    is pinned there, the render is not blue and the ground slopes."""
+    rng, h, render, drawn = _scene()
+    _put(drawn, 20, 20, 30, (5, 74, 125))                     # the model's pond, on the sloping olive field
+    got = W.false_water(drawn, render, h, np.zeros((96, 96), bool))
+    assert got[20:50, 20:50].all() and got.sum() == 900
+
+
+def test_r18_real_water_a_pinned_lake_its_shore_and_a_garden_pool_are_not_called_false():
+    rng, h, render, drawn = _scene()
+    pinned = np.zeros((96, 96), bool)
+    # a real pond the render shows grey-green: level and smooth
+    _put(h, 5, 5, 20, 57.0); _put(render, 5, 5, 20, np.clip(np.array((62, 79, 87), np.float32) + rng.normal(0, 1.5, (320, 320, 1)), 0, 255).astype(np.uint8))
+    _put(drawn, 5, 5, 20, (5, 74, 125))
+    # water the render shows blue (a river on a slope)
+    _put(render, 40, 5, 20, (60, 80, 120)); _put(drawn, 40, 5, 20, (5, 74, 125))
+    # the pinned lake, and the strip of shore next to it that the model draws freely
+    pinned[60:90, 40:90] = True
+    _put(drawn, 56, 36, 40, (5, 74, 125))
+    # a swimming pool: too small to matter
+    _put(drawn, 10, 70, 5, (5, 74, 125))
+    assert not W.false_water(drawn, render, h, pinned).any()
+
+
+def test_r18_a_real_pond_the_model_drew_a_little_too_big_is_still_real():
+    """The model draws its own shoreline, so its water runs over the bank and its trees. The pond is judged by its
+    middle, not by the bank cells the drawing swallowed."""
+    rng, h, render, drawn = _scene()
+    _put(h, 29, 29, 22, 66.0)                                              # trees all round the bank, 8 m up
+    _put(h, 30, 30, 20, 57.0); _put(render, 30, 30, 20, np.clip(np.array((62, 79, 87), np.float32) + rng.normal(0, 1.5, (320, 320, 1)), 0, 255).astype(np.uint8))
+    _put(drawn, 29, 29, 22, (5, 74, 125))                                  # drawn one cell past every bank
+    assert not W.false_water(drawn, render, h, np.zeros((96, 96), bool)).any()
+
+
+def test_r18_without_heights_nothing_is_called_false():
+    rng, h, render, drawn = _scene()
+    _put(drawn, 20, 20, 30, (5, 74, 125))
+    assert not W.false_water(drawn, render, np.full_like(h, np.nan), np.zeros((96, 96), bool)).any()
+
+
+def test_r18_a_level_but_rough_marsh_drawn_as_a_pond_is_false_water():
+    rng, h, render, drawn = _scene()
+    _put(h, 30, 30, 30, 55.0)                                 # a level valley floor, textured like the fields around it
+    _put(drawn, 30, 30, 30, (5, 74, 125))
+    assert W.false_water(drawn, render, h, np.zeros((96, 96), bool))[30:60, 30:60].all()
+
+
+def test_r18_a_false_pond_is_repainted_as_a_plain_green_field_that_keeps_its_texture_and_nothing_else_changes():
+    rng, h, render, drawn = _scene()
+    cells = np.zeros((96, 96), bool); cells[20:50, 20:50] = True
+    out = W.as_field(render, cells)
+    assert out.dtype == np.uint8 and out.shape == render.shape
+    inside = out[22 * W.LAT:48 * W.LAT, 22 * W.LAT:48 * W.LAT].astype(np.float32)
+    r, g, b = inside.reshape(-1, 3).mean(axis=0)
+    assert g > r + 35 and g > b + 50 and (inside @ W.LUM).mean() > 105      # clearly grass, not dull
+    assert 5 < (inside @ W.LUM).std() < 14                                                      # the field's own texture is still there
+    far = np.ones((96, 96), bool); far[18:52, 18:52] = False
+    np.testing.assert_array_equal(out[W._up(far)], render[W._up(far)])
+    np.testing.assert_array_equal(W.as_field(render, np.zeros((96, 96), bool)), render)

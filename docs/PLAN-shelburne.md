@@ -79,8 +79,8 @@
   (village crossroads, ferry dock) in `data/places.json`.
   **Essex places live 2026-12-31 (R16):** Five Corners, the station, the fairgrounds, GlobalFoundries, Memorial Hall and
   the Essex Experience in `data/places.json`. **Buses live 2026-12-31 (R17):** `viewer/transit.json` rebuilt from GMT's feed of
-  29 Dec 2026 and measured by job `transit-h3`: route 6 to Shelburne village, routes 2 and 4 to Five Corners and Essex
-  Center. No bus in that feed reaches Charlotte (the Middlebury link is not in it).
+  29 Dec 2026 and measured by job `transit-h3`: route 6 to Shelburne village, route 4 on to Essex Center
+  (route 2 already reached Five Corners). No bus in that feed reaches Charlotte (the Middlebury link is not in it).
   New flaw in view 3: roughly 10 to 15 blocks show a smooth dark green field as a pond (worst: `0_36864`,
   `-16384_45056`, `-20480_36864`). The lake pin pins nothing there, so this one is the drawing model itself;
   see learnings. Still to do for Charlotte: redraw the flawed blocks on all views (no tool yet to redo named
@@ -213,6 +213,11 @@ no existing block changes. New blocks are rendered to the same `renders/a<angle>
   map; each block's first picture and latents are copied to `redo-backup/` before they are overwritten; a block
   still waiting its turn does not pin the one being drawn; a second session carries on from `redo-a<view>.json`.
   Afterwards cut the tiles under a new kind (`...-2`), because tiles are cached for a year.
+- R18 A redo mends ponds the model invented on dry ground: before a block is drawn again, cells its first and latest
+  drawings show as water where the render is not blue, nothing is pinned and the ground slopes or is textured
+  (`water.false_water`, `blockdraw.false_ponds`) are shown to the model as plain meadow (`water.as_field`). Real
+  ponds (level and smooth), pinned lake and its shore, and anything under 60 cells are left alone. An ordinary run
+  repaints nothing. (`tests/test_water.py`, `tests/test_colab_run.py`.)
 - R16 Essex has six hand-picked places, each on drawn ground and in `viewer/labels.json` (`tests/test_ext.py`).
 - R17 Buses run on the new ground: the timetable builder covers it, stops the feed gives no time get one by distance
   (`tests/test_transit.py`), and bus heights there are measured from the new blocks' own height renders.
