@@ -267,16 +267,14 @@ def main(out):
 
     by = defaultdict(list); rank = {}; rank_far = {}
     in_old = lambda la, lo: OLD_BOX[0] < la < OLD_NORTH and OLD_BOX[1] < lo < OLD_EAST
+    ranked = []
     for w in roads["elements"]:
         if w["type"] != "way" or "geometry" not in w:
             continue
         nm = w["tags"]["name"]
         pts = [(round(g["lat"], 6), round(g["lon"], 6)) for g in w["geometry"]]
         by[nm].append(pts)
-        # a street's rank is its best way, counted apart inside and outside the old box: Maple Street in Essex
-        # Junction is a main road, and must not make Burlington's Maple Street one
-        r = rank if any(in_old(*q) for q in pts) else rank_far
-        r[nm] = min(r.get(nm, 9), RANK[w["tags"]["highway"]])
+        ranked.append((nm, pts, RANK[w["tags"]["highway"]]))
 
     # height offset: terrain vs the road heights the bus routes were measured at
     transit = json.loads((ROOT / "viewer" / "transit.json").read_text())
@@ -305,6 +303,14 @@ def main(out):
     on_new = lambda la, lo: any(r.contains(Point(*enu(la, lo, 0)[:2])) for r in new_ground)
     in_box = lambda la, lo: la >= OLD_BOX[0] and OLD_BOX[1] <= lo <= OLD_BOX[3]
     kept = lambda line: any(in_box(la, lo) or on_new(la, lo) for la, lo in line)
+    # a street's rank is its best way, counted apart inside and outside the old box: Maple Street in Essex
+    # Junction is a main road, and must not make Burlington's Maple Street one. Outside the old box only ways
+    # that are kept count: a Commerce Street in Hinesburg, never shown, must not rank Williston's
+    for nm, pts, rk in ranked:
+        if any(in_old(*q) for q in pts):
+            rank[nm] = min(rank.get(nm, 9), rk)
+        elif kept(pts):
+            rank_far[nm] = min(rank_far.get(nm, 9), rk)
 
     streets = []
     for nm, ways in sorted(by.items()):

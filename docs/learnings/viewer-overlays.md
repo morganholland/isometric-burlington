@@ -182,8 +182,8 @@
   Proof it changed nothing: with the old cache and old box the rewritten rule gave the same streets and areas.
 - `streetlife.ORIGIN` was `BBOX`'s corner, so moving the box south would have shifted every packed lamp and
   road. It is now a fixed point. Anything packed as offsets needs an origin that does not follow the box.
-- Rebuilding fetches today's OpenStreetMap, so old ground changes a little each time (here: 12 street lines
-  redrawn, 17 with different hidden stretches, 1 rank, 1 more lamp on the About page). To tell real change from
+- Rebuilding fetches today's OpenStreetMap, so old ground changes a little each time (here: 13 street lines
+  redrawn, about 20 with different hidden stretches, 1 more lamp on the About page). To tell real change from
   noise, compare by name and points. `43` against `43.0` is noise: a file someone rewrote with JavaScript drops
   the `.0`, and 700 lines looked changed for that reason alone.
 - Places belong in `data/places.json`. Two Charlotte places had been typed straight into `viewer/labels.json`
@@ -191,6 +191,10 @@
   against a named street end before trusting it.
 - An area's label sits in the middle of its bounds. For the whole of Lake Champlain that is a field in
   Charlotte, and it only showed up once the box reached it. Areas taller than half a degree are now skipped.
+- Every box has to move together. The reviewer found `viewer/lists.js` still had the old one, so a shared list
+  of Charlotte spots opened as no list. Search for the old numbers (`44.35`, `-73.05`) across `viewer/` and `api/`.
+- A far rank must count only ways that are kept. A Commerce Street in Hinesburg, never shown, made Williston's a
+  main road until the rank loop moved below the keep rule.
 - Pick the changelog thumbnail by looking at it: the first choice (the village, view 0) showed the false ponds.
 
 ## Lists that drop down from a card (jump to a town, 2026-12-30)
