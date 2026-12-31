@@ -87,7 +87,7 @@ jobs:
   # check's job takes over (a newer one cancels the older). It does nothing when the queue has no machine.
   keep:
     needs: tick
-    if: ${{ !cancelled() && needs.tick.outputs.on == 'true' }}
+    if: ${{ !cancelled() && needs.tick.outputs.on != 'false' }}      # also after a check that timed out
     runs-on: ubuntu-latest
     timeout-minutes: 55
     concurrency:

@@ -358,31 +358,53 @@ def keep_code(minutes):
 def keep(store, minutes=40, colab=colab, adopt=adopt, now=time.time, sleep=time.sleep):
     """Stay attached to the queue's own machine for `minutes`. Colab takes a machine back about 20 minutes after
     the last thing attached to it leaves, even while it is drawing (found 2026-12-31), so each check hands the
-    machine to a fresh holder. Returns what happened, also written to KEEP_KEY."""
-    state = read(store, STATE_KEY)
-    endpoint = state.get("endpoint") if isinstance(state, dict) else None
+    machine to a fresh holder. Whenever the hold drops early it attaches again. Returns what happened, also
+    written to KEEP_KEY when storage allows: a failed write never stops the holding."""
+    for _ in range(5):          # storage that cannot be read is not "no machine"
+        state = read(store, STATE_KEY)
+        if state is not UNREADABLE:
+            break
+        sleep(30)
+    endpoint = state.get("endpoint") if isinstance(state, dict) and state is not UNREADABLE else None
+    if state is UNREADABLE:
+        print("storage could not be read: nothing held", flush=True)
+        return "storage could not be read"
     if not endpoint or endpoint == UNNAMED:
         return "the queue has no machine to hold"
 
     def tell(note):
-        store.put(KEEP_KEY, {"endpoint": endpoint, "note": note, "t": now()})
         print(note, flush=True)
+        try:
+            store.put(KEEP_KEY, {"endpoint": endpoint, "note": note, "t": now()})
+        except Exception as e:  # noqa: BLE001
+            print(f"could not write {KEEP_KEY}: {type(e).__name__}", flush=True)
         return note
-    for attempt in range(5):        # a gap of more than a few minutes loses the machine: try hard to attach
+    until, misses, gone, holds = now() + minutes * 60, 0, 0, 0
+    while now() < until - 60:
         rc, out = adopt(endpoint, KEEPER)
-        if rc == 0:
-            break
         if rc == 3:
-            return tell("the queue's machine is no longer on the account")
-        sleep(60)
-    else:
-        return tell(f"could not attach to the queue's machine ({rc}): {public(out)[-300:]}")
-    tell(f"attached; holding for {minutes} minutes")
-    with tempfile.TemporaryDirectory() as d:
-        f = Path(d) / "keep.py"
-        f.write_text(keep_code(minutes))
-        rc, out = colab("exec", "-s", KEEPER, "--timeout", "0", "-f", str(f), timeout=minutes * 60 + 120)
-    return tell(f"held until the end ({rc}): {public(out)[-200:]}")
+            gone += 1
+            if gone >= 2:       # asked twice: one empty answer can be a hiccup
+                return tell("the queue's machine is no longer on the account")
+            sleep(20)
+            continue
+        if rc != 0:
+            misses += 1
+            if misses >= 5:
+                return tell(f"could not attach to the queue's machine ({rc}): {public(out)[-300:]}")
+            sleep(30)
+            continue
+        gone, holds = 0, holds + 1
+        left = max(1, -(-int(until - now()) // 60))     # whole minutes, rounded up
+        tell(f"attaching for {left} minutes (hold {holds})")
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "keep.py"
+            f.write_text(keep_code(left))
+            rc, out = colab("exec", "-s", KEEPER, "--timeout", "0", "-f", str(f), timeout=left * 60 + 120)
+        if now() < until - 60:
+            tell(f"the hold dropped early ({rc}): {public(out)[-200:]}; attaching again")
+            sleep(10)
+    return tell(f"held to the end in {holds} hold(s)")
 
 
 def probe(minutes, store, colab=colab, env=os.environ):
