@@ -141,3 +141,15 @@
 - GitHub's `schedule` trigger may simply not fire (it did not for four hours here). A workflow that must tick
   should ask for its own next run.
 - Run names use the view number: Charlotte's third side is `charlotte-west-a2`, its fourth `charlotte-west-a3`.
+
+## The model also paints smooth dark fields as water (2026-12-31)
+
+- Charlotte view 3 was drawn with both lake-pin fixes, and roughly 10 to 15 of its 64 blocks still show a field
+  as a pond. Checked three of the worst offline (`blockdraw.water_plan` from the public renders): no water plan at
+  all, so the pin is innocent there. The drawing model itself turns a large, very smooth, dark green field into
+  water, crisp ripples and all. Earlier "false pond" counts on views 0 to 2 therefore mix two causes.
+- How to tell them apart: a pinned patch is blurred flat blue; a model pond has drawn ripples and a clean shore.
+- Quick count without a GPU: compare each block's tiles (zoom -4) with its render shrunk to the same size and
+  count pixels that are blue in the tiles but not in the render. Noisy near the real shore, good enough to rank.
+- Not fixed yet. Ideas, untested: tell the model "not water" for inland ground that the pin rejected (the reverse
+  of the pin), or lift the brightness of dark smooth fields in the render before drawing.
