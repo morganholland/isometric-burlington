@@ -2,11 +2,34 @@
 // Strictly off by default; AudioContext is only created when the visitor explicitly toggles sound on.
 // Reacts gently to viewport location (Lake Champlain, Winooski Falls, Church St), zoom, weather,
 // live planes overhead, and firework bursts.
-import { llaToEnu } from './geo.js';
+import { llaToEnu, GRID } from './geo.js';
 
 const WATERFRONT = llaToEnu(44.4775, -73.2255, 0);
 const FALLS = llaToEnu(44.48914, -73.18382, 0);
 const CHURCH_ST = llaToEnu(44.4785, -73.2127, 0);
+
+// Warm D-major pentatonic frequencies for gentle downtown acoustic folk plucks
+const FOLK_SCALE = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 880.0];
+
+export function folkNoteFreq(step = 0) {
+  const idx = ((Math.floor(Number(step) || 0) % FOLK_SCALE.length) + FOLK_SCALE.length) % FOLK_SCALE.length;
+  return FOLK_SCALE[idx];
+}
+
+// Compute stereo pan (-0.85..+0.85) of a landmark relative to camera ENU and isometric view angle.
+export function panForLandmark(camE, camN, lmE, lmN, angle = 0) {
+  const a = ((Math.round(Number(angle) || 0) % 4) + 4) % 4;
+  // Camera looks along GRID.headings[a] (0 = N, 90 = E); screen-right is heading + 90 deg
+  const rightRad = ((GRID.headings[a] + 90) * Math.PI) / 180;
+  const rx = Math.sin(rightRad), ry = Math.cos(rightRad);
+  const proj = (lmE - camE) * rx + (lmN - camN) * ry;
+  return +Math.max(-0.85, Math.min(0.85, proj / 1400)).toFixed(3);
+}
+
+export function shouldTriggerIceChirp({ snow = 0, lakeTempC = null, dLake = 9999 } = {}) {
+  const cold = snow >= 0.45 || (lakeTempC != null && Number.isFinite(lakeTempC) && lakeTempC <= 2.5);
+  return cold && dLake <= 2400;
+}
 
 function makeNoiseBuffer(ctx, kind = 'pink', seconds = 3) {
   const len = Math.floor(ctx.sampleRate * seconds);
@@ -38,6 +61,9 @@ export class Soundscape {
     this.ctx = null;
     this.nodes = null;
     this.lastBurst = 0;
+    this.lastIceChirp = 0;
+    this.lastFolkPluck = 0;
+    this.folkStep = 0;
   }
   init() {
     if (this.ctx) return;
@@ -51,23 +77,25 @@ export class Soundscape {
     const pink = makeNoiseBuffer(ctx, 'pink', 4);
     const brown = makeNoiseBuffer(ctx, 'brown', 4);
 
-    const makeChannel = (buf, filterType, freq, q = 0.8) => {
+    const makeChannel = (buf, filterType, freq, q = 0.8, stereo = false) => {
       const src = ctx.createBufferSource();
       src.buffer = buf; src.loop = true;
       const filter = ctx.createBiquadFilter();
       filter.type = filterType; filter.frequency.value = freq; filter.Q.value = q;
       const gain = ctx.createGain();
       gain.gain.value = 0;
-      src.connect(filter).connect(gain).connect(master);
+      const panner = stereo && typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+      if (panner) src.connect(filter).connect(gain).connect(panner).connect(master);
+      else src.connect(filter).connect(gain).connect(master);
       src.start();
-      return { src, filter, gain };
+      return { src, filter, gain, panner };
     };
 
-    const wind = makeChannel(pink, 'bandpass', 360, 0.9);
-    const waves = makeChannel(brown, 'lowpass', 320, 0.7);
-    const falls = makeChannel(pink, 'bandpass', 900, 0.55);
-    const rain = makeChannel(pink, 'highpass', 1800, 0.6);
-    const city = makeChannel(brown, 'bandpass', 180, 1.1);
+    const wind = makeChannel(pink, 'bandpass', 360, 0.9, false);
+    const waves = makeChannel(brown, 'lowpass', 320, 0.7, true);
+    const falls = makeChannel(pink, 'bandpass', 900, 0.55, true);
+    const rain = makeChannel(pink, 'highpass', 1800, 0.6, false);
+    const city = makeChannel(brown, 'bandpass', 180, 1.1, true);
 
     // Subtle slow wave swell LFO modulating lake waves gain
     const lfo = ctx.createOscillator();
@@ -96,10 +124,11 @@ export class Soundscape {
     }
     return this.on;
   }
-  // Update spatial mix based on camera center in ENU, zoom, weather, and nearby aircraft
-  update({ e, n, zoom, weather = 'clear', windMph = 6, snow = 0, night = 0, planesNearby = 0 }) {
+  // Update spatial stereo mix based on camera ENU, angle, zoom, weather, lake temp, and nearby aircraft
+  update({ e, n, zoom, angle = 0, weather = 'clear', windMph = 6, snow = 0, lakeTempC = null, night = 0, planesNearby = 0 }) {
     if (!this.on || !this.ctx || !this.nodes) return;
     const t = this.ctx.currentTime;
+    const now = performance.now();
     const zFactor = Math.min(1, Math.max(0.25, (zoom + 5) / 5));
 
     const dLake = Math.hypot(e - WATERFRONT[0], n - WATERFRONT[1]);
@@ -121,6 +150,72 @@ export class Soundscape {
     this.nodes.falls.gain.gain.setTargetAtTime(fallsProx * 0.19, t, 0.35);
     this.nodes.rain.gain.gain.setTargetAtTime(rainAmt, t, 0.45);
     this.nodes.city.gain.gain.setTargetAtTime(cityProx * 0.08 + jetBump, t, 0.4);
+
+    // Stereo-panned landmark ambience
+    const lakePan = panForLandmark(e, n, WATERFRONT[0], WATERFRONT[1], angle);
+    const fallsPan = panForLandmark(e, n, FALLS[0], FALLS[1], angle);
+    const cityPan = panForLandmark(e, n, CHURCH_ST[0], CHURCH_ST[1], angle);
+    this.nodes.waves.panner?.pan.setTargetAtTime(lakePan, t, 0.35);
+    this.nodes.falls.panner?.pan.setTargetAtTime(fallsPan, t, 0.35);
+    this.nodes.city.panner?.pan.setTargetAtTime(cityPan, t, 0.35);
+
+    // Singing winter lake ice chirps when Lake Champlain is icy/cold
+    if (shouldTriggerIceChirp({ snow, lakeTempC, dLake }) && now - this.lastIceChirp > 6500) {
+      this.lastIceChirp = now;
+      this.playIceChirp(lakePan);
+    }
+
+    // Gentle downtown acoustic folk string plucks at close zoom near Church Street
+    if (zoom >= -1.2 && dCity <= 850 && weather !== 'storm' && now - this.lastFolkPluck > 4200) {
+      this.lastFolkPluck = now;
+      this.playFolkPluck(cityPan);
+    }
+  }
+  _routeToMaster(node, pan = 0) {
+    if (this.ctx && typeof this.ctx.createStereoPanner === 'function') {
+      const p = this.ctx.createStereoPanner();
+      p.pan.value = Math.max(-0.9, Math.min(0.9, pan));
+      node.connect(p).connect(this.nodes.master);
+    } else {
+      node.connect(this.nodes.master);
+    }
+  }
+  // Procedural singing Lake Champlain winter ice chirp (glassy downward harmonic sweep)
+  playIceChirp(pan = 0) {
+    if (!this.on || !this.ctx || !this.nodes) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    const fStart = 1480 + Math.random() * 620;
+    osc.frequency.setValueAtTime(fStart, t);
+    osc.frequency.exponentialRampToValueAtTime(420 + Math.random() * 140, t + 0.65);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.045, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.72);
+    osc.connect(g);
+    this._routeToMaster(g, pan);
+    osc.start(t); osc.stop(t + 0.75);
+  }
+  // Gentle downtown acoustic folk guitar pluck (warm lowpass-filtered triangle harmonic)
+  playFolkPluck(pan = 0) {
+    if (!this.on || !this.ctx || !this.nodes) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const freq = folkNoteFreq(this.folkStep++);
+    const osc = ctx.createOscillator();
+    const filt = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, t);
+    filt.type = 'lowpass';
+    filt.frequency.setValueAtTime(freq * 4.5, t);
+    filt.frequency.exponentialRampToValueAtTime(freq * 1.2, t + 0.9);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.055, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + 1.15);
+    osc.connect(filt).connect(g);
+    this._routeToMaster(g, pan);
+    osc.start(t); osc.stop(t + 1.2);
   }
   // Soft distant thump + sparkle when a firework bursts on screen
   playFireworkBurst() {

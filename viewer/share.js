@@ -1,12 +1,17 @@
 // Share a link to exactly this view, and save a picture of it.
+import { pxToEnu, enuToLla, GROUND_U } from './geo.js';
 
 // The address of a view. `time` is 'live', 'day' or 'night': a forced time of day travels with the link,
-// so a night view opens as night. `moment` ('fireworks', 'champ' or 'holiday') asks for a local moment on any day.
-export const MOMENTS = ['fireworks', 'champ', 'holiday'];
+// so a night view opens as night. `moment` asks for a local moment or weather/sky preview on any day.
+export const MOMENTS = ['fireworks', 'champ', 'holiday', 'aurora', 'eclipse', 'squall', 'arthop', 'firepits'];
 export const SEASONS = ['summer', 'foliage', 'winter'];
 export const WEATHERS = ['clear', 'rain', 'snow', 'fog', 'storm'];
+export const LOUPE_MODES = ['winter', 'night', '1895'];
 const FOLLOW_RE = /^(bus|train|plane|boat)(:[A-Za-z0-9_-]{1,40})?$/;
 const HUNT_RE = /^(daily|all|waterfront|downtown|beyond)$/;
+const STORM_RE = /^(daily|\d{8})$/;
+const PEEP_RE = /^[A-Za-z0-9_-]{4,400}$/;
+const GULL_RE = /^[A-Za-z0-9_-]{4,6000}$/;
 const params = hash => new URLSearchParams(String(hash).replace(/^#/, ''));
 const quarter = a => ((a % 4) + 4) % 4;      // any whole number of turns, as view 0..3
 
@@ -17,8 +22,16 @@ function cleanScrub(v) {
   return Math.round(n);
 }
 
-export function viewHash({ angle, x, y, zoom, time, moment, list, scrub, season, weather, follow, hunt }) {
+function cleanYear(v) {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 1800 || n > 2026) return null;
+  return Math.round(n);
+}
+
+export function viewHash({ angle, x, y, zoom, time, moment, list, scrub, season, weather, follow, hunt, year, loupe }) {
   const sc = time === 'day' || time === 'night' ? null : cleanScrub(scrub);
+  const yr = cleanYear(year);
   return `#a=${angle}&x=${Math.round(x)}&y=${Math.round(y)}&z=${zoom}`
     + (time === 'day' || time === 'night' ? `&t=${time}` : '')
     + (MOMENTS.includes(moment) ? `&m=${moment}` : '')
@@ -27,7 +40,9 @@ export function viewHash({ angle, x, y, zoom, time, moment, list, scrub, season,
     + (SEASONS.includes(season) ? `&se=${season}` : '')
     + (WEATHERS.includes(weather) ? `&w=${weather}` : '')
     + (typeof follow === 'string' && FOLLOW_RE.test(follow) ? `&f=${follow}` : '')
-    + (typeof hunt === 'string' && HUNT_RE.test(hunt) ? `&h=${hunt}` : '');
+    + (typeof hunt === 'string' && HUNT_RE.test(hunt) ? `&h=${hunt}` : '')
+    + (yr != null && yr < 2026 ? `&yr=${yr}` : '')
+    + (LOUPE_MODES.includes(loupe) ? `&loupe=${loupe}` : '');
 }
 // a visitor's list (see lists.js) travels in the link as `l`
 export function readList(hash) {
@@ -62,6 +77,31 @@ export function readHunt(hash) {
   const h = params(hash).get('h');
   return h && HUNT_RE.test(h) ? h : null;
 }
+// Reads historic era year from `#y=1929` (when no map pixel `x` is present) or `&yr=1929` (alongside a view)
+export function readHistoryYear(hash) {
+  const p = params(hash);
+  const yr = cleanYear(p.get('yr'));
+  if (yr != null) return yr;
+  if (!p.has('x')) return cleanYear(p.get('y'));
+  return null;
+}
+export function readPeephole(hash) {
+  const v = params(hash).get('peep');
+  if (v === 'daily') return 'daily';
+  return v && PEEP_RE.test(v) ? v : null;
+}
+export function readStorm(hash) {
+  const v = params(hash).get('storm');
+  return v && STORM_RE.test(v) ? v : null;
+}
+export function readLoupe(hash) {
+  const v = params(hash).get('loupe');
+  return LOUPE_MODES.includes(v) ? v : null;
+}
+export function readGullRaw(hash) {
+  const v = params(hash).get('gull');
+  return v && GULL_RE.test(v) ? v : null;
+}
 export function readViewHash(hash) {
   const p = params(hash);
   if (!p.has('x')) return null;
@@ -74,19 +114,142 @@ export function readViewHash(hash) {
   const w = readWeather(hash);
   const f = readFollow(hash);
   const h = readHunt(hash);
+  const yr = cleanYear(p.get('yr'));
+  const lp = readLoupe(hash);
   if (sc != null) out.sc = sc;
   if (se !== 'auto') out.se = se;
   if (w !== 'live') out.w = w;
   if (f) out.f = f;
   if (h) out.h = h;
+  if (yr != null && yr < 2026) out.yr = yr;
+  if (lp) out.loupe = lp;
   return out;
 }
 
-// Coordinate-aware link to Lake Effect (flyburlington.com), preserving clean base URL if coords unavailable
-export function flyBtvUrl(lat, lon, medium = 'header') {
-  const base = `https://flyburlington.com/?utm_source=isoburlington&utm_medium=${encodeURIComponent(medium)}`;
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return base;
-  return `${base}&lat=${+lat.toFixed(4)}&lon=${+lon.toFixed(4)}`;
+// URL-safe base64 helpers (works in both Node and Browser)
+function toB64Url(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function fromB64Url(b64) {
+  const norm = String(b64).replace(/-/g, '+').replace(/_/g, '/');
+  const pad = norm.length % 4 ? '='.repeat(4 - (norm.length % 4)) : '';
+  const bin = atob(norm + pad);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+// Compact delta-encoded codec for a 30s Lake Effect gull flight ribbon: [{ e, n, alt }, ...]
+// Precision: 0.5 m in ENU and altitude, capped at 240 samples so URLs stay short and shareable.
+export function encodeGullPath(points) {
+  if (!Array.isArray(points) || points.length < 2) return null;
+  const clean = [];
+  for (const pt of points.slice(0, 240)) {
+    const e = Array.isArray(pt) ? Number(pt[0]) : Number(pt?.e);
+    const n = Array.isArray(pt) ? Number(pt[1]) : Number(pt?.n);
+    const alt = Array.isArray(pt) ? Number(pt[2]) : Number(pt?.alt ?? pt?.u ?? 35);
+    if (![e, n, alt].every(Number.isFinite)) continue;
+    clean.push([Math.round(e * 2), Math.round(n * 2), Math.round(Math.max(2, Math.min(800, alt)) * 2)]);
+  }
+  if (clean.length < 2) return null;
+  const o = clean[0];
+  const d = [];
+  for (let i = 1; i < clean.length; i++) {
+    d.push(clean[i][0] - clean[i - 1][0], clean[i][1] - clean[i - 1][1], clean[i][2] - clean[i - 1][2]);
+  }
+  return toB64Url(JSON.stringify({ v: 1, o, d }));
+}
+
+export function decodeGullPath(b64) {
+  if (!b64 || typeof b64 !== 'string' || !GULL_RE.test(b64)) return null;
+  try {
+    const raw = JSON.parse(fromB64Url(b64));
+    // Compact delta format { v: 1, o: [e2, n2, a2], d: [de, dn, da, ...] }
+    if (raw && Array.isArray(raw.o) && raw.o.length === 3 && Array.isArray(raw.d) && raw.d.length % 3 === 0) {
+      let [e2, n2, a2] = raw.o.map(Number);
+      if (![e2, n2, a2].every(Number.isFinite)) return null;
+      const pts = [{ e: e2 / 2, n: n2 / 2, alt: Math.max(2, a2 / 2) }];
+      for (let i = 0; i < raw.d.length && pts.length < 240; i += 3) {
+        const de = Number(raw.d[i]), dn = Number(raw.d[i + 1]), da = Number(raw.d[i + 2]);
+        if (![de, dn, da].every(Number.isFinite)) return null;
+        e2 += de; n2 += dn; a2 += da;
+        pts.push({ e: e2 / 2, n: n2 / 2, alt: Math.max(2, a2 / 2) });
+      }
+      return pts.length >= 2 ? pts : null;
+    }
+    // Direct array fallback [[e, n, alt], ...] or { pts: [...] }
+    const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.pts) ? raw.pts : null;
+    if (!arr || arr.length < 2) return null;
+    const pts = [];
+    for (const pt of arr.slice(0, 240)) {
+      const e = Array.isArray(pt) ? Number(pt[0]) : Number(pt?.e);
+      const n = Array.isArray(pt) ? Number(pt[1]) : Number(pt?.n);
+      const alt = Array.isArray(pt) ? Number(pt[2]) : Number(pt?.alt ?? pt?.u ?? 35);
+      if (![e, n, alt].every(Number.isFinite)) return null;
+      pts.push({ e, n, alt: Math.max(2, Math.min(800, alt)) });
+    }
+    return pts.length >= 2 ? pts : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readGullPath(hash) {
+  const raw = readGullRaw(hash);
+  return raw ? decodeGullPath(raw) : null;
+}
+
+export const BOTTLE_PRESETS = [
+  'Maple creemee waiting on Church Street',
+  'Watch for Champ off Oakledge Park',
+  'Meet at Battery Park for Lake Champlain sunset',
+  'Warm cider and gallery lights on Pine Street',
+  'Look up: gull feather dropped over Winooski Falls',
+];
+
+// Coordinate-aware link to Lake Effect (flyburlington.com), preserving clean base URL if coords unavailable.
+// Optional `extra` carries time/mood/season/moment/bottle/drop for the Two-Way Living Portal.
+export function flyBtvUrl(lat, lon, medium = 'header', extra = null) {
+  const hasCoords = Number.isFinite(lat) && Number.isFinite(lon);
+  const q = new URLSearchParams();
+  if (medium) {
+    q.set('utm_source', 'isoburlington');
+    q.set('utm_medium', medium);
+  }
+  if (hasCoords) {
+    q.set('lat', String(+lat.toFixed(4)));
+    q.set('lon', String(+lon.toFixed(4)));
+  }
+  if (extra && typeof extra === 'object') {
+    if (extra.time && extra.time !== 'live') q.set('time', String(extra.time));
+    if (extra.mood && extra.mood !== 'clear' && extra.mood !== 'live') q.set('mood', String(extra.mood));
+    if (extra.season && extra.season !== 'auto') q.set('season', String(extra.season));
+    if (extra.moment && MOMENTS.includes(extra.moment)) q.set('moment', extra.moment);
+    if (extra.bottle) q.set('bottle', String(extra.bottle).trim().slice(0, 100));
+    if (extra.drop) q.set('drop', String(extra.drop).trim().slice(0, 100));
+  }
+  const qs = q.toString();
+  return qs ? `https://flyburlington.com/?${qs}` : 'https://flyburlington.com/';
+}
+
+// Convert the current isometric map view center (angle, x, y, ground height u) into a WGS84 Lake Effect URL.
+export function flyGullUrlForView(angle, x, y, u = GROUND_U, medium = null, extra = null) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return flyBtvUrl(NaN, NaN, medium, extra);
+  const a = quarter(Math.round(Number(angle) || 0));
+  const [lat, lon] = enuToLla(...pxToEnu(a, x, y, Number.isFinite(u) ? u : GROUND_U));
+  return flyBtvUrl(lat, lon, medium, extra);
+}
+
+// Build a Lake Effect "Drop a Bottle / Crate" launch link at the current map center.
+export function bottleDropUrl({ angle = 0, x, y, u = GROUND_U, message = '', kind = 'bottle', extra = null }) {
+  const clean = String(message || '').trim().slice(0, 100) || BOTTLE_PRESETS[0];
+  const payload = { ...(extra || {}) };
+  if (kind === 'drop' || kind === 'crate') payload.drop = clean;
+  else payload.bottle = clean;
+  return flyGullUrlForView(angle, x, y, u, null, payload);
 }
 
 // Hand the link to the phone's share sheet where there is one, else copy it. Resolves to how it went:

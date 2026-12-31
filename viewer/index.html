@@ -47,6 +47,8 @@
 <div id="paper" aria-hidden="true"></div>
 <div id="golden" aria-hidden="true"></div>
 <div id="night" aria-hidden="true"></div>
+<canvas id="closeup" aria-hidden="true"></canvas>
+<canvas id="shadows" aria-hidden="true"></canvas>
 <canvas id="water" aria-hidden="true"></canvas>
 <canvas id="heights" aria-hidden="true"></canvas>
 <canvas id="lights" aria-hidden="true"></canvas>
@@ -57,13 +59,18 @@
 <canvas id="planes" aria-hidden="true"></canvas>
 <div id="bus-tip" class="card" hidden><span class="sw"></span><div><b></b><div class="long"></div><div class="until"></div></div></div>
 <canvas id="fx" aria-hidden="true"></canvas>
+<canvas id="toys" aria-hidden="true"></canvas>
+<div id="loupe-handle" class="loupe-handle" role="slider" tabindex="0" aria-label="Drag Brass Time-Slice Loupe across the map" hidden></div>
 
 <header class="card brand">
-  <div class="brand-top">
+  <div class="brand-main">
     <div class="brand-title">Isometric Burlington</div>
-    <a id="fly-btv" class="brand-sister" href="https://flyburlington.com/?utm_source=isoburlington&amp;utm_medium=header" target="_blank" rel="noopener" title="Play Lake Effect: fly over Burlington as a gull">Fly BTV ↗</a>
+    <div class="brand-sub"><button id="town-btn" type="button" class="town-btn" aria-expanded="false" aria-controls="town-list" title="Jump to a town" disabled>Burlington</button><span class="sun-sep"> · </span><span id="sun"></span></div>
   </div>
-  <div class="brand-sub"><button id="town-btn" type="button" class="town-btn" aria-expanded="false" aria-controls="town-list" title="Jump to a town" disabled>Burlington</button><span class="sun-sep"> · </span><span id="sun"></span></div>
+  <a id="fly-btv" class="brand-sister" href="https://flyburlington.com/?lat=44.4759&amp;lon=-73.216" target="_blank" rel="noopener" title="Fly over this exact spot as a gull in Lake Effect" aria-label="Fly as a Gull over this spot in Lake Effect">
+    <svg class="gull-ico" viewBox="0 0 20 14" aria-hidden="true"><path d="M1.5 9.5C4.5 5.2 7.8 4.8 10 8.2c2.2-3.4 5.5-3 8.5 1.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span class="gull-label">Fly as a Gull</span><span class="gull-ext" aria-hidden="true">↗</span>
+  </a>
 </header>
 <ul id="town-list" class="card town-list" aria-label="Jump to a town" hidden></ul>
 
@@ -93,7 +100,8 @@
       <button id="snap-btn" type="button" title="Save a picture of this view" aria-label="Save a picture of this view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h2.6l1-1.6h4.8l1 1.6H14v7.6H2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="8.6" r="2.3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
     </div>
     <button id="sound-btn" class="card single" type="button" aria-pressed="false" title="Ambient city &amp; lake soundscape" aria-label="Toggle ambient soundscape"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.2h2.6L8.8 3.2v9.6L5.1 9.8H2.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path class="sound-waves" d="M11.2 5.4a3.6 3.6 0 0 1 0 5.2M13 3.7a6 6 0 0 1 0 8.6" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/><path class="sound-mute" d="M11 6l3.5 4M14.5 6 11 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
-    <button id="places-btn" class="card single" type="button" aria-expanded="false" aria-controls="places-list" title="Places &amp; guided tours" hidden>★</button>
+    <button id="loupe-btn" class="card single loupe-btn" type="button" aria-pressed="false" title="Brass Time-Slice Loupe (peek into Winter, Night or 1895)" aria-label="Toggle Brass Time-Slice Loupe"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.4" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="7" r="2.1" fill="none" stroke="currentColor" stroke-width="0.9" stroke-dasharray="1.8 1.5"/><path d="M10.4 10.4 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    <button id="places-btn" class="card single" type="button" aria-expanded="false" aria-controls="places-list" title="Places, tours &amp; map games" hidden>★</button>
     <button id="layers-btn" class="card single" type="button" aria-expanded="false" aria-controls="layers" title="Time, seasons, weather &amp; layers">◐</button>
     <button id="about-btn" class="card single" type="button" aria-expanded="false" aria-controls="about" title="How to use this map">?</button>
   </div>
@@ -132,25 +140,26 @@
   <button id="about-close" class="about-close" type="button" aria-label="Close">×</button>
   <h2 id="about-title">How to use the map</h2>
   <ul class="how">
-    <li><b>Move around:</b> drag the map. Scroll, pinch or use <b>+ −</b> to zoom.</li>
+    <li><b>Move around:</b> drag the map, or tap the town name under the title to jump between Burlington, Shelburne, Essex and Charlotte. Scroll, pinch or use <b>+ −</b> to zoom.</li>
     <li><b>Turn the city:</b> <b>⟲ ⟳</b>, the compass, or <kbd>[</kbd> <kbd>]</kbd> show it from all four sides.</li>
     <li><b>Find a place:</b> search any street, landmark or address at the top (<kbd>/</kbd>).</li>
+    <li><b>Brass Time-Slice Loupe:</b> tap the brass magnifying glass on the right to drag a circular lens across the map and peek into Winter, Night or 1895.</li>
     <li><b>Ride along:</b> hover a bus, train or plane to inspect it, or tap one to follow it through town.</li>
     <li><b>Tap a building</b> (zoomed in) for its 3D outline, address and, in Burlington, the year it was built. Public records only: never owners or values.</li>
-    <li><b>Keep an eye on the lake:</b> sailboats tack across Burlington Bay in summer, and Champ surfaces now and then.</li>
-    <li><b>★</b> lists places worth a look, guided angle-curated tours, and lets you make your own shareable list.</li>
-    <li><b>◐</b> scrubs any time of day (or plays a 24h timelapse), switches seasons, weather, water, cars, buses, planes, and opens Postcard Studio.</li>
+    <li><b>★</b> opens Places worth a look, guided tours, Daily Challenge and themed scavenger hunts, Peephole Duel, Snowplow Scramble, Midnight Burlington Night Owl stamps, and your own shareable lists.</li>
+    <li><b>◐</b> shows live Vermont sky and river feeds (NOAA aurora, USGS river flow and lake temperature, Colchester Reef wind, ISS flyovers), replays the 2024 Total Solar Eclipse, turns on the 1929 Trolley and Disappearing City, scrubs time and seasons, opens Postcard Studio, and drops a Bottle or Crate into Lake Effect.</li>
+    <li><b>Fly as a Gull:</b> jump straight from this spot into <a href="https://flyburlington.com/?utm_source=isoburlington&amp;utm_medium=guide" target="_blank" rel="noopener">Lake Effect</a> at the same location, time and season.</li>
     <li><b>Share:</b> the arrow copies a link to exactly this view; the camera saves a picture of it.</li>
   </ul>
   <h3>What you're looking at</h3>
-  <p>Every block of Burlington, South Burlington and Winooski was redrawn in a city-builder style by an open-source AI image model, working from Google's 3D map of the city. It's an illustration: small details are invented, and some won't match what's really there. Street and place names are drawn on top from OpenStreetMap, so they stay sharp when you zoom in. More on how it was made: <a href="./how.html">About</a>.</p>
+  <p>Every block of Burlington, South Burlington and Winooski, plus extensions into Shelburne, Essex and the lake side of Charlotte, was redrawn in a city-builder style by an open-source AI image model working from Google's 3D map. It's an illustration: small details are invented, and some won't match what's really there. Street and place names from OpenStreetMap and close-up vector street details are drawn sharp on top. More on how it was made: <a href="./how.html">About</a>.</p>
   <p><button id="fix-open" class="fix-open" type="button">Something wrong here? Tell me</button></p>
-  <p>The sky follows Burlington's real sunset, golden hour and current weather at BTV, and the map turns white when there is snow lying on the ground. Buses move along their routes on GMT's published timetable, not live GPS. Planes are live positions from ADS-B receivers.</p>
-  <p>The cars are simulated, not tracked: they drive OpenStreetMap's streets and stop at its traffic lights, and there are more or fewer of them by the hour, the way a typical day goes. At night the street lamps and lit windows are placed to suit each street and building, not surveyed; the runway and breakwater lights follow OpenStreetMap.</p>
-  <p>Some things are just for fun: sailboats in Burlington Bay, fireworks over the waterfront on the evening of July 3 and at midnight on New Year's Eve, Church Street's holiday lights from late November to New Year's Day (and in Winter season mode as an illustrative seasonal preview), and Champ, who is a legend, not a sighting. Season modes like Foliage and Winter are illustrative previews.</p>
-  <p>The Historic Era map uses City of Burlington assessor parcel records where available plus an estimated historic district model for surrounding towns (South Burlington, Winooski, and neighboring areas).</p>
+  <p>The sky and water follow Burlington's real sunset, golden hour, BTV weather, snow depth, NOAA aurora Kp, USGS Winooski River flow and Lake Champlain temperature, NOAA Colchester Reef wind, live ADS-B planes, and CelesTrak ISS passes (falling back cleanly to labeled simulated values when a feed is offline). Buses and Amtrak follow published timetables, not live GPS.</p>
+  <p>The cars are simulated, not tracked: they drive OpenStreetMap's streets and stop at its traffic lights, with traffic volume rising and falling by the hour. At night the street lamps and lit windows are placed to suit each street and building, not surveyed; the runway and breakwater lights follow OpenStreetMap.</p>
+  <p>Some things are just for fun or illustrative previews: sailboats in Burlington Bay, July 3 and New Year's Eve fireworks, Church Street holiday lights, Champ in the lake, the 2024 eclipse replay, marching lake-effect squalls, Foliage and Winter season previews, the 1929 trolley and sepia clippings, and the map games.</p>
+  <p>The Historic Era map and 1929 Disappearing City use 10,259 real City of Burlington assessor parcel build years where available, plus an estimated historic district model for surrounding towns.</p>
   <h3>Credits</h3>
-  <p class="credits">Inspired by <a href="https://iso.sloptoronto.ca" target="_blank" rel="noopener">Isometric Toronto</a> by John Fewell. 3D map imagery © Google, via Cesium ion. Drawn with Qwen-Image. Search, street names, the streets the cars drive and the lights at night © OpenStreetMap contributors (ODbL). Weather from the National Weather Service; snow depth from <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0). Bus schedule from Green Mountain Transit. Flights from adsb.lol (ODbL).</p>
+  <p class="credits">Inspired by <a href="https://iso.sloptoronto.ca" target="_blank" rel="noopener">Isometric Toronto</a> by John Fewell. 3D map imagery © Google, via Cesium ion. Drawn with Qwen-Image. Search, street names, roads and lights © OpenStreetMap contributors (ODbL). Weather from the National Weather Service; snow depth from <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0). Aurora Kp from NOAA SWPC; Winooski River and Lake Champlain gauges from USGS; Colchester Reef wind from NOAA NDBC; ISS orbit from CelesTrak. Bus schedule from Green Mountain Transit; rail schedule from Amtrak. Flights from adsb.lol and adsb.fi (ODbL).</p>
   <h3>Made by</h3>
   <p>Morgan, in South Burlington, Vermont. Also fly over Burlington as a gull in <a href="https://flyburlington.com/?utm_source=isoburlington&amp;utm_medium=about" target="_blank" rel="noopener">Lake Effect (flyburlington.com)</a>, find local events on <a href="https://burlingtonbash.com/?utm_source=isoburlington&amp;utm_medium=about" target="_blank" rel="noopener">Burlington Bash</a>, or read my blog at <a href="https://morgz.org" target="_blank" rel="noopener">morgz.org</a>.</p>
   <p>The site counts visits and clicks without cookies or accounts, and never records what you search for or where you are on the map, except the spot you choose to send with a correction.</p>
@@ -206,6 +215,20 @@
       <div class="hunt-theme-row">
         <button id="hunt-start" class="hunt-secondary" type="button">Play themed hunt</button>
         <span id="hunt-best" class="mono-val"></span>
+      </div>
+    </div>
+    <div class="toys-box">
+      <h2>Map games &amp; Night Owl</h2>
+      <div class="toys-grid">
+        <button id="peep-open" class="hunt-secondary" type="button">🔍 Peephole Duel</button>
+        <button id="plow-open" class="hunt-secondary" type="button">🚜 Snowplow 90s</button>
+      </div>
+      <div class="owl-box">
+        <div class="hunt-box-head">
+          <span class="owl-title">🦉 Night Owl Stamps</span>
+          <span id="owl-count" class="mono-val">0 / 4</span>
+        </div>
+        <div id="owl-picks" class="owl-picks"></div>
       </div>
     </div>
   </div>
@@ -303,7 +326,128 @@
   <p class="bldg-src"></p>
 </section>
 
+<section id="peep-bar" class="card peep-bar" aria-label="Peephole Duel" hidden>
+  <button id="peep-close" class="about-close" type="button" aria-label="Close Peephole Duel">×</button>
+  <div class="tour-head">
+    <span id="peep-label" class="eyebrow">Peephole Duel</span>
+    <span id="peep-tries" class="tour-count">Try 1 / 3</span>
+  </div>
+  <div class="peep-tabs" role="group" aria-label="Peephole mode">
+    <button id="peep-tab-play" type="button" aria-pressed="true">Daily Peephole</button>
+    <button id="peep-tab-make" type="button" aria-pressed="false">Create a Crop</button>
+  </div>
+  <div id="peep-play-pane" class="peep-pane">
+    <div class="peep-crop-wrap"><canvas id="peep-crop" width="180" height="180" aria-label="Circular map peephole clue"></canvas></div>
+    <p id="peep-hint" class="hunt-hint-text" hidden></p>
+    <p id="peep-feedback" class="hunt-feedback" aria-live="polite">Tap the map where this 180px circle came from.</p>
+    <div id="peep-done" class="hunt-done" hidden>
+      <div id="peep-grid" class="hunt-grid"></div>
+      <div class="tour-nav">
+        <button id="peep-share" type="button" class="btn-primary">Copy Scorecard</button>
+        <button id="peep-again" type="button">Random Spot</button>
+      </div>
+    </div>
+  </div>
+  <div id="peep-make-pane" class="peep-pane" hidden>
+    <p class="mk-help">Pan and zoom to any secret Burlington spot, add an optional clue, then snap a challenge link for friends.</p>
+    <label class="mk-field"><span>Optional clue</span><input id="peep-make-hint" maxlength="60" placeholder="Hint: brick walk near a steeple"></label>
+    <div class="tour-nav">
+      <button id="peep-snap-link" type="button" class="btn-primary">Snap &amp; Copy Link</button>
+      <button id="peep-test-own" type="button">Preview Crop</button>
+    </div>
+    <input id="peep-url" readonly aria-label="Peephole challenge link" hidden>
+  </div>
+</section>
+
+<section id="plow-bar" class="card plow-bar" aria-label="Snowplow Scramble" hidden>
+  <button id="plow-close" class="about-close" type="button" aria-label="Exit Snowplow Scramble">×</button>
+  <div class="tour-head">
+    <span id="plow-label" class="eyebrow">Snowplow Scramble</span>
+    <span id="plow-timer" class="mono-val">90s</span>
+    <span id="plow-score" class="mono-val">0 pts</span>
+  </div>
+  <p id="plow-status" class="hunt-feedback" aria-live="polite">Drag across snowdrifts to plow lanes and unstick buses!</p>
+  <div class="plow-stats">
+    <span id="plow-unstuck">0 unstuck</span>
+    <span id="plow-lanes">0 lanes</span>
+    <span id="plow-waves">0 green waves</span>
+  </div>
+  <div class="tour-nav">
+    <button id="plow-toggle-drag" type="button" class="btn-primary" aria-pressed="true">Plow Active</button>
+    <button id="plow-restart" type="button">Restart</button>
+    <button id="plow-share" type="button" hidden>Copy Score</button>
+  </div>
+</section>
+
+<section id="history-bar" class="card history-bar" aria-label="1929 Trolley and Disappearing City" hidden>
+  <button id="history-close" class="about-close" type="button" aria-label="Close 1929 Trolley history mode">×</button>
+  <div class="era-head">
+    <span class="eyebrow">1929 Trolley &amp; Disappearing City</span>
+  </div>
+  <div class="history-presets" role="group" aria-label="Era presets">
+    <button type="button" data-year="1895" aria-pressed="false">1895</button>
+    <button type="button" data-year="1929" aria-pressed="true">1929</button>
+    <button type="button" data-year="1960" aria-pressed="false">1960</button>
+    <button type="button" data-year="2026" aria-pressed="false">Today</button>
+  </div>
+  <div class="era-year-row">
+    <strong id="history-year">1929</strong>
+    <span id="history-summary" class="era-milestone"></span>
+  </div>
+  <input type="range" id="history-scrub" min="1880" max="2026" step="1" value="1929" aria-label="Time machine year slider">
+  <div class="era-actions">
+    <span class="era-src">Newer buildings ghost to sepia blueprints. Tap any pin.</span>
+    <button id="history-share" type="button" class="mini-link-btn">Copy #y link</button>
+  </div>
+</section>
+
+<section id="news-card" class="card news-card" role="dialog" aria-modal="false" aria-labelledby="news-headline" hidden>
+  <button id="news-close" class="about-close" type="button" aria-label="Close archival clipping">×</button>
+  <p class="news-masthead">BURLINGTON FREE PRESS ARCHIVE</p>
+  <p id="news-date" class="news-date"></p>
+  <h2 id="news-headline"></h2>
+  <p id="news-body"></p>
+</section>
+
+<section id="bottle-modal" class="card studio bottle-modal" role="dialog" aria-modal="false" aria-labelledby="bottle-title" hidden>
+  <button id="bottle-close" class="about-close" type="button" aria-label="Close Drop a Bottle">×</button>
+  <p class="eyebrow">Two-Way Portal to Lake Effect</p>
+  <h2 id="bottle-title">Drop a Bottle or Crate</h2>
+  <p class="mk-help">Places a note at your current map center and opens Lake Effect right above it.</p>
+  <div class="peep-tabs" role="group" aria-label="Drop container type">
+    <button id="bottle-kind-bottle" type="button" aria-pressed="true">🍾 Bottle</button>
+    <button id="bottle-kind-drop" type="button" aria-pressed="false">📦 Supply Crate</button>
+  </div>
+  <div id="bottle-presets" class="bottle-presets"></div>
+  <label class="mk-field"><span>Message or 1-line riddle</span><input id="bottle-msg" maxlength="100" placeholder="Maple creemee waiting on Church Street"></label>
+  <div class="studio-actions">
+    <button id="bottle-copy" type="button" class="btn-secondary">Copy Link</button>
+    <a id="bottle-launch" class="btn-primary bottle-launch" href="https://flyburlington.com/" target="_blank" rel="noopener">Drop in Lake Effect ↗</a>
+  </div>
+</section>
+
+<section id="loupe-bar" class="card loupe-bar" aria-label="Brass Time-Slice Loupe controls" hidden>
+  <span class="eyebrow">Brass Loupe</span>
+  <div class="loupe-modes" role="group" aria-label="Loupe lens slice">
+    <button type="button" data-loupe="winter" aria-pressed="true">Winter</button>
+    <button type="button" data-loupe="night" aria-pressed="false">Night</button>
+    <button type="button" data-loupe="1895" aria-pressed="false">1895</button>
+  </div>
+  <button id="loupe-close" type="button" class="mini-link-btn" aria-label="Close Brass Loupe">Close</button>
+</section>
+
 <section id="layers" class="card panel layers-panel" hidden>
+  <fieldset class="vt-live-box"><legend>Live Vermont <span id="vt-badge" class="vt-badge">Simulated</span></legend>
+    <div id="vt-metrics" class="vt-metrics">Connecting to NOAA, USGS &amp; ISS...</div>
+    <div class="moment-pills" role="group" aria-label="Preview live sky and night moments">
+      <button type="button" data-moment="eclipse" aria-pressed="false">Eclipse '24</button>
+      <button type="button" data-moment="aurora" aria-pressed="false">Aurora</button>
+      <button type="button" data-moment="squall" aria-pressed="false">Squall</button>
+      <button type="button" data-moment="arthop" aria-pressed="false">Art Hop</button>
+      <button type="button" data-moment="firepits" aria-pressed="false">Firepits</button>
+      <button type="button" data-moment="" aria-pressed="true">Normal</button>
+    </div>
+  </fieldset>
   <fieldset><legend>Time of day</legend>
     <label><input type="radio" name="time" value="live" checked> Burlington's clock</label>
     <label><input type="radio" name="time" value="day"> Always day</label>
@@ -344,19 +488,24 @@
   </fieldset>
   <fieldset><legend>On the map</legend>
     <label><input type="checkbox" id="show-labels" checked> Street and place names</label>
+    <label><input type="checkbox" id="show-closeup" checked> Close-up street detail</label>
     <label><input type="checkbox" id="show-places" checked> Places worth a look (★)</label>
     <label><input type="checkbox" id="show-water" checked> Lake shimmer &amp; sailboats</label>
     <label><input type="checkbox" id="show-cars" checked> Cars (simulated)</label>
     <label><input type="checkbox" id="show-buses" checked> Buses and the Amtrak train (timetable)</label>
     <label><input type="checkbox" id="show-planes" checked> Planes (live)</label>
     <label><input type="checkbox" id="show-moments" checked> Fireworks, Champ, holiday lights</label>
+    <label><input type="checkbox" id="show-shadows"> Sun-dial cast shadows</label>
+    <label><input type="checkbox" id="show-loupe"> Brass Time-Slice Loupe</label>
+    <label><input type="checkbox" id="show-history"> 1929 Trolley &amp; Disappearing City</label>
     <label><input type="checkbox" id="show-heights"> Building heights map</label>
-    <label><input type="checkbox" id="show-eras"> Historic era map (1800–2026)</label>
+    <label><input type="checkbox" id="show-eras"> Historic era map (1800-2026)</label>
   </fieldset>
-  <button id="studio-open" class="studio-open" type="button">🖼 Open Postcard Studio…</button>
+  <button id="studio-open" class="studio-open" type="button">🖼 Open Postcard Studio...</button>
+  <button id="bottle-open" class="studio-open" type="button">🍾 Drop a Bottle / Crate in Lake Effect</button>
 </section>
 
-<footer class="status card"><span id="status">Burlington</span><span class="credit-short">Imagery © Google</span><span class="credit"><a class="by" href="https://morgz.org" target="_blank" rel="noopener">by morgz.org</a> · <a class="by" href="./how.html">About</a> · <a class="by tip-inline" href="https://venmo.com/morgan-holland?txn=pay&amp;note=Isometric%20Burlington%20%E2%98%95" target="_blank" rel="noopener">☕ Tip</a><span class="tip-sep"> · </span>Imagery © Google · Cesium ion · Qwen · © OSM · NWS · GMT &amp; Amtrak · adsb.lol</span></footer>
+<footer class="status card"><span id="status">Burlington</span><span class="credit-short">Imagery © Google</span><span class="credit"><a class="by" href="https://morgz.org" target="_blank" rel="noopener">by morgz.org</a> · <a class="by" href="./how.html">About</a> · <a class="by tip-inline" href="https://venmo.com/morgan-holland?txn=pay&amp;note=Isometric%20Burlington%20%E2%98%95" target="_blank" rel="noopener">☕ Tip</a><span class="tip-sep"> · </span>Imagery © Google · Cesium ion · Qwen · © OSM · NWS · NOAA · USGS · GMT &amp; Amtrak · adsb.lol</span></footer>
 <script type="module" src="./app.js"></script>
 </body>
 </html>

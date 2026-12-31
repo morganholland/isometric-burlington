@@ -368,6 +368,11 @@ export class WaterLayer {
     this.windDeg = 270;
     this.sunAzDeg = 250;
     this.sunAltDeg = 30;
+    this.moonAzDeg = 180;
+    this.moonAltDeg = -10;
+    this.moonFraction = 0.5;
+    this.riverFlowScale = 1;
+    this.lakeTempC = null;
     this.weather = 'clear';
     this.zooming = false;
     this.needsClear = false;
@@ -393,7 +398,12 @@ export class WaterLayer {
     this.c.width = innerWidth * d; this.c.height = innerHeight * d;
     this.ctx.setTransform(d, 0, 0, d, 0, 0);
   }
-  setEnv({ night = 0, golden = 0, blueHour = 0, snow = 0, windMph = 7, windDeg = 270, sunAzDeg = 250, sunAltDeg = 30, weather = 'clear' }) {
+  setEnv({
+    night = 0, golden = 0, blueHour = 0, snow = 0,
+    windMph = 7, windDeg = 270, sunAzDeg = 250, sunAltDeg = 30,
+    moonAzDeg = 180, moonAltDeg = -10, moonFraction = 0.5,
+    riverFlowScale = 1, lakeTempC = null, weather = 'clear',
+  }) {
     this.night = night;
     this.golden = golden;
     this.blueHour = blueHour;
@@ -402,6 +412,11 @@ export class WaterLayer {
     this.windDeg = windDeg ?? 270;
     this.sunAzDeg = sunAzDeg ?? 250;
     this.sunAltDeg = sunAltDeg ?? 30;
+    this.moonAzDeg = moonAzDeg ?? 180;
+    this.moonAltDeg = moonAltDeg ?? -10;
+    this.moonFraction = moonFraction ?? 0.5;
+    this.riverFlowScale = Math.max(0.55, Math.min(2.4, Number(riverFlowScale) || 1));
+    this.lakeTempC = lakeTempC == null || !Number.isFinite(lakeTempC) ? null : lakeTempC;
     this.weather = weather || 'clear';
     this.loop?.wake();
   }
@@ -552,23 +567,25 @@ export class WaterLayer {
     const crestE = -windN, crestN = windE;
     const windFactor = Math.min(2.0, Math.max(0.35, (this.windMph || 6) / 10));
 
-    // Sun / moon azimuth unit vector in ENU
-    const sunRad = this.sunAzDeg * RAD;
-    const sunE = Math.sin(sunRad), sunN = Math.cos(sunRad);
+    // Sun / moon azimuth unit vector in ENU (uses real Moon azimuth at night when visible!)
+    const useMoon = this.night > 0.45 && this.moonAltDeg > 2 && this.moonFraction > 0.12;
+    const specRad = (useMoon ? this.moonAzDeg : this.sunAzDeg) * RAD;
+    const sunE = Math.sin(specRad), sunN = Math.cos(specRad);
+    const iceFromTemp = this.lakeTempC != null && this.lakeTempC <= 2.5 ? Math.min(0.65, (2.5 - this.lakeTempC) / 3.5) : 0;
+    const harborIce = Math.max(this.snow > 0.35 ? Math.min(1, (this.snow - 0.35) / 0.5) : 0, iceFromTemp);
 
     // -------------------------------------------------------------------------
     // 1. GOLDEN-HOUR / MOONLIT LAKE SURFACE SHEEN (clipped strictly to Lake Champlain)
     // -------------------------------------------------------------------------
-    if ((this.golden > 0.12 || this.night > 0.45) && this.snow < 0.65) {
-      this.drawLakeSurfaceSheen(ctx, P, W, H, sunE, sunN);
+    if ((this.golden > 0.12 || (this.night > 0.45 && (useMoon || this.night > 0.55))) && this.snow < 0.65) {
+      this.drawLakeSurfaceSheen(ctx, P, W, H, sunE, sunN, useMoon ? this.moonFraction : 0);
     }
 
     // -------------------------------------------------------------------------
-    // 2. WINTER INNER HARBOR ICE SHELF (tucked behind the breakwater when snow > 0.35)
+    // 2. WINTER INNER HARBOR ICE SHELF (tucked behind the breakwater when snow > 0.35 or lake near freezing)
     // -------------------------------------------------------------------------
-    if (this.snow > 0.35) {
-      const ice = Math.min(1, (this.snow - 0.35) / 0.5);
-      this.drawInnerHarborIce(ctx, P, ice, scale);
+    if (harborIce > 0.05) {
+      this.drawInnerHarborIce(ctx, P, harborIce, scale);
     }
 
     // -------------------------------------------------------------------------
@@ -820,8 +837,8 @@ export class WaterLayer {
     this.onFrame();
   }
 
-  // Luminous golden-hour Adirondack reflection wash or soft moonlit sheen strictly inside LAKE_ENU
-  drawLakeSurfaceSheen(ctx, P, W, H, sunE, sunN) {
+  // Luminous golden-hour Adirondack reflection wash or SunCalc Moon-Path reflection strictly inside LAKE_ENU
+  drawLakeSurfaceSheen(ctx, P, W, H, sunE, sunN, moonFraction = 0) {
     ctx.save();
     ctx.beginPath();
     LAKE_ENU.forEach(([e, n], idx) => {
@@ -849,13 +866,31 @@ export class WaterLayer {
       g.addColorStop(0.45, `rgba(235,126,92,${(a * 0.48).toFixed(3)})`);
       g.addColorStop(1, 'rgba(180,90,90,0)');
     } else {
-      const a = Math.min(0.11, (this.night - 0.4) * 0.16);
-      g.addColorStop(0, `rgba(140,188,242,${a.toFixed(3)})`);
-      g.addColorStop(0.55, `rgba(88,136,196,${(a * 0.4).toFixed(3)})`);
+      const moonBoost = moonFraction > 0.12 ? (0.7 + moonFraction * 0.85) : 0.7;
+      const a = Math.min(0.18, (this.night - 0.4) * 0.18 * moonBoost);
+      g.addColorStop(0, `rgba(180,214,252,${a.toFixed(3)})`);
+      g.addColorStop(0.5, `rgba(110,162,220,${(a * 0.42).toFixed(3)})`);
       g.addColorStop(1, 'rgba(40,70,120,0)');
     }
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
+
+    // Distinct silvery Moon-Path glitter corridor oriented along the real Moon azimuth
+    if (moonFraction > 0.12 && this.night > 0.45 && this.golden < 0.25) {
+      const ma = Math.min(0.24, moonFraction * (this.night - 0.35) * 0.32);
+      const ang = Math.atan2(uy, ux);
+      ctx.save();
+      ctx.translate(W * 0.5, H * 0.5);
+      ctx.rotate(ang);
+      const beam = ctx.createLinearGradient(-W * 0.6, 0, W * 0.6, 0);
+      beam.addColorStop(0, 'rgba(186,220,255,0)');
+      beam.addColorStop(0.45, `rgba(210,234,255,${(ma * 0.85).toFixed(3)})`);
+      beam.addColorStop(0.85, `rgba(232,244,255,${ma.toFixed(3)})`);
+      beam.addColorStop(1, 'rgba(186,220,255,0)');
+      ctx.fillStyle = beam;
+      ctx.fillRect(-W * 0.6, -42, W * 1.2, 84);
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -1209,11 +1244,12 @@ export class WaterLayer {
     ctx.fill();
     ctx.stroke();
 
-    const lean = -heel * 1.1 * k;
+    const windHeel = heel * Math.min(1.85, Math.max(0.55, 0.55 + (this.windMph || 7) / 15));
+    const lean = -windHeel * 1.15 * k;
     ctx.fillStyle = this.night > 0.5 ? '#c8d4e0' : b.sail;
     ctx.beginPath();
     ctx.moveTo(lean, -10.8 * k);
-    ctx.quadraticCurveTo((-2.8 - heel * 0.9) * k, -5 * k, -4.4 * k, -0.3 * k);
+    ctx.quadraticCurveTo((-2.8 - windHeel * 0.95) * k, -5 * k, -4.4 * k, -0.3 * k);
     ctx.lineTo(0, -0.3 * k);
     ctx.closePath();
     ctx.fill();
@@ -1270,26 +1306,29 @@ export class WaterLayer {
   }
 
   drawWinooskiFalls(ctx, fx, fy, scale, sec, windE, windN) {
-    const r = Math.max(5, Math.min(28, 22 * scale));
+    const flow = this.riverFlowScale || 1;
+    const r = Math.max(5, Math.min(34, 22 * scale * (0.75 + 0.25 * flow)));
     const dim = this.night > 0.5 ? 0.45 : 0.85;
+    const drops = Math.min(24, Math.max(8, Math.round(12 * flow)));
+    const mists = Math.min(8, Math.max(3, Math.round(4 * flow)));
     ctx.save();
-    for (let i = 0; i < 12; i++) {
-      const p = (sec * 1.55 + i / 12) % 1;
+    for (let i = 0; i < drops; i++) {
+      const p = (sec * (1.3 + 0.35 * flow) + i / drops) % 1;
       const ox = (mix(i + 19) - 0.5) * r * 1.85;
-      const oy = (p - 0.35) * r * 1.2;
-      const alpha = Math.sin(p * Math.PI) * 0.68 * dim;
+      const oy = (p - 0.35) * r * 1.25;
+      const alpha = Math.sin(p * Math.PI) * Math.min(0.88, 0.62 * flow) * dim;
       ctx.fillStyle = `rgba(242,250,255,${alpha.toFixed(3)})`;
       ctx.beginPath();
       ctx.ellipse(fx + ox, fy + oy, Math.max(1.8, r * 0.32 * (1 - p * 0.25)), Math.max(1.1, r * 0.14), 0, 0, 6.283);
       ctx.fill();
     }
-    for (let i = 0; i < 4; i++) {
-      const p = (sec * 0.55 + i * 0.25) % 1;
-      const mx = fx + (mix(i + 71) - 0.5) * r + windE * p * r * 0.6;
-      const my = fy - p * r * 0.55 - windN * p * r * 0.2;
-      const mr = r * (0.45 + p * 0.55);
+    for (let i = 0; i < mists; i++) {
+      const p = (sec * (0.45 + 0.15 * flow) + i / mists) % 1;
+      const mx = fx + (mix(i + 71) - 0.5) * r * 1.15 + windE * p * r * 0.7;
+      const my = fy - p * r * (0.5 + 0.2 * flow) - windN * p * r * 0.2;
+      const mr = r * (0.45 + p * 0.6 * Math.min(1.5, flow));
       const g = ctx.createRadialGradient(mx, my, 0, mx, my, mr);
-      g.addColorStop(0, `rgba(240,249,255,${(Math.sin(p * Math.PI) * 0.22 * dim).toFixed(3)})`);
+      g.addColorStop(0, `rgba(240,249,255,${(Math.sin(p * Math.PI) * Math.min(0.34, 0.20 * flow) * dim).toFixed(3)})`);
       g.addColorStop(1, 'rgba(240,249,255,0)');
       ctx.fillStyle = g;
       ctx.fillRect(mx - mr, my - mr, mr * 2, mr * 2);

@@ -16,10 +16,27 @@ export function stormFlashLevel(tSec, reduced = false) {
   return Math.min(0.32, p1 + p2);
 }
 
+// Deterministic UTC-synced advancing Lake-Effect Squall Wall front (cycles smoothly every 90s).
+// Splits the viewport into sunny ahead vs. dark rain/snow squall behind the moving front line.
+export function squallFrontState(epochMs = Date.now()) {
+  const periodMs = 90000;
+  const phase = (((epochMs % periodMs) + periodMs) % periodMs) / periodMs; // 0..1
+  // Front sweeps cleanly from west (0.08) across Burlington to east (0.92), then resets smoothly
+  const progress = 0.08 + phase * 0.84;
+  const lightning = stormFlashLevel(epochMs / 1000, false);
+  return {
+    phase: +phase.toFixed(4),
+    progress: +progress.toFixed(4),
+    tilt: 0.24,
+    lightning,
+  };
+}
+
 export class WeatherFX {
   constructor(canvas, loop = null) {
     this.c = canvas; this.ctx = canvas.getContext('2d'); this.loop = loop;
     this.kind = 'clear'; this.heavy = false; this.wind = { x: 0.4, y: 0 }; this.parts = []; this.clouds = []; this.fogBanks = [];
+    this.aurora = 0; this.eclipse = 0; this.squall = false; this.squallSnow = false; this.squallDrops = [];
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.last = performance.now();
     this.needsClear = false;
@@ -33,6 +50,7 @@ export class WeatherFX {
     requestAnimationFrame(tt => this._solo(tt));
   }
   isActive() {
+    if (this.aurora > 0.02 || this.eclipse > 0.02 || this.squall) return true;
     return this.kind !== 'clear' && (this.clouds.length > 0 || this.parts.length > 0 || this.kind === 'fog');
   }
   clearIdle() {
@@ -44,6 +62,21 @@ export class WeatherFX {
     this.w = innerWidth; this.h = innerHeight;
     this.c.width = this.w * d; this.c.height = this.h * d; this.ctx.setTransform(d, 0, 0, d, 0, 0);
     this.reseed();
+  }
+  setAlchemy({ aurora = 0, eclipse = 0, squall = false, squallSnow = false } = {}) {
+    const changed = this.squall !== !!squall;
+    this.aurora = Math.max(0, Math.min(1, Number(aurora) || 0));
+    this.eclipse = Math.max(0, Math.min(1, Number(eclipse) || 0));
+    this.squall = !!squall;
+    this.squallSnow = !!squallSnow;
+    if (changed) this.reseedSquall();
+    if (this.isActive()) this.loop?.wake();
+    else if (this.needsClear) this.clearIdle();
+  }
+  reseedSquall() {
+    if (!this.squall) { this.squallDrops = []; return; }
+    const count = Math.round((this.w * this.h / 1e4) * (this.reduced ? 1.2 : 3.2));
+    this.squallDrops = Array.from({ length: Math.min(420, count) }, () => this.spawn(true));
   }
   set(kind, heavy, windMph = 5, windFromDeg = 270, screenRotDeg = 0) {
     // wind blows FROM windFromDeg; screen rotation turns compass into screen space
@@ -80,15 +113,197 @@ export class WeatherFX {
     this.squalls = this.kind === 'snow'
       ? Array.from({ length: 6 }, (_, i) => ({ x: Math.random() * this.w, y: (i + 0.5) * (this.h / 6), len: 180 + Math.random() * 240, ph: Math.random() * 6.28 }))
       : [];
+    this.reseedSquall();
   }
   spawn(anywhere) {
     return { x: Math.random() * this.w, y: anywhere ? Math.random() * this.h : -10, z: 0.4 + Math.random() * 0.6, p: Math.random() * 6.28 };
+  }
+  drawAurora(ctx, w, h, t) {
+    const sec = this.reduced ? 0 : t / 1000;
+    const strength = this.aurora;
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    if ('filter' in ctx) ctx.filter = 'blur(14px)';
+    const bands = [
+      { yFrac: 0.04, hFrac: 0.24, amp: 24, freq: 1.8, speed: 0.28, top: [148, 84, 255], mid: [48, 232, 164], alpha: 0.34 },
+      { yFrac: 0.11, hFrac: 0.22, amp: 30, freq: 2.3, speed: -0.22, top: [120, 74, 236], mid: [44, 214, 182], alpha: 0.26 },
+      { yFrac: 0.18, hFrac: 0.19, amp: 20, freq: 3.1, speed: 0.19, top: [88, 198, 240], mid: [62, 238, 152], alpha: 0.20 },
+    ];
+    const steps = 28;
+    for (let b = 0; b < bands.length; b++) {
+      const cfg = bands[b];
+      const topPts = [];
+      const botPts = [];
+      const baseY = h * cfg.yFrac;
+      const curH = h * cfg.hFrac;
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const x = -20 + u * (w + 40);
+        const wave = Math.sin(u * Math.PI * cfg.freq + sec * cfg.speed + b * 1.7) * cfg.amp
+          + Math.sin(u * Math.PI * (cfg.freq * 2.1) - sec * cfg.speed * 0.7 + b) * (cfg.amp * 0.35);
+        const heightMod = 0.78 + 0.32 * Math.sin(u * Math.PI * 3.2 + sec * 0.35 + b * 2.2);
+        topPts.push([x, baseY + wave]);
+        botPts.push([x, baseY + wave + curH * heightMod]);
+      }
+      ctx.beginPath();
+      ctx.moveTo(topPts[0][0], topPts[0][1]);
+      for (let i = 1; i < topPts.length; i++) {
+        const xc = (topPts[i - 1][0] + topPts[i][0]) * 0.5;
+        const yc = (topPts[i - 1][1] + topPts[i][1]) * 0.5;
+        ctx.quadraticCurveTo(topPts[i - 1][0], topPts[i - 1][1], xc, yc);
+      }
+      ctx.lineTo(topPts[steps][0], topPts[steps][1]);
+      for (let i = steps; i >= 0; i--) {
+        if (i === steps) ctx.lineTo(botPts[i][0], botPts[i][1]);
+        else {
+          const xc = (botPts[i + 1][0] + botPts[i][0]) * 0.5;
+          const yc = (botPts[i + 1][1] + botPts[i][1]) * 0.5;
+          ctx.quadraticCurveTo(botPts[i + 1][0], botPts[i + 1][1], xc, yc);
+        }
+      }
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, baseY - cfg.amp, 0, baseY + curH + cfg.amp);
+      const a = strength * cfg.alpha;
+      grad.addColorStop(0, `rgba(${cfg.top[0]},${cfg.top[1]},${cfg.top[2]},0)`);
+      grad.addColorStop(0.22, `rgba(${cfg.top[0]},${cfg.top[1]},${cfg.top[2]},${(a * 0.65).toFixed(3)})`);
+      grad.addColorStop(0.55, `rgba(${cfg.mid[0]},${cfg.mid[1]},${cfg.mid[2]},${a.toFixed(3)})`);
+      grad.addColorStop(0.85, `rgba(${cfg.mid[0]},${cfg.mid[1]},${cfg.mid[2]},${(a * 0.35).toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${cfg.mid[0]},${cfg.mid[1]},${cfg.mid[2]},0)`);
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  drawEclipse(ctx, w, h, t) {
+    const sec = this.reduced ? 0 : t / 1000;
+    const e = this.eclipse;
+    ctx.save();
+    // 360-degree twilight horizon ring around the entire viewport edge
+    const rx = w * 0.5, ry = h * 0.5, R = Math.hypot(rx, ry);
+    const ring = ctx.createRadialGradient(rx, ry, R * 0.36, rx, ry, R * 1.04);
+    ring.addColorStop(0, 'rgba(18, 24, 54, 0)');
+    ring.addColorStop(0.66, `rgba(190, 92, 58, ${(0.20 * e).toFixed(3)})`);
+    ring.addColorStop(0.88, `rgba(255, 146, 78, ${(0.42 * e).toFixed(3)})`);
+    ring.addColorStop(1, `rgba(255, 184, 114, ${(0.52 * e).toFixed(3)})`);
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = ring;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle solar corona halo in the upper sky (clear of brand and search bar)
+    const cx = w * 0.5, cy = Math.min(h * 0.16, 128);
+    const pulse = 1 + 0.04 * Math.sin(sec * 1.8);
+    const cr = 22 * pulse;
+    const halo = ctx.createRadialGradient(cx, cy, cr * 0.55, cx, cy, cr * 4.4);
+    halo.addColorStop(0, `rgba(255, 250, 236, ${(0.88 * e).toFixed(3)})`);
+    halo.addColorStop(0.22, `rgba(218, 234, 255, ${(0.46 * e).toFixed(3)})`);
+    halo.addColorStop(0.55, `rgba(130, 168, 230, ${(0.16 * e).toFixed(3)})`);
+    halo.addColorStop(1, 'rgba(80, 110, 180, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(cx, cy, cr * 4.4, 0, 6.283); ctx.fill();
+
+    // Diamond-ring shimmer and dark lunar disc
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = `rgba(10, 14, 28, ${(0.94 * e).toFixed(3)})`;
+    ctx.beginPath(); ctx.arc(cx, cy, cr * 0.68, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = `rgba(255, 246, 224, ${(0.85 * e).toFixed(3)})`;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Subtle diamond-ring glint on upper-left limb
+    const gx = cx - cr * 0.48, gy = cy - cr * 0.48;
+    const dg = ctx.createRadialGradient(gx, gy, 0, gx, gy, cr * 0.7);
+    dg.addColorStop(0, `rgba(255, 255, 255, ${(0.95 * e).toFixed(3)})`);
+    dg.addColorStop(1, 'rgba(255, 240, 200, 0)');
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = dg;
+    ctx.beginPath(); ctx.arc(gx, gy, cr * 0.7, 0, 6.283); ctx.fill();
+    ctx.restore();
+  }
+  drawSquallWall(ctx, w, h, dt) {
+    const sq = squallFrontState(Date.now());
+    const frontX = sq.progress * w;
+    const tiltPx = h * sq.tilt;
+    const xTop = frontX + tiltPx * 0.5;
+    const xBot = frontX - tiltPx * 0.5;
+
+    // 1. Warm crisp sunlight ahead of the advancing squall front
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(xTop, 0); ctx.lineTo(w, 0); ctx.lineTo(w, h); ctx.lineTo(xBot, h);
+    ctx.closePath();
+    ctx.clip();
+    const sunGrad = ctx.createLinearGradient(frontX, 0, w, 0);
+    sunGrad.addColorStop(0, 'rgba(255, 224, 156, 0.14)');
+    sunGrad.addColorStop(0.35, 'rgba(255, 232, 178, 0.06)');
+    sunGrad.addColorStop(1, 'rgba(255, 232, 178, 0)');
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+
+    // 2. Dark squall bank + slanting precipitation + distant lightning behind the front
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(xTop, 0); ctx.lineTo(xBot, h); ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.clip();
+
+    const stormGrad = ctx.createLinearGradient(0, 0, frontX + 40, 0);
+    stormGrad.addColorStop(0, 'rgba(18, 28, 44, 0.44)');
+    stormGrad.addColorStop(0.75, 'rgba(24, 38, 58, 0.34)');
+    stormGrad.addColorStop(1, 'rgba(38, 56, 78, 0.18)');
+    ctx.fillStyle = stormGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    if (!this.reduced && sq.lightning > 0.01) {
+      const lg = ctx.createRadialGradient(frontX * 0.45, h * 0.25, 0, frontX * 0.45, h * 0.25, Math.max(w, h) * 0.65);
+      lg.addColorStop(0, `rgba(220, 236, 255, ${(sq.lightning * 0.95).toFixed(3)})`);
+      lg.addColorStop(1, 'rgba(180, 206, 242, 0)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    if (this.squallSnow) {
+      ctx.fillStyle = 'rgba(245, 251, 255, 0.88)';
+      for (const p of this.squallDrops) {
+        if (!this.reduced) { p.x += 120 * p.z * dt; p.y += 85 * p.z * dt; }
+        if (p.y > h || p.x > w) Object.assign(p, this.spawn(false), { x: Math.random() * frontX });
+        ctx.beginPath(); ctx.arc(p.x, p.y, 1.1 + p.z * 1.6, 0, 6.283); ctx.fill();
+      }
+    } else {
+      ctx.strokeStyle = 'rgba(196, 222, 246, 0.62)';
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      for (const p of this.squallDrops) {
+        const vx = 180, vy = 680 * p.z;
+        if (!this.reduced) { p.x += vx * dt; p.y += vy * dt; }
+        if (p.y > h || p.x > w + 20) Object.assign(p, this.spawn(false), { x: Math.random() * Math.max(80, frontX) });
+        ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - vx * 0.022, p.y - vy * 0.022);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 3. Soft turbulent shelf-cloud edge along the moving squall line
+    ctx.save();
+    const shelf = ctx.createLinearGradient(frontX - 38, 0, frontX + 26, 0);
+    shelf.addColorStop(0, 'rgba(28, 42, 62, 0)');
+    shelf.addColorStop(0.55, 'rgba(220, 234, 248, 0.28)');
+    shelf.addColorStop(1, 'rgba(255, 242, 210, 0)');
+    ctx.strokeStyle = shelf;
+    ctx.lineWidth = 44;
+    ctx.beginPath();
+    ctx.moveTo(xTop, -20); ctx.lineTo(xBot, h + 20);
+    ctx.stroke();
+    ctx.restore();
   }
   frame(t) {
     this.needsClear = true;
     const dt = Math.min(0.05, (t - this.last) / 1000); this.last = t;
     const { ctx, w, h } = this;
     ctx.clearRect(0, 0, w, h);
+    if (this.aurora > 0.02) this.drawAurora(ctx, w, h, t);
+    if (this.eclipse > 0.02) this.drawEclipse(ctx, w, h, t);
+    if (this.squall) this.drawSquallWall(ctx, w, h, dt);
     // cloud shadows drift with the wind
     if (this.clouds.length) {
       const dark = { cloudy: 0.10, rain: 0.12, storm: 0.16, snow: 0.08, partly: 0.08, fog: 0.04 }[this.kind] || 0;

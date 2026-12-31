@@ -1,7 +1,7 @@
 // Local moments: snow lying on the ground, fireworks over the waterfront on July 3 and New Year's Eve,
 // Champ surfacing in the lake now and then, and holiday lights on the Church Street Marketplace.
 // They follow Burlington's calendar and clock; a link can ask for one (#...&m=fireworks) on any day.
-import { llaToEnu, enuToPx } from './geo.js';
+import { llaToEnu, enuToPx, GROUND_U } from './geo.js';
 import { burlingtonClock } from './transit.js';
 import { MOMENTS } from './share.js';
 
@@ -13,6 +13,100 @@ const CHAMP_EVERY = 300, CHAMP_FOR = 40;                 // seconds: a chance to
 const MARKET = [44.4762, 44.4806];                       // Church Street Marketplace: Main Street to Pearl Street
 const BULBS = ['#ff5a4e', '#ffd25a', '#5ad16a', '#5aa8ff', '#ff8ae0', '#fff3c4'];
 const hash = i => ((Math.imul(i | 0, 2654435761) >>> 0) / 4294967296);
+
+// ---------- Midnight Burlington Night Owl vignettes & localStorage stamp card ----------
+export const NIGHT_OWL_KEY = 'iso-night-owl-v1';
+export const NIGHT_OWL_VIGNETTES = [
+  {
+    id: 'firepits',
+    name: 'Old North End Firepits',
+    lat: 44.4864, lon: -73.2136, h: 36,
+    color: '#ff9642',
+    blurb: 'Backyard maple-wood firepits glowing across the Old North End after dark.',
+    spots: [
+      [44.4864, -73.2148], [44.4852, -73.2116], [44.4876, -73.2130],
+      [44.4846, -73.2164], [44.4882, -73.2102],
+    ],
+  },
+  {
+    id: 'arthop',
+    name: 'South End Art Hop Parade',
+    lat: 44.4648, lon: -73.2142, h: 32,
+    color: '#e65cff',
+    blurb: 'Gallery string lights and glowing lantern floats pulsing down Pine Street.',
+    route: [
+      [44.4682, -73.2142], [44.4660, -73.2142], [44.4638, -73.2142], [44.4614, -73.2142],
+    ],
+  },
+  {
+    id: 'kayaks',
+    name: 'Breakwater Lantern Kayaks',
+    lat: 44.4748, lon: -73.2242, h: 0,
+    color: '#4de2c8',
+    blurb: 'Nighttime paddlers gliding behind the stone breakwater with glowing bow lanterns.',
+    spots: [
+      [44.4770, -73.2244], [44.4745, -73.2241], [44.4721, -73.2239],
+    ],
+  },
+  {
+    id: 'drums',
+    name: 'Battery Park Drum Circle',
+    lat: 44.4807, lon: -73.2202, h: 42,
+    color: '#ffcf54',
+    blurb: 'Sunset and twilight acoustic drum circle overlooking Lake Champlain from Battery Park.',
+    spots: [[44.4807, -73.2202]],
+  },
+];
+
+const VIGNETTES_ENU = NIGHT_OWL_VIGNETTES.map(v => {
+  const [e, n, u] = llaToEnu(v.lat, v.lon, v.h);
+  const spotsEnu = (v.spots || []).map(([la, lo]) => llaToEnu(la, lo, v.h));
+  const routeEnu = (v.route || []).map(([la, lo]) => llaToEnu(la, lo, v.h));
+  return { ...v, e, n, u, spotsEnu, routeEnu };
+});
+
+export function loadNightOwlStamps(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  try {
+    const raw = storage?.getItem?.(NIGHT_OWL_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    const valid = new Set(NIGHT_OWL_VIGNETTES.map(v => v.id));
+    return Array.isArray(arr) ? arr.filter(id => valid.has(id)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function stampNightOwl(id, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  const valid = NIGHT_OWL_VIGNETTES.some(v => v.id === id);
+  const cur = loadNightOwlStamps(storage);
+  if (!valid || cur.includes(id)) return { stamps: cur, added: false };
+  const next = [...cur, id];
+  try { storage?.setItem?.(NIGHT_OWL_KEY, JSON.stringify(next)); } catch {}
+  return { stamps: next, added: true };
+}
+
+export function nightOwlProgress(stamps = []) {
+  const total = NIGHT_OWL_VIGNETTES.length;
+  const count = new Set(stamps).size;
+  return { count, total, complete: count >= total };
+}
+
+// Sample a decoded gull flight path [{ e, n, alt }, ...] at normalized loop progress tNorm in [0, 1).
+export function sampleGullPath(pts, tNorm) {
+  if (!Array.isArray(pts) || pts.length < 2) return null;
+  const n = pts.length;
+  const u = (((tNorm % 1) + 1) % 1) * (n - 1);
+  const i = Math.min(n - 2, Math.floor(u));
+  const f = u - i;
+  const a = pts[i], b = pts[i + 1];
+  const de = b.e - a.e, dn = b.n - a.n;
+  return {
+    e: a.e + de * f,
+    n: a.n + dn * f,
+    alt: a.alt + (b.alt - a.alt) * f,
+    de, dn,
+  };
+}
 
 // ---------- snow on the ground ----------
 // 0 with less than a centimetre lying, 1 from ten centimetres
@@ -60,9 +154,12 @@ export class MomentLayer {
     Object.assign(this, { c: canvas, ctx: canvas.getContext('2d'), map, toLL, getAngle, inRegion, loop });
     // like the cars, these start switched off for people who ask for less motion
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.on = !this.reduced; this.forced = null; this.seasonMode = 'auto'; this.night = 0; this.offsetMs = 0; this.zooming = false; this.needsClear = false;
+    this.on = !this.reduced; this.forced = null; this.seasonMode = 'auto'; this.night = 0; this.golden = 0; this.offsetMs = 0; this.zooming = false; this.needsClear = false;
     this.shells = []; this.sparks = []; this.nextShell = 0; this.bulbs = null; this.champBox = null;
-    this.drawn = { fireworks: 0, champ: false, holiday: 0 };
+    this.issInfo = null; this.issBox = null;
+    this.gullPath = null; this.gullBox = null;
+    this.owlBoxes = [];
+    this.drawn = { fireworks: 0, champ: false, holiday: 0, nightOwls: 0, iss: false, gull: false };
     this.onShown = () => {}; this.onFrame = () => {}; this.onBurst = () => {};
     this.last = performance.now();
     this.resize(); addEventListener('resize', () => this.resize());
@@ -75,13 +172,25 @@ export class MomentLayer {
       requestAnimationFrame(step);
     }
   }
+  setIss(info) {
+    this.issInfo = info || null;
+    this.loop?.wake();
+  }
+  setGullPath(pts) {
+    this.gullPath = Array.isArray(pts) && pts.length >= 2 ? pts : null;
+    if (this.gullPath && !this.on) this.on = true;
+    this.loop?.wake();
+  }
   isActive() {
-    return this.on && this.map._loaded && !this.zooming;
+    return (this.on || !!this.gullPath) && this.map._loaded && !this.zooming;
   }
   clearIdle() {
     this.ctx.clearRect(0, 0, innerWidth, innerHeight);
-    this.drawn = { fireworks: 0, champ: false, holiday: 0 };
+    this.drawn = { fireworks: 0, champ: false, holiday: 0, nightOwls: 0, iss: false, gull: false };
     this.champBox = null;
+    this.issBox = null;
+    this.gullBox = null;
+    this.owlBoxes = [];
     this.shells.length = 0; this.sparks.length = 0;
     this.needsClear = false;
   }
@@ -119,6 +228,8 @@ export class MomentLayer {
     if (this.forced === 'fireworks') on.fireworks = true;
     if (this.forced === 'holiday') on.holiday = true;
     if (this.forced === 'champ') on.champ = { spot: 0, t: this.reduced ? 0.5 : ((Date.now() / 1000) % CHAMP_FOR) / CHAMP_FOR * 0.7 + 0.15 };
+    if (this.forced === 'arthop') on.arthop = true;
+    if (this.forced === 'firepits') on.firepits = true;
     return on;
   }
   // screen = origin + E*e + N*n + U*u (the projection is linear): worked out once a frame
@@ -137,23 +248,215 @@ export class MomentLayer {
     const dt = Math.min(0.05, (t - this.last) / 1000); this.last = t;
     const { ctx } = this;
     ctx.clearRect(0, 0, innerWidth, innerHeight);
-    this.drawn = { fireworks: 0, champ: false, holiday: 0 }; this.champBox = null;
-    if (!this.on || !this.map._loaded || this.zooming) { this.shells.length = 0; this.sparks.length = 0; return; }
+    this.drawn = { fireworks: 0, champ: false, holiday: 0, nightOwls: 0, iss: false, gull: false };
+    this.champBox = null; this.issBox = null; this.gullBox = null; this.owlBoxes = [];
+    if ((!this.on && !this.gullPath) || !this.map._loaded || this.zooming) { this.shells.length = 0; this.sparks.length = 0; return; }
     const on = this.active();
     const B = this.basis(), a = this.getAngle();
     const near = ([x, y], m = 1) => x > -innerWidth * m && y > -innerHeight * m && x < innerWidth * (1 + m) && y < innerHeight * (1 + m);
     // lights and fireworks are night things, even when a link asks for them: choosing day puts them out
     const dark = this.night > 0.35;
-    if (on.holiday && dark && this.bulbs && this.map.getZoom() >= -3.25) this.holiday(B, a, t);
-    if (!dark) { this.shells.length = 0; this.sparks.length = 0; }
-    else if (on.fireworks || this.sparks.length) {
-      const [fe, fn] = llaToEnu(FW_SITE[0], FW_SITE[1], 0);
-      if (near(B.at(fe, fn, 150), 0.5)) this.fireworks(B, dt, on.fireworks, fe, fn);
-      else { this.shells.length = 0; this.sparks.length = 0; }
+    if (this.on) {
+      if (on.holiday && dark && this.bulbs && this.map.getZoom() >= -3.25) this.holiday(B, a, t);
+      if (!dark) { this.shells.length = 0; this.sparks.length = 0; }
+      else if (on.fireworks || this.sparks.length) {
+        const [fe, fn] = llaToEnu(FW_SITE[0], FW_SITE[1], 0);
+        if (near(B.at(fe, fn, 150), 0.5)) this.fireworks(B, dt, on.fireworks, fe, fn);
+        else { this.shells.length = 0; this.sparks.length = 0; }
+      }
+      if (on.champ) this.champ(B, on.champ, t);
+      if (dark || this.golden > 0.25 || on.arthop || on.firepits) this.drawNightOwls(B, t, dark, on);
+      if ((dark || this.golden > 0.2 || this.issInfo?.overhead) && this.issInfo) this.drawIssDot(t);
     }
-    if (on.champ) this.champ(B, on.champ, t);
-    for (const k of MOMENTS) if (k === 'champ' ? this.drawn.champ : this.drawn[k] > 0) this.onShown(k);
+    if (this.gullPath) this.drawGullRibbon(B, t);
+    for (const k of MOMENTS) if (k === 'champ' ? this.drawn.champ : (this.drawn[k] > 0)) this.onShown(k);
     this.onFrame();
+  }
+  drawNightOwls(B, t, dark, on) {
+    const { ctx } = this;
+    const sec = this.reduced ? 0 : t / 1000;
+    const z = this.map.getZoom();
+    if (z < -4.25) return;
+    ctx.save();
+    for (const v of VIGNETTES_ENU) {
+      const activeV = v.id === 'drums'
+        ? (dark || this.golden > 0.25)
+        : (dark || (v.id === 'arthop' && on.arthop) || (v.id === 'firepits' && on.firepits));
+      if (!activeV) continue;
+
+      const [cx, cy] = B.at(v.e, v.n, v.u);
+      if (cx < -160 || cy < -160 || cx > innerWidth + 160 || cy > innerHeight + 160) continue;
+
+      if (v.id === 'firepits') {
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < v.spotsEnu.length; i++) {
+          const [e, n, u] = v.spotsEnu[i];
+          const [x, y] = B.at(e, n, u + 2);
+          const flick = 0.72 + 0.28 * Math.sin(sec * (5.2 + i * 1.1) + i * 2.3);
+          const r = Math.max(8, Math.min(24, B.mpx * 12));
+          const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+          g.addColorStop(0, `rgba(255,214,120,${(0.75 * flick).toFixed(3)})`);
+          g.addColorStop(0.45, `rgba(255,118,46,${(0.42 * flick).toFixed(3)})`);
+          g.addColorStop(1, 'rgba(255,90,30,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+          // Tiny rising embers
+          for (let em = 0; em < 2; em++) {
+            const ep = (sec * 0.75 + i * 0.37 + em * 0.5) % 1;
+            const ex = x + Math.sin(sec * 3 + i + em * 4) * 3.5;
+            const ey = y - ep * r * 1.25;
+            ctx.fillStyle = `rgba(255,220,140,${((1 - ep) * 0.85).toFixed(3)})`;
+            ctx.beginPath(); ctx.arc(ex, ey, 1.3, 0, 6.283); ctx.fill();
+          }
+        }
+        ctx.globalCompositeOperation = 'source-over';
+      } else if (v.id === 'arthop') {
+        ctx.globalCompositeOperation = 'lighter';
+        const cols = ['#ff5ce8', '#4ee8ff', '#ffd652', '#ff7a52'];
+        for (let i = 0; i + 1 < v.routeEnu.length; i++) {
+          const [e0, n0, u0] = v.routeEnu[i], [e1, n1, u1] = v.routeEnu[i + 1];
+          for (let k = 0; k < 5; k++) {
+            const f = (k / 5 + sec * 0.08) % 1;
+            const [x, y] = B.at(e0 + (e1 - e0) * f, n0 + (n1 - n0) * f, u0 + (u1 - u0) * f + 4);
+            const pulse = 0.65 + 0.35 * Math.sin(sec * 3.4 + i * 2 + k * 1.4);
+            const r = Math.max(7, Math.min(20, B.mpx * 10));
+            const col = cols[(i * 5 + k) % cols.length];
+            ctx.fillStyle = col;
+            ctx.globalAlpha = 0.25 * pulse;
+            ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+            ctx.globalAlpha = 0.9 * pulse;
+            ctx.beginPath(); ctx.arc(x, y, Math.max(2, r * 0.28), 0, 6.283); ctx.fill();
+          }
+        }
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+      } else if (v.id === 'kayaks') {
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < v.spotsEnu.length; i++) {
+          const [e0, n0] = v.spotsEnu[i];
+          const e = e0 + Math.sin(sec * 0.25 + i * 2.1) * 18;
+          const n = n0 + Math.cos(sec * 0.22 + i * 1.7) * 34;
+          const [x, y] = B.at(e, n, LAKE_U + 0.5);
+          const r = Math.max(8, Math.min(22, B.mpx * 11));
+          const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+          g.addColorStop(0, i % 2 === 0 ? 'rgba(255,226,130,0.85)' : 'rgba(92,244,218,0.85)');
+          g.addColorStop(0.5, i % 2 === 0 ? 'rgba(255,168,72,0.32)' : 'rgba(52,208,196,0.30)');
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+        }
+        ctx.globalCompositeOperation = 'source-over';
+      } else if (v.id === 'drums') {
+        const [e, n, u] = v.spotsEnu[0];
+        const [x, y] = B.at(e, n, u + 2);
+        const beat = (sec * 1.15) % 1;
+        const r = Math.max(10, Math.min(34, (10 + beat * 24) * Math.max(0.7, B.mpx * 0.7)));
+        ctx.strokeStyle = `rgba(255,212,102,${((1 - beat) * 0.72).toFixed(3)})`;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.55, 0, 0, 6.283); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,186,84,0.85)';
+        for (let k = 0; k < 6; k++) {
+          const ang = (k / 6) * 6.283 + sec * 0.15;
+          ctx.beginPath(); ctx.arc(x + Math.cos(ang) * 7, y + Math.sin(ang) * 4, 2, 0, 6.283); ctx.fill();
+        }
+      }
+
+      this.owlBoxes.push({ v, x0: cx - 28, x1: cx + 28, y0: cy - 28, y1: cy + 28 });
+      this.drawn.nightOwls++;
+    }
+    ctx.restore();
+  }
+  drawIssDot(t) {
+    const { ctx } = this;
+    const sec = this.reduced ? 0 : t / 1000;
+    const W = innerWidth, H = innerHeight;
+    // Smooth orbital arc sweeping across upper sky (live elevation tweaks height)
+    const phase = ((sec / 55) + 0.18) % 1;
+    const x = W * (0.12 + phase * 0.76);
+    const arcY = Math.min(H * 0.22, 150) - Math.sin(phase * Math.PI) * 38;
+    ctx.save();
+    // Subtle orbital trail
+    ctx.strokeStyle = 'rgba(220,238,255,0.28)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 5]);
+    ctx.beginPath();
+    ctx.moveTo(Math.max(20, x - 64), arcY + 12);
+    ctx.lineTo(x, arcY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Glowing ISS dot
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createRadialGradient(x, arcY, 0, x, arcY, 13);
+    g.addColorStop(0, 'rgba(255,252,232,0.95)');
+    g.addColorStop(0.35, 'rgba(160,218,255,0.55)');
+    g.addColorStop(1, 'rgba(160,218,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, arcY, 13, 0, 6.283); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(x, arcY, 2.6, 0, 6.283); ctx.fill();
+    ctx.restore();
+    this.issBox = { x0: x - 18, x1: x + 18, y0: arcY - 18, y1: arcY + 18 };
+    this.drawn.iss = true;
+  }
+  drawGullRibbon(B, t) {
+    const pts = this.gullPath;
+    if (!pts || pts.length < 2) return;
+    const { ctx } = this;
+    const sec = this.reduced ? 0 : t / 1000;
+    const tNorm = (sec % 30) / 30;
+    const cur = sampleGullPath(pts, tNorm);
+    if (!cur) return;
+
+    ctx.save();
+    // Dashed sky ribbon over the isometric roofs
+    ctx.strokeStyle = this.night > 0.5 ? 'rgba(255,222,140,0.65)' : 'rgba(184,70,45,0.58)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    pts.forEach((p, idx) => {
+      const [x, y] = B.at(p.e, p.n, GROUND_U + p.alt);
+      if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Ground shadow projected at GROUND_U
+    const [sx, sy] = B.at(cur.e, cur.n, GROUND_U);
+    ctx.fillStyle = 'rgba(12,20,28,0.34)';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, 8, 3.8, 0, 0, 6.283);
+    ctx.fill();
+
+    // Illustrated flapping gull at GROUND_U + alt
+    const [gx, gy] = B.at(cur.e, cur.n, GROUND_U + cur.alt);
+    const [ax, ay] = B.at(cur.e + cur.de, cur.n + cur.dn, GROUND_U + cur.alt);
+    const dir = ax >= gx ? 1 : -1;
+    const flap = Math.sin(sec * 7.5) * 4.2;
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.scale(dir, 1);
+    ctx.strokeStyle = '#18242e';
+    ctx.fillStyle = '#fbfaf6';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Body + wings
+    ctx.beginPath();
+    ctx.moveTo(-11, -2 - flap);
+    ctx.quadraticCurveTo(-4, -8 - flap * 0.4, 0, -1);
+    ctx.quadraticCurveTo(4, -8 - flap * 0.4, 11, -2 - flap);
+    ctx.quadraticCurveTo(5, 1, 0, 2);
+    ctx.quadraticCurveTo(-5, 1, -11, -2 - flap);
+    ctx.fill();
+    ctx.stroke();
+    // Warm amber beak
+    ctx.fillStyle = '#e89b32';
+    ctx.beginPath(); ctx.moveTo(7, -1); ctx.lineTo(11, 0); ctx.lineTo(7, 1.4); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.restore();
+
+    this.gullBox = { x0: gx - 20, x1: gx + 20, y0: gy - 18, y1: gy + 14, alt: Math.round(cur.alt) };
+    this.drawn.gull = true;
   }
   holiday(B, a, t) {
     const { ctx } = this;
@@ -280,10 +583,45 @@ export class MomentLayer {
     }
   }
   hit(x, y) {
+    if (this.issBox && x >= this.issBox.x0 && x <= this.issBox.x1 && y >= this.issBox.y0 && y <= this.issBox.y1) {
+      return { iss: true, info: this.issInfo };
+    }
+    if (this.gullBox && x >= this.gullBox.x0 && x <= this.gullBox.x1 && y >= this.gullBox.y0 && y <= this.gullBox.y1) {
+      return { gull: true, alt: this.gullBox.alt };
+    }
+    for (const box of this.owlBoxes) {
+      if (x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1) return { owl: box.v };
+    }
     const b = this.champBox;
     return b && x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1 ? { champ: true } : null;
   }
-  describe() {
+  describe(hit) {
+    if (hit?.iss) {
+      const info = hit.info || this.issInfo || {};
+      const badge = info.live ? 'Live CelesTrak GP' : 'Simulated orbit';
+      return {
+        name: info.name || 'ISS (ZARYA)',
+        long: `Altitude ${info.altKm || 420} km · ${info.speedMph || 17500} mph · ${info.distKm != null ? `${info.distKm.toLocaleString()} km from BTV` : 'Low Earth orbit'}`,
+        until: badge,
+        color: '#8ec8ff',
+      };
+    }
+    if (hit?.gull) {
+      return {
+        name: 'Lake Effect Gull Flight',
+        long: `Replaying a 30s gull flight ribbon at ${hit.alt} m above Burlington roofs.`,
+        until: 'Shared from flyburlington.com',
+        color: '#b8462d',
+      };
+    }
+    if (hit?.owl) {
+      return {
+        name: hit.owl.name,
+        long: hit.owl.blurb,
+        until: 'Tap to stamp your Night Owl card',
+        color: hit.owl.color,
+      };
+    }
     return { name: 'Champ', long: "Lake Champlain's monster. People have reported sightings since the 1800s; the best-known photo was taken in 1977.", until: 'A legend, drawn here for fun', color: '#4f7d5f' };
   }
 }
