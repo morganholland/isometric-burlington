@@ -77,6 +77,9 @@
   **Charlotte overlays live 2026-12-31:** names, lamps, lit windows, cars and building taps (`charlotte-west` in
   `ext.WITH_OVERLAYS`, data boxes widened south to 44.25, viewer test R12 for Charlotte village), two places
   (village crossroads, ferry dock) in `data/places.json`.
+  **Essex places live 2026-12-31 (R16):** Five Corners, the station, the fairgrounds, GlobalFoundries, Memorial Hall and
+  the Essex Experience in `data/places.json`. **Buses (R17) in progress:** `pipeline/transit.py` now reaches the new
+  ground; draft `data/transit_draft.json` measured by job `transit-h3`; the viewer's timetable follows in its own PR.
   New flaw in view 3: roughly 10 to 15 blocks show a smooth dark green field as a pond (worst: `0_36864`,
   `-16384_45056`, `-20480_36864`). The lake pin pins nothing there, so this one is the drawing model itself;
   see learnings. Still to do for Charlotte: redraw the flawed blocks on all views (no tool yet to redo named
@@ -209,6 +212,9 @@ no existing block changes. New blocks are rendered to the same `renders/a<angle>
   map; each block's first picture and latents are copied to `redo-backup/` before they are overwritten; a block
   still waiting its turn does not pin the one being drawn; a second session carries on from `redo-a<view>.json`.
   Afterwards cut the tiles under a new kind (`...-2`), because tiles are cached for a year.
+- R16 Essex has six hand-picked places, each on drawn ground and in `viewer/labels.json` (`tests/test_ext.py`).
+- R17 Buses run on the new ground: the timetable builder covers it, stops the feed gives no time get one by distance
+  (`tests/test_transit.py`), and bus heights there are measured from the new blocks' own height renders.
 
 ## Shared files this touches
 Slice 1: `pipeline/job.py` (one option on `render_blocks`), new `pipeline/ext.py`, `data/grid_ext.json`,

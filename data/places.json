@@ -54,5 +54,17 @@
   {"name": "Charlotte Village and Route 7", "lat": 44.31100, "lon": -73.24800,
    "note": "Fields, apple orchards and village crossroads along Route 7 and Ferry Road in Charlotte."},
   {"name": "Charlotte Ferry Dock", "lat": 44.30180, "lon": -73.29650,
-   "note": "The ferry slip on McNeil Cove, where Lake Champlain ferries cross to Essex, New York."}
+   "note": "The ferry slip on McNeil Cove, where Lake Champlain ferries cross to Essex, New York."},
+  {"name": "Five Corners", "lat": 44.49068, "lon": -73.11136,
+   "note": "Five roads meet in the middle of Essex Junction. More than 30,000 vehicles pass through each day, which makes it one of the busiest crossings in Vermont."},
+  {"name": "Essex Junction Station", "lat": 44.49257, "lon": -73.11019,
+   "note": "The village takes its name from the rail junction here, not from the road crossing. Trains have stopped since the mid-1800s, the depot was rebuilt in 1959, and Amtrak's Vermonter calls every day."},
+  {"name": "Champlain Valley Exposition", "lat": 44.49957, "lon": -73.11978,
+   "note": "Home of the Champlain Valley Fair, ten days of rides, animals and music at the end of each summer. The Exposition was founded in 1922 and the fair marked its hundredth year in 2022."},
+  {"name": "GlobalFoundries Fab 9", "lat": 44.47832, "lon": -73.10038,
+   "note": "IBM began making computer parts here in the late 1950s and at its peak employed about 8,500 Vermonters. GlobalFoundries now runs the chip plant and calls it Fab 9."},
+  {"name": "Memorial Hall, Essex Center", "lat": 44.51240, "lon": -73.05975,
+   "note": "Built in 1871 to honor the town's Civil War veterans and long used as the town hall. The Essex Community Players have staged their plays here since the 1960s."},
+  {"name": "Essex Experience", "lat": 44.50631, "lon": -73.07981,
+   "note": "Opened in 1994 as an outlet center and renamed the Essex Experience around 2019. Essex Cinemas and the Double E music stage are here."}
 ]
