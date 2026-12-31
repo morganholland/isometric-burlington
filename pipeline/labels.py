@@ -25,8 +25,9 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-BBOX = (44.36, -73.31, 44.545, -73.02)          # south, west, north, east (south: Shelburne village and the vineyard; east: Essex Center)
-OLD_EAST = -73.13                               # east of this only names on new ground are kept (see main)
+BBOX = (44.25, -73.32, 44.545, -73.02)          # south, west, north, east (south and west: Charlotte's lake side; east: Essex Center)
+OLD_BOX = (44.36, -73.31, 44.545, -73.13)       # inside this everything is kept; outside it only what touches the map or new ground (see main)
+OLD_EAST = OLD_BOX[3]                           # the old box's east edge (street ranks, see main)
 OLD_NORTH = 44.54                               # the box's north edge before Essex (street ranks, see main)
 GEOID_M = -29.3                                 # orthometric -> ellipsoid height here (same as transit.py)
 DEM_Z = 14
@@ -265,17 +266,15 @@ def main(out):
     river_ways = overpass("rivers", 'way["waterway"="river"]["name"](BBOX);')
 
     by = defaultdict(list); rank = {}; rank_far = {}
-    in_old = lambda la, lo: BBOX[0] < la < OLD_NORTH and BBOX[1] < lo < OLD_EAST
+    in_old = lambda la, lo: OLD_BOX[0] < la < OLD_NORTH and OLD_BOX[1] < lo < OLD_EAST
+    ranked = []
     for w in roads["elements"]:
         if w["type"] != "way" or "geometry" not in w:
             continue
         nm = w["tags"]["name"]
         pts = [(round(g["lat"], 6), round(g["lon"], 6)) for g in w["geometry"]]
         by[nm].append(pts)
-        # a street's rank is its best way, counted apart inside and outside the old box: Maple Street in Essex
-        # Junction is a main road, and must not make Burlington's Maple Street one
-        r = rank if any(in_old(*q) for q in pts) else rank_far
-        r[nm] = min(r.get(nm, 9), RANK[w["tags"]["highway"]])
+        ranked.append((nm, pts, RANK[w["tags"]["highway"]]))
 
     # height offset: terrain vs the road heights the bus routes were measured at
     transit = json.loads((ROOT / "viewer" / "transit.json").read_text())
@@ -294,14 +293,24 @@ def main(out):
         bld += overpass(f"bld{i + 1}", 'way["building"](BBOX);', out="out tags geom;", bbox=q)["elements"]
     occ = Occluders({w["id"]: w for w in bld if w["type"] == "way"}.values(), H)
 
-    # east of the old box only what touches the map or new ground is kept: the viewer hides the rest, so it is dead weight
+    # outside the old box, on any side, only what touches the map or new ground is kept: the viewer hides the rest,
+    # so it is dead weight. (The old box was open to the west and south, which the wider box now reaches past.)
     import ext
     from shapely.geometry import Point
     from shapely.geometry import shape
     new_ground = [ext.region_m(name).buffer(150) for name in ext.WITH_OVERLAYS]
     new_ground.append(shape(json.loads((ROOT / "data" / "region_enu.geojson").read_text())["geometry"]).buffer(150))   # and the map itself
     on_new = lambda la, lo: any(r.contains(Point(*enu(la, lo, 0)[:2])) for r in new_ground)
-    kept = lambda line: any(lo <= OLD_EAST or on_new(la, lo) for la, lo in line)
+    in_box = lambda la, lo: la >= OLD_BOX[0] and OLD_BOX[1] <= lo <= OLD_BOX[3]
+    kept = lambda line: any(in_box(la, lo) or on_new(la, lo) for la, lo in line)
+    # a street's rank is its best way, counted apart inside and outside the old box: Maple Street in Essex
+    # Junction is a main road, and must not make Burlington's Maple Street one. Outside the old box only ways
+    # that are kept count: a Commerce Street in Hinesburg, never shown, must not rank Williston's
+    for nm, pts, rk in ranked:
+        if any(in_old(*q) for q in pts):
+            rank[nm] = min(rank.get(nm, 9), rk)
+        elif kept(pts):
+            rank_far[nm] = min(rank_far.get(nm, 9), rk)
 
     streets = []
     for nm, ways in sorted(by.items()):
@@ -332,8 +341,10 @@ def main(out):
         if not c or not (BBOX[0] < c[0] < BBOX[2] and BBOX[1] < c[1] < BBOX[3]):
             continue
         b = el.get("bounds")
-        if c[1] > OLD_EAST and not on_new(*c):
+        if not in_box(*c) and not on_new(*c):
             continue
+        if b and b["maxlat"] - b["minlat"] > 0.5:
+            continue                                  # all of Lake Champlain: the middle of its box is a field in Charlotte
         if kind == "park" and b and (b["maxlat"] - b["minlat"]) * (b["maxlon"] - b["minlon"]) < 1.2e-6:
             continue                                  # pocket parks: too small to name
         seen.add((nm, kind))

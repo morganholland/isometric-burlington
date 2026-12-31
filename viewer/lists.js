@@ -3,7 +3,7 @@
 // longest list code the maker will put in a link (chat apps and texts cut longer links short)
 export const LINK_MAX = 8000;
 export const LIMITS = { title: 80, by: 40, name: 60, note: 240, items: 20 };
-const BOX = { lat: [44.35, 44.60], lon: [-73.35, -73.05] };   // the drawn area, with room to spare
+const BOX = { lat: [44.24, 44.60], lon: [-73.35, -73.0] };   // the drawn area (Charlotte to Essex Center), with room to spare
 
 const r5 = v => Math.round(v * 1e5) / 1e5;
 const cut = (s, n) => (typeof s === 'string' ? [...s.trim()].slice(0, n).join('').trim() : '');

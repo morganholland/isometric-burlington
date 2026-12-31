@@ -69,3 +69,9 @@ test('a list link without a view keeps its angle', () => {
   assert.equal(listAngle('#a=-1&l=abc'), 3);
   assert.equal(listAngle('#a=zz&l=abc'), 0);
 });
+
+test('a spot in any town on the map survives the link: the Charlotte ferry dock and Essex Center', () => {
+  const items = [{ name: 'Ferry dock', note: '', lat: 44.3018, lon: -73.2965 }, { name: 'Essex Center', note: '', lat: 44.51, lon: -73.04 }];
+  const back = decodeList(encodeList({ title: 'Out of town', by: '', items }));
+  assert.deepEqual(back.items.map(i => i.name), ['Ferry dock', 'Essex Center']);
+});

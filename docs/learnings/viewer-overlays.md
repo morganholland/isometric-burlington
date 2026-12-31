@@ -176,6 +176,27 @@
   outside the old box; after any widening, diff the ranks of unchanged lines against main and expect zero.
 - Key anything that widens for new ground (the search box) on that piece being shown, not on "any piece shown".
 
+## Widening the data box south (Charlotte, 2026-12-31)
+- The old-edge rule is now a whole box (`OLD_BOX` in `labels.py` and `buildings.py`), not one edge: outside it
+  keep only what touches the map or a piece in `WITH_OVERLAYS`. A new town in any direction only moves `BBOX`.
+  Proof it changed nothing: with the old cache and old box the rewritten rule gave the same streets and areas.
+- `streetlife.ORIGIN` was `BBOX`'s corner, so moving the box south would have shifted every packed lamp and
+  road. It is now a fixed point. Anything packed as offsets needs an origin that does not follow the box.
+- Rebuilding fetches today's OpenStreetMap, so old ground changes a little each time (here: 13 street lines
+  redrawn, about 20 with different hidden stretches, 1 more lamp on the About page). To tell real change from
+  noise, compare by name and points. `43` against `43.0` is noise: a file someone rewrote with JavaScript drops
+  the `.0`, and 700 lines looked changed for that reason alone.
+- Places belong in `data/places.json`. Two Charlotte places had been typed straight into `viewer/labels.json`
+  and would have vanished on this rebuild. One had the ferry dock 2 km north of the real slip: check a place
+  against a named street end before trusting it.
+- An area's label sits in the middle of its bounds. For the whole of Lake Champlain that is a field in
+  Charlotte, and it only showed up once the box reached it. Areas taller than half a degree are now skipped.
+- Every box has to move together. The reviewer found `viewer/lists.js` still had the old one, so a shared list
+  of Charlotte spots opened as no list. Search for the old numbers (`44.35`, `-73.05`) across `viewer/` and `api/`.
+- A far rank must count only ways that are kept. A Commerce Street in Hinesburg, never shown, made Williston's a
+  main road until the rank loop moved below the keep rule.
+- Pick the changelog thumbnail by looking at it: the first choice (the village, view 0) showed the false ponds.
+
 ## Lists that drop down from a card (jump to a town, 2026-12-30)
 - A card inside a card loses its frosted backing: `backdrop-filter` on the child only sees the parent, so the
   map shows straight through. Make the list its own fixed card beside the header, not a child of it.
