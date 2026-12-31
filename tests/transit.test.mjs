@@ -95,9 +95,10 @@ test('R17 the real timetable runs buses to Shelburne village and to Essex, at he
     let best = { d: Infinity };
     raw.shapes.forEach((s, i) => s.forEach(p => {
       const d = Math.hypot((p[0] - lat) * 111000, (p[1] - lon) * 79000);
-      if (d < best.d) best = { d, i, h: p[2] };
+      if (d < best.d) best = { d, i, h: p[2], dist: p[3] };
     }));
-    return { ...best, trips: raw.trips.filter(t => t[2] === best.i).length };
+    // trips whose own timeline gets as far along the route as this point, not just trips on that route
+    return { ...best, trips: raw.trips.filter(t => t[2] === best.i && t[3][t[3].length - 1] >= best.dist && t[3][1] <= best.dist).length };
   };
   // the village green on Route 7, Five Corners, Essex Center: [lat, lon, road height there in the map's metres]
   for (const [name, lat, lon, h] of [['Shelburne village', 44.3806, -73.2276, 17], ['Five Corners', 44.49068, -73.11136, 75], ['Essex Center', 44.5124, -73.0598, 118]]) {
@@ -106,6 +107,8 @@ test('R17 the real timetable runs buses to Shelburne village and to Essex, at he
     assert.ok(n.trips >= 4, `${name}: ${n.trips} trips a day`);
     assert.ok(Math.abs(n.h - h) < 4, `${name}: bus height ${n.h}, road ${h}`);
   }
+  // the feed times only some stops; the rest are timed by distance, so a trip still has a time at every stop
+  assert.ok(raw.trips.reduce((n, t) => n + t[3].length, 0) > 55000, 'stops without a time of their own were dropped');
   for (const t of raw.trips) for (let k = 2; k < t[3].length; k += 2) assert.ok(t[3][k] >= t[3][k - 2], 'a trip never runs back in time');
 });
 

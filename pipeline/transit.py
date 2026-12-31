@@ -101,7 +101,7 @@ def build(d):
     st = defaultdict(list)
     for r in rows(d, "stop_times.txt"):
         if r["shape_dist_traveled"] != "":
-            arr = secs(r["arrival_time"]) if r["arrival_time"] else None
+            arr = secs(r["arrival_time"] or r["departure_time"]) if r["arrival_time"] or r["departure_time"] else None
             st[r["trip_id"]].append((int(r["stop_sequence"]), arr, secs(r["departure_time"]) if r["departure_time"] else arr,
                                      float(r["shape_dist_traveled"]), r["stop_id"]))
     shp = defaultdict(list)

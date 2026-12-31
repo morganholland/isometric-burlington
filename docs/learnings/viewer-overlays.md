@@ -223,6 +223,7 @@
   bucket over `viewer/transit.json` in a second PR. The job reads new-ground blocks named in `ext.WITH_OVERLAYS`.
 - `labels.py`, `streetlife.py` and `buildings.py` set their height offset from the median of bus-route points,
   so a new timetable can move every name, lamp and window height on their next rebuild. This time the median
-  moved 4 cm (-1.15 to -1.11 m); check it again when routes change a lot.
+  moved 4 cm (-1.15 to -1.11 m); check it again when routes change a lot. Route points off the map keep the terrain
+  guess, so each adds a zero to that median (101 of 1,242 here, about 10 cm of bias): measured-only would be better.
 - To see a bus where you want it in a browser test, set `__iso.buses.offsetMs` so the bus clock lands on a time
   a trip passes that point (work it out from the trip's timeline and the shape's distances).
