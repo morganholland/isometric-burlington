@@ -17,3 +17,5 @@ its rules: [`docs/PLAN-laptop-off-runs.md`](../docs/PLAN-laptop-off-runs.md).
 - `"beside_other_sessions": 1` lets the queue draw beside one other Colab session (a side being drawn in the
   browser): it starts the first listed run that nobody is drawing. Leave it out or set 0 to make the queue wait
   whenever anything else is open on the account. Never start by hand a side the queue is drawing.
+- While the queue has a machine, a `keep` job on GitHub stays attached to it (Colab takes back a machine nothing
+  is attached to after about 20 minutes). What it last did: `runs/draw-queue/keep.json`.

@@ -82,3 +82,33 @@ jobs:
             sleep 60
           done
           exit 1
+  # Colab takes a machine back about 20 minutes after the last thing attached to it leaves, even while it draws
+  # (found 2026-12-31). So after every check, this job attaches to the queue's machine and holds it until the next
+  # check's job takes over (a newer one cancels the older). It does nothing when the queue has no machine.
+  keep:
+    needs: tick
+    if: ${{ !cancelled() && needs.tick.outputs.on == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    concurrency:
+      group: draw-queue-keep
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q google-colab-cli==0.8.1 boto3
+      - name: Sign in to Colab
+        env:
+          COLAB_CLI_TOKEN: ${{ secrets.COLAB_CLI_TOKEN }}
+        run: |
+          mkdir -p ~/.config/colab-cli && umask 077
+          printf '%s' "$COLAB_CLI_TOKEN" > ~/.config/colab-cli/token.json
+      - name: Hold the queue's machine
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: python3 pipeline/drawqueue.py keep --minutes 45
+      - if: always()
+        run: rm -f ~/.config/colab-cli/token.json

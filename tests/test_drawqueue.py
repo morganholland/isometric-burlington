@@ -379,3 +379,30 @@ def test_r15_a_start_that_fails_cleanly_stops_nothing_and_says_why_without_the_r
     act, store, tool = one_tick(tmp_path, monkeypatch, fail="new")
     assert "stop" not in tool.names
     assert "new failed" in act["why"] and "keyring" not in act["why"]
+
+
+# ---- holding the queue's machine between checks ----
+
+def test_r17_each_check_attaches_to_the_queues_machine_and_holds_it(tmp_path):
+    store, tool, adopted = Store(), Colab(tmp_path), []
+    assert "no machine" in Q.keep(store, 40, colab=tool, adopt=lambda e, n: adopted.append((e, n)) or (0, ""))
+    store[Q.STATE_KEY] = {"run": "a-a0", "endpoint": Q.UNNAMED}
+    assert "no machine" in Q.keep(store, 40, colab=tool, adopt=lambda e, n: adopted.append((e, n)) or (0, ""))
+    assert adopted == [] and tool.calls == [] and Q.KEEP_KEY not in store
+    store[Q.STATE_KEY] = {"run": "a-a0", "endpoint": "gpu-l4-abc"}
+    note = Q.keep(store, 40, colab=tool, adopt=lambda e, n: adopted.append((e, n)) or (0, "tok"), now=lambda: NOW)
+    assert adopted == [("gpu-l4-abc", "keep")] and tool.calls[0][:5] == ("exec", "-s", "keep", "--timeout", "0")
+    assert note.startswith("held until the end") and store[Q.KEEP_KEY]["endpoint"] == "gpu-l4-abc" and "tok" not in json.dumps(store)
+    compile(Q.keep_code(40), "keep", "exec"); compile(Q.ADOPT, "adopt", "exec")
+    assert "range(80)" in Q.keep_code(40)
+
+
+def test_r17_a_machine_that_is_gone_is_not_waited_for_and_a_failing_attach_is_tried_again(tmp_path):
+    store, tool, naps = Store(), Colab(tmp_path), []
+    store[Q.STATE_KEY] = {"run": "a-a0", "endpoint": "gpu-l4-abc"}
+    assert "no longer on the account" in Q.keep(store, 40, colab=tool, adopt=lambda e, n: (3, ""), sleep=naps.append)
+    assert tool.calls == [] and naps == []
+    tries = iter([(1, "net"), (1, "net"), (0, "")])
+    assert Q.keep(store, 40, colab=tool, adopt=lambda e, n: next(tries), sleep=naps.append).startswith("held")
+    assert naps == [60, 60]
+    assert "could not attach" in Q.keep(store, 40, colab=Colab(tmp_path), adopt=lambda e, n: (1, "secret-free"), sleep=naps.append)
