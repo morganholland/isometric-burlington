@@ -17,7 +17,7 @@ import csv, json, math, sys, time, urllib.request
 from collections import defaultdict
 from pathlib import Path
 
-BBOX = (44.39, -73.33, 44.55, -73.10)          # lat0, lon0, lat1, lon1 (the viewer's search box)
+BBOX = (44.25, -73.33, 44.55, -73.02)          # lat0, lon0, lat1, lon1: the map and its new ground (Charlotte to Essex Center)
 GEOID_M = -29.3                               # orthometric -> ellipsoid height here (Lake Champlain at ENU -0.3)
 SIMPLIFY_M = 3.0
 
@@ -66,22 +66,25 @@ def simplify(pts, tol):
 
 
 def elevations(points):
-    """Copernicus DEM (via Open-Meteo), 100 points per request."""
+    """Bare-earth heights (the terrain tiles labels.py uses, cached in runs/labels-cache). Only a first guess:
+    the transit_heights job replaces them with road heights from the map's own renders. Open-Meteo's surface
+    model was used before; it refuses (429) after a few hundred points from a shared address."""
+    import labels
+    return [labels.elev(la, lo) for la, lo in points]
+
+
+def timed(stops):
+    """A feed may give times only at its timepoints. The stops between get theirs by distance along the route
+    (the usual reading of GTFS); stops before the first or after the last timed one are dropped."""
+    known = [k for k, x in enumerate(stops) if x[1] is not None]
     out = []
-    for i in range(0, len(points), 100):
-        chunk = points[i:i + 100]
-        q = "latitude=" + ",".join(f"{p[0]:.5f}" for p in chunk) + "&longitude=" + ",".join(f"{p[1]:.5f}" for p in chunk)
-        for attempt in range(5):
-            try:
-                with urllib.request.urlopen(f"https://api.open-meteo.com/v1/elevation?{q}", timeout=30) as r:
-                    out += json.load(r)["elevation"]
-                break
-            except Exception:  # noqa: BLE001
-                if attempt == 4:
-                    raise
-                time.sleep(2 + 3 * attempt)
-        time.sleep(0.3)
-    return out
+    for a, b in zip(known, known[1:]):
+        (_, _, dep, d0, _), (_, arr, _, d1, _) = stops[a], stops[b]
+        out.append(stops[a])
+        for x in stops[a + 1:b]:
+            t = round(dep + (arr - dep) * ((x[3] - d0) / (d1 - d0) if d1 > d0 else 0))
+            out.append((x[0], t, t, x[3], x[4]))
+    return out + [stops[known[-1]]] if known else []
 
 
 def build(d):
@@ -97,8 +100,9 @@ def build(d):
     stops = {s["stop_id"]: (float(s["stop_lat"]), float(s["stop_lon"])) for s in rows(d, "stops.txt") if s["stop_lat"]}
     st = defaultdict(list)
     for r in rows(d, "stop_times.txt"):
-        if r["arrival_time"] and r["shape_dist_traveled"] != "":
-            st[r["trip_id"]].append((int(r["stop_sequence"]), secs(r["arrival_time"]), secs(r["departure_time"] or r["arrival_time"]),
+        if r["shape_dist_traveled"] != "":
+            arr = secs(r["arrival_time"]) if r["arrival_time"] else None
+            st[r["trip_id"]].append((int(r["stop_sequence"]), arr, secs(r["departure_time"]) if r["departure_time"] else arr,
                                      float(r["shape_dist_traveled"]), r["stop_id"]))
     shp = defaultdict(list)
     for r in rows(d, "shapes.txt"):
@@ -110,6 +114,7 @@ def build(d):
         if not t or t["service_id"] not in mask or t["route_id"] not in routes or not t["shape_id"] in shp:
             continue
         s.sort()
+        s = timed(s)
         if not any(inside(*stops[x[4]]) for x in s if x[4] in stops):
             continue
         si = used.setdefault(t["shape_id"], len(used))
