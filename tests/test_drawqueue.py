@@ -379,3 +379,73 @@ def test_r15_a_start_that_fails_cleanly_stops_nothing_and_says_why_without_the_r
     act, store, tool = one_tick(tmp_path, monkeypatch, fail="new")
     assert "stop" not in tool.names
     assert "new failed" in act["why"] and "keyring" not in act["why"]
+
+
+# ---- holding the queue's machine between checks ----
+
+class Clock:
+    """Time that only moves when the holder sleeps or the stand-in exec 'runs'."""
+
+    def __init__(self):
+        self.t, self.naps = NOW, []
+
+    def now(self):
+        return self.t
+
+    def sleep(self, s):
+        self.naps.append(s); self.t += s
+
+
+def holder(tmp_path, clock, drops=()):
+    """A stand-in colab whose exec holds for the whole time asked, or drops after the given seconds."""
+    tool, drops = Colab(tmp_path), list(drops)
+
+    def call(*args, timeout=180):
+        tool.calls.append(args)
+        clock.t += drops.pop(0) if drops else timeout - 120
+        return 124, "." * 10
+    return tool, call
+
+
+def test_r17_each_check_attaches_to_the_queues_machine_and_holds_it(tmp_path):
+    clock = Clock(); tool, call = holder(tmp_path, clock); adopted = []
+    ok = lambda e, n: adopted.append((e, n)) or (0, "tok")  # noqa: E731
+    store = Store()
+    assert "no machine" in Q.keep(store, 40, colab=call, adopt=ok, now=clock.now, sleep=clock.sleep)
+    store[Q.STATE_KEY] = {"run": "a-a0", "endpoint": Q.UNNAMED}
+    assert "no machine" in Q.keep(store, 40, colab=call, adopt=ok, now=clock.now, sleep=clock.sleep)
+    assert adopted == [] and tool.calls == [] and Q.KEEP_KEY not in store
+    store[Q.STATE_KEY] = {"run": "a-a0", "endpoint": "gpu-l4-abc"}
+    note = Q.keep(store, 40, colab=call, adopt=ok, now=clock.now, sleep=clock.sleep)
+    assert adopted == [("gpu-l4-abc", "keep")] and tool.calls[0][:5] == ("exec", "-s", "keep", "--timeout", "0")
+    assert note == "held to the end in 1 hold(s)" and store[Q.KEEP_KEY]["endpoint"] == "gpu-l4-abc" and "tok" not in json.dumps(store)
+    compile(Q.keep_code(40), "keep", "exec"); compile(Q.ADOPT, "adopt", "exec")
+    assert "range(80)" in Q.keep_code(40)
+
+
+def test_r17_a_hold_that_drops_early_is_taken_up_again_and_storage_trouble_never_stops_it(tmp_path):
+    clock = Clock(); tool, call = holder(tmp_path, clock, drops=[300, 600]); adopted = []
+    store = Store(); store[Q.STATE_KEY] = {"run": "a-a0", "endpoint": "gpu-l4-abc"}
+    store.put = lambda k, v: (_ for _ in ()).throw(RuntimeError("storage down"))
+    note = Q.keep(store, 40, colab=call, adopt=lambda e, n: adopted.append(e) or (0, ""), now=clock.now, sleep=clock.sleep)
+    assert note == "held to the end in 3 hold(s)" and len(adopted) == 3 and len(tool.calls) == 3
+    assert clock.t - NOW >= 40 * 60 and max(clock.naps) <= 30                 # never long with nothing attached
+
+    class Deaf(Store):
+        def get(self, key):
+            raise RuntimeError("storage down")
+    clock = Clock(); tool, call = holder(tmp_path, clock)
+    assert Q.keep(Deaf(), 40, colab=call, adopt=lambda e, n: (0, ""), now=clock.now, sleep=clock.sleep) == "storage could not be read"
+    assert tool.calls == [] and len(clock.naps) == 5                          # asked five times, not read as "no machine"
+
+
+def test_r17_a_machine_that_is_gone_is_asked_about_twice_and_a_failing_attach_is_tried_again(tmp_path):
+    store = Store(); store[Q.STATE_KEY] = {"run": "a-a0", "endpoint": "gpu-l4-abc"}
+    clock = Clock(); tool, call = holder(tmp_path, clock)
+    assert "no longer on the account" in Q.keep(store, 40, colab=call, adopt=lambda e, n: (3, ""), now=clock.now, sleep=clock.sleep)
+    assert tool.calls == [] and clock.naps == [20]
+    clock = Clock(); tool, call = holder(tmp_path, clock); tries = iter([(3, ""), (1, "net"), (0, "")])
+    assert Q.keep(store, 40, colab=call, adopt=lambda e, n: next(tries), now=clock.now, sleep=clock.sleep).startswith("held to the end")
+    clock = Clock(); tool, call = holder(tmp_path, clock)
+    assert "could not attach" in Q.keep(store, 40, colab=call, adopt=lambda e, n: (1, "x"), now=clock.now, sleep=clock.sleep)
+    assert tool.calls == [] and sum(clock.naps) <= 150

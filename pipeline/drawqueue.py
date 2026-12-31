@@ -18,6 +18,8 @@ LAST_KEY = "runs/draw-queue/last.json"
 PROBE_KEY = "runs/draw-queue/probe.json"
 REPO = "https://github.com/morganholland/isometric-burlington"
 SESSION = "draw"
+KEEPER = "keep"                # the name a later check gives the queue's machine when it attaches to it again
+KEEP_KEY = "runs/draw-queue/keep.json"
 SESSIONS_FILE = Path("~/.config/colab-cli/sessions.json").expanduser()
 SECRETS = ("R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
 KEYS_AT = "/content/isokeys.json"
@@ -325,6 +327,86 @@ def tick(queue, store, colab=colab, now=time.time, env=os.environ, dry=False):
     return act
 
 
+ADOPT = """import sys
+from colab_cli.common import state
+from colab_cli.state import SessionState
+a = next((a for a in state.client.list_assignments() if a.endpoint == sys.argv[1]), None)
+if a is None:
+    sys.exit(3)
+p = a.runtime_proxy_info
+state.store.add(SessionState(name=sys.argv[2], token=p.token, url=p.url, endpoint=a.endpoint, token_expires_at=p.expires_at(),
+                             variant=a.variant.name, accelerator=a.accelerator.value, machine_shape=a.machine_shape.name))
+"""
+
+
+def adopt(endpoint, name):
+    """Make a machine that an earlier check started usable by name on this computer: the tool only knows the
+    sessions it made itself, here. Uses the tool's own parts (pinned to 0.8.1 in the workflow). Returns
+    (exit code, output); 3 means the machine is no longer on the account."""
+    try:
+        out = subprocess.run([sys.executable, "-c", ADOPT, endpoint, name], capture_output=True, text=True, timeout=120,
+                             stdin=subprocess.DEVNULL)
+        return out.returncode, out.stdout + out.stderr
+    except subprocess.TimeoutExpired:
+        return 124, "timed out"
+
+
+def keep_code(minutes):
+    return f"import time\nfor i in range({int(minutes) * 2}):\n    time.sleep(30); print('.', end='', flush=True)\n"
+
+
+def keep(store, minutes=40, colab=colab, adopt=adopt, now=time.time, sleep=time.sleep):
+    """Stay attached to the queue's own machine for `minutes`. Colab takes a machine back about 20 minutes after
+    the last thing attached to it leaves, even while it is drawing (found 2026-12-31), so each check hands the
+    machine to a fresh holder. Whenever the hold drops early it attaches again. Returns what happened, also
+    written to KEEP_KEY when storage allows: a failed write never stops the holding."""
+    for _ in range(5):          # storage that cannot be read is not "no machine"
+        state = read(store, STATE_KEY)
+        if state is not UNREADABLE:
+            break
+        sleep(30)
+    endpoint = state.get("endpoint") if isinstance(state, dict) and state is not UNREADABLE else None
+    if state is UNREADABLE:
+        print("storage could not be read: nothing held", flush=True)
+        return "storage could not be read"
+    if not endpoint or endpoint == UNNAMED:
+        return "the queue has no machine to hold"
+
+    def tell(note):
+        print(note, flush=True)
+        try:
+            store.put(KEEP_KEY, {"endpoint": endpoint, "note": note, "t": now()})
+        except Exception as e:  # noqa: BLE001
+            print(f"could not write {KEEP_KEY}: {type(e).__name__}", flush=True)
+        return note
+    until, misses, gone, holds = now() + minutes * 60, 0, 0, 0
+    while now() < until - 60:
+        rc, out = adopt(endpoint, KEEPER)
+        if rc == 3:
+            gone += 1
+            if gone >= 2:       # asked twice: one empty answer can be a hiccup
+                return tell("the queue's machine is no longer on the account")
+            sleep(20)
+            continue
+        if rc != 0:
+            misses += 1
+            if misses >= 5:
+                return tell(f"could not attach to the queue's machine ({rc}): {public(out)[-300:]}")
+            sleep(30)
+            continue
+        gone, holds = 0, holds + 1
+        left = max(1, -(-int(until - now()) // 60))     # whole minutes, rounded up
+        tell(f"attaching for {left} minutes (hold {holds})")
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "keep.py"
+            f.write_text(keep_code(left))
+            rc, out = colab("exec", "-s", KEEPER, "--timeout", "0", "-f", str(f), timeout=left * 60 + 120)
+        if now() < until - 60:
+            tell(f"the hold dropped early ({rc}): {public(out)[-200:]}; attaching again")
+            sleep(10)
+    return tell(f"held to the end in {holds} hold(s)")
+
+
 def probe(minutes, store, colab=colab, env=os.environ):
     """The proof run (plan R10): a CPU session, never a GPU one, beside whatever else is running on the account."""
     facts = {"usage": public(colab("usage")[1]), "sessions_before": public(colab("sessions")[1])}
@@ -337,13 +419,16 @@ def probe(minutes, store, colab=colab, env=os.environ):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["tick", "probe"])
+    ap.add_argument("cmd", choices=["tick", "probe", "keep"])
     ap.add_argument("--dry", action="store_true", help="decide and print, change nothing")
     ap.add_argument("--minutes", type=int, default=20)
     a = ap.parse_args()
     sys.path.insert(0, str(ROOT / "pipeline"))
     if a.cmd == "probe":
         sys.exit(probe(a.minutes, Bucket()))
+    if a.cmd == "keep":
+        keep(Bucket(), a.minutes)
+        sys.exit(0)
     act = tick(json.loads(QUEUE.read_text()), PublicBucket() if a.dry else Bucket(), dry=a.dry)
     print(json.dumps(act))
     sys.exit(2 if act["do"] == "halt" else 0)      # a halt fails the check, so it shows red on GitHub

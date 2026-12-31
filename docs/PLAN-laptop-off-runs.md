@@ -1,15 +1,14 @@
 # Plan: drawing runs that need no laptop
 
-## Status (2026-12-30)
-- **On, but its first GPU run stopped by itself (2026-12-30).** The queue started Charlotte's view 3
-  (`charlotte-west-a3`, 64 blocks) on an L4 at 3:51 PM Eastern with no browser and no laptop. The run loaded the
-  model and reported "block 1 of 64" at 3:57 PM, then nothing more: by 4:19 PM the account showed no session, and
-  no block was drawn. The queue judged it dead at 4:48 PM (45 minutes without a report) and has been trying to
-  start it again since. Cause not known: either the drawing died or Colab took the machine from a session with
-  nothing attached (the CPU proof below ran only 20 minutes). To find out, a queued run now writes
-  `runs/<run>/alive.json` each minute and `runs/<run>/ended.json` when the drawing returns
-  (`pipeline/remote/tell.py`): an `ended.json` means the drawing stopped (its code and last log lines say why);
-  `alive.json` going quiet with no `ended.json` means the machine was taken.
+## Status (2026-12-31)
+- **Why queued runs stopped, and the fix under test (2026-12-31).** Colab takes a machine back about 20 minutes
+  after the last thing attached to it leaves, even while it is drawing. Evidence: the queue's run of Colchester
+  view 0 (started 4:24 PM Eastern) wrote `alive.json` every minute with memory and GPU healthy, then went silent
+  at minute 20 with no `ended.json` and no session left on the account; the first queued run (Charlotte view 3,
+  2026-12-30) vanished the same way; the CPU proof (R10) only ever ran 20 minutes. The same code drew all 64
+  Charlotte blocks from Chrome, where a tab stays attached. Fix (R17): after every check a `keep` job attaches to
+  the queue's machine again and holds it until the next check's job takes over. Not yet proven on a real run:
+  whether an attached tool is what Colab counts. What it did last: `runs/draw-queue/keep.json`.
 - **Drawing beside the browser (2026-12-30 evening).** Charlotte's view 3 went back to Chrome so it would not
   wait on the diagnosis. So that the queue can still prove itself, `"beside_other_sessions": 1` lets it draw the
   next side nobody is drawing (Colchester view 0) at the same time (R16). Whether Colab gives this account two L4
@@ -98,6 +97,8 @@ To stop everything, set `"enabled": false`. After a halt for "three starts drew 
 - R16 Opt-in, `"beside_other_sessions": N` in the queue file: the queue may start a run nobody is drawing while
   up to N other sessions are open (a person drawing another side in the browser). It skips runs being drawn by
   others, never has two of its own at once, and the unit floor and start limits still hold.
+- R17 After every check, a holder attaches to the queue's own machine (by its saved name, from any computer) and
+  stays attached until the next check's holder replaces it. No machine, or a machine that is gone: it does nothing.
 
 ## Open points
 - Others report that a refused GPU start can leave a paid machine running that the tool's list shows only some
