@@ -449,3 +449,28 @@ def test_r17_a_machine_that_is_gone_is_asked_about_twice_and_a_failing_attach_is
     clock = Clock(); tool, call = holder(tmp_path, clock)
     assert "could not attach" in Q.keep(store, 40, colab=call, adopt=lambda e, n: (1, "x"), now=clock.now, sleep=clock.sleep)
     assert tool.calls == [] and sum(clock.naps) <= 150
+
+
+def test_r18_a_queued_redo_draws_named_blocks_again_under_its_own_name(tmp_path, monkeypatch):
+    redo = {"area": "charlotte-west", "angle": 0, "name": "charlotte-west-a0-redo1", "redo": "4096_-8192, -4096_0", "max_hours": 8}
+    assert Q.run_name(redo) == "charlotte-west-a0-redo1"
+    seen = run_session_code(Q.launch_code(redo), tmp_path, monkeypatch)
+    draw, ended = seen["ran"][2], seen["ran"][3]
+    assert draw[0][2:] == ["/content/iso/pipeline/remote/colab_run.py", "--grid", "ext", "--area", "charlotte-west",
+                           "--run", "charlotte-west-a0-redo1", "--angle", "0", "--max-hours", "8", "--redo=4096_-8192,-4096_0"]
+    assert "--run" in ended[0] and "charlotte-west-a0-redo1" in ended[0]
+    queue = {"enabled": True, "runs": [{"area": "charlotte-west", "angle": 0}, redo]}
+    first_done = {"charlotte-west-a0": prog("done")}
+    assert Q.decide(queue, first_done, {}, 1000, 0) == {"do": "start", "run": "charlotte-west-a0-redo1", "why": "not being drawn"}
+    assert Q.decide(queue, {**first_done, "charlotte-west-a0-redo1": prog("done")}, {}, 1000, 0)["do"] == "idle"
+
+
+def test_r18_a_redo_that_cannot_be_trusted_is_never_started():
+    bad = [{"area": "a", "angle": 0, "redo": "0_0"},                                  # no name of its own
+           {"area": "a", "angle": 0, "name": "a-a0", "redo": "0_0"},                   # the first drawing's own name
+           {"area": "a", "angle": 0, "name": "a-a0-redo1", "redo": "0_0; rm -rf /"},   # not a list of blocks
+           {"area": "a", "angle": 0, "name": "a-a0-redo1", "redo": ""},
+           {"area": "a", "angle": 0, "name": "x y"}]                                   # a name that is not a plain word
+    for r in bad:
+        assert Q.decide({"enabled": True, "runs": [r]}, {}, {}, 1000, 0)["do"] == "idle", r
+        assert Q.decide({"enabled": True, "runs": [r, RUNS[2]]}, {}, {}, 1000, 0)["run"] == "b-a0", r
