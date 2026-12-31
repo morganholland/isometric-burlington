@@ -35,7 +35,7 @@ import labels as LB  # noqa: E402
 
 ROOT = LB.ROOT
 BBOX = LB.BBOX
-ORIGIN = (BBOX[0], BBOX[1])
+ORIGIN = (44.36, -73.31)                               # fixed, not the box's corner: widening the box must not renumber every lamp
 CLS = {"motorway": 0, "trunk": 0, "primary": 1, "secondary": 2, "tertiary": 3, "residential": 4,
        "unclassified": 4, "living_street": 4, "motorway_link": 5, "trunk_link": 5, "primary_link": 5,
        "secondary_link": 5, "tertiary_link": 5}

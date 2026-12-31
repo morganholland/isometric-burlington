@@ -45,7 +45,7 @@ export class Points {
       for (let i = 0; i < this.n; i++) {
         const x = p.x(enu[i * 3], enu[i * 3 + 1]), y = p.y(enu[i * 3], enu[i * 3 + 1], enu[i * 3 + 2]);
         xy[i * 2] = x; xy[i * 2 + 1] = y;
-        const k = Math.floor(x / CELL) * 65536 + Math.floor(y / CELL);
+        const k = Math.floor(xy[i * 2] / CELL) * 65536 + Math.floor(xy[i * 2 + 1] / CELL);   // the stored (rounded) pixel, so a point on a square's edge is filed where it is looked up
         let l = cells.get(k); if (!l) cells.set(k, l = []); l.push(i);
       }
       this.views[a] = { xy, cells, inside: new Uint8Array(this.n) };      // inside: 0 not yet asked, 1 in the drawn region, 2 not

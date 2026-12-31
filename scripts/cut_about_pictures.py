@@ -99,6 +99,7 @@ def main():
     # Change-log clickable thumbnails (480x300 2x = 1:1 map pixels, 240x150 1x)
     # Dec 31: Charlotte from the fourth side (the marina and boatyard, view 3)
     cut_centered(3, -24982, 48534, 480, 300, "log-charlotte-side-4", kind="ext-charlotte-west-a3-1")
+    cut_centered(0, 84300 // 2, 14900 // 2, 480, 300, "log-charlotte-names", kind="ext-charlotte-west-a0-1", z=-1)   # the ferry dock, zoomed out twice
     # Dec 31: Live Vermont sky/water alchemy, 1929 Trolley History, Brass Loupe, Peephole Duel & Snowplow Scramble
     cut_centered(0, -520, 1620, 480, 300, "log-mega-pack")
     # Dec 30: Fly as a Gull bridge to Lake Effect & crisp high-zoom vector street details (Main St & Church St)

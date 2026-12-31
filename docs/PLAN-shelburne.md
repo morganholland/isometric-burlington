@@ -73,10 +73,13 @@
   View 3: the queue's run of 2026-12-30 died with nothing drawn; restarted in Chrome 4:57 PM Eastern with both
   lake-pin fixes on main and drawn 2026-12-31 (64 blocks, 22.01 hours; `tiles-ext-charlotte-west-a3`, live via
   `promote-ext-charlotte-west-a3`). **All four charlotte-west views are drawn and live (266 blocks).**
+  **Charlotte overlays live 2026-12-31:** names, lamps, lit windows, cars and building taps (`charlotte-west` in
+  `ext.WITH_OVERLAYS`, data boxes widened south to 44.25, viewer test R12 for Charlotte village), two places
+  (village crossroads, ferry dock) in `data/places.json`.
   New flaw in view 3: roughly 10 to 15 blocks show a smooth dark green field as a pond (worst: `0_36864`,
   `-16384_45056`, `-20480_36864`). The lake pin pins nothing there, so this one is the drawing model itself;
   see learnings. Still to do for Charlotte: redraw the flawed blocks on all views (no tool yet to redo named
-  blocks), names, lights and places.
+  blocks).
   **Flaw in Charlotte (found 2026-12-28):** the drawing turns small marsh ponds and wet ground into large blue
   lakes (compare render `renders/a0/77824_4096.png` with its tiles). Morgan was asked (keep drawing and fix later,
   recommended / pause and test a fix / leave as is); drawing continues meanwhile. Cause found 2026-12-29: the lake pin
