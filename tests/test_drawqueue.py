@@ -277,6 +277,8 @@ def test_r13_a_start_that_fails_after_the_machine_exists_gives_it_back_and_count
         act, store, tool = one_tick(tmp_path, monkeypatch, **kw)
         assert act["do"] == "wait" and tool.names[-1] == "stop" and tool.calls[-1] == ("stop", "-s", "draw")
         assert store[Q.STATE_KEY]["starts"] == 1 and store[Q.LAST_KEY]["do"] == "wait"
+        assert store[Q.STATE_KEY]["last_start"] == 0 and store[Q.STATE_KEY]["endpoint"] is None     # given back: no 40 minute wait
+        assert Q.decide(QUEUE, {}, store[Q.STATE_KEY], 1000, Q.time.time())["do"] == "start"          # the next check tries again
 
 
 def test_r13_no_machine_available_is_not_counted_and_is_tried_again(tmp_path, monkeypatch):

@@ -339,7 +339,10 @@ def tick(queue, store, colab=colab, now=time.time, env=os.environ, dry=False):
             store.put(STATE_KEY, after_start(state, act["run"], progress.get(act["run"]), now(), endpoint or UNNAMED))
         ok, notes = open_session(SESSION, launch_code(r), queue.get("gpu", "L4"), env, colab, made)
         print("\n".join(notes), flush=True)
-        if not ok:
+        if not ok:      # the machine was given back: the start still counts, but nothing is loading, so no 40 minute wait
+            failed = read(store, STATE_KEY)
+            if isinstance(failed, dict) and failed is not UNREADABLE and failed.get("run") == act["run"] and notes[-1].startswith("gave the machine back: 0"):
+                store.put(STATE_KEY, {**failed, "last_start": 0, "endpoint": None})
             act = {**act, "do": "wait", "why": "the start did not take; trying again next time: " + " / ".join(notes)[:500]}
     if not dry:
         store.put(LAST_KEY, {**act, "units": units, "sessions": sessions, "t": now()})
