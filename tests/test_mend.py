@@ -117,3 +117,15 @@ def test_a_slate_roof_and_real_water_two_cells_away_are_not_painted():
     assert (out[40:56, 40:56] == img[40:56, 40:56]).all()
     assert (out[:, 7 * 16:] == img[:, 7 * 16:]).all() and (out[7 * 16:] == img[7 * 16:]).all()
     assert (out[:80, :80, 1] > out[:80, :80, 2])[:36, :36].all()
+
+
+def test_grey_lily_patches_inside_a_mended_pond_go_and_a_road_or_a_tree_through_it_stays():
+    im, cells = drawing()
+    PADS, ROAD = (95, 118, 86), (120, 120, 118)
+    im[240:256, 240:272] = PADS                               # two cells of the model's lily pads, mid-pond
+    im[400:416, 160:480] = ROAD                               # a road right across the pond
+    out = mend.ponds(im, cells)
+    r, g, b = out[240:256, 240:272].reshape(-1, 3).mean(axis=0)
+    assert g > r + 25 and g > b + 60                          # the pads are meadow now
+    assert (out[400:416, 200:440] == ROAD).all()              # the road is not
+    assert (out[305:325, 305:325] == (30, 110, 40)).all()     # nor the island tree (its rim blends, as before)

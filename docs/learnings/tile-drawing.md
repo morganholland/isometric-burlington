@@ -188,6 +188,10 @@
   But marsh is wet only where it joins mapped water. A pond drawn on marsh with no mapped water in it (under a
   tenth of its cells) is invented: wet meadow and wooded swamp look flat and dull in the render, which is exactly
   what the model turns into ponds. The first pass kept all of those and about 17 000 cells of false pond stayed.
+- The model dots its ponds with lily pads: grey-green patches one to a few latent cells big, not blue, so painting
+  only blue pixels leaves grey squares standing in the new meadow. `mend._pads` paints a grey patch only when every
+  cell round it is painted pond (a road or bank runs out of the pond and stays; a tree is not grey). Look at a
+  mended pond at full zoom, not only at the block-sized tile, before promoting: the squares do not show at zoom -3.
 - A merge to main builds the site before the jobs it carries have run. After a promote job, redeploy production
   or the live page keeps the tile index from before the promotion.
 - Heights matter for placing a cell: 50 m of height moves it 190 map pixels up the picture. Use the `.h.png`.
