@@ -185,6 +185,11 @@
 - Do not let mapped streams excuse a pond: the model floods stream hollows. Instead leave water four cells wide or
   less alone, and count the wetland inventory's marsh as wet (`fwspublicservices.wim.usgs.gov`, also has ponds the
   NHD lacks): without it the reedy mouth of Lewis Creek was painted green. OpenStreetMap is too thin for this (60 ponds in Charlotte against NHD's 495).
+  But marsh is wet only where it joins mapped water. A pond drawn on marsh with no mapped water in it (under a
+  tenth of its cells) is invented: wet meadow and wooded swamp look flat and dull in the render, which is exactly
+  what the model turns into ponds. The first pass kept all of those and about 17 000 cells of false pond stayed.
+- A merge to main builds the site before the jobs it carries have run. After a promote job, redeploy production
+  or the live page keeps the tile index from before the promotion.
 - Heights matter for placing a cell: 50 m of height moves it 190 map pixels up the picture. Use the `.h.png`.
 - The detector's weak spot is real water nobody pins (rivers, small ponds, coves): the model draws its own shoreline
   over the bank, so a pond is judged by its middle (two cells in), lake pinned in the margin protects the shore inside
