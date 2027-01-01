@@ -205,14 +205,24 @@ def run_tiles(job, out, log):
     adir = out / "tiles" / kind / f"a{a}"
     shutil.rmtree(out / "tiles", ignore_errors=True)
     t0, missing = set(), []
+    # "mend": a folder of checked lists of ponds the model invented (pipeline/mend.py), painted over as meadow here;
+    # "from_backup": blocks ("x_y") cut from their first drawing (redo-backup/) instead of a later redraw
+    mended, first = 0, set(job.get("from_backup", ()))
     for bx, by in blocks:
         try:
-            d = Image.open(io.BytesIO(r2.get_bytes(f"drawn/{run}/a{a}/{bx}_{by}.png")))
+            src = f"redo-backup/{run}/a{a}/{bx}_{by}.png" if f"{bx}_{by}" in first else f"drawn/{run}/a{a}/{bx}_{by}.png"
+            d = Image.open(io.BytesIO(r2.get_bytes(src)))
             r = Image.open(io.BytesIO(r2.get_bytes(f"renders/a{a}/{bx}_{by}.png")))
         except Exception as e:  # noqa: BLE001
             if not _missing(e):
                 raise
             missing.append(f"{bx}_{by}"); continue
+        if job.get("mend"):
+            import mend
+            import numpy as np
+            cells = mend.mask(ROOT / job["mend"] / f"a{a}" / f"{bx}_{by}.png")
+            if cells is not None:
+                d = Image.fromarray(mend.ponds(np.asarray(d.convert("RGB")), cells, (bx, by))); mended += 1
         t0 |= tiles.cut_block(tiles.with_render_alpha(d, r), bx, by, adir, job.get("quality", 84))
     if missing and not job.get("allow_missing"):
         raise RuntimeError(f"{len(missing)} drawn blocks missing for a{a}, e.g. {missing[:5]}")
@@ -233,7 +243,7 @@ def run_tiles(job, out, log):
                 man[k][str(a)] = [e for e in man[k][str(a)] if e["area"] != piece]
         man.setdefault(key, {}).setdefault(str(a), []).append(entry)
         r2.put_bytes("manifest.json", json.dumps(man).encode(), "application/json", cache="no-cache")
-        return {"angle": a, "kind": kind, "ext": piece, "files": n, "native_tiles": len(t0), "missing": len(missing), "manifest": man}
+        return {"angle": a, "kind": kind, "ext": piece, "files": n, "native_tiles": len(t0), "missing": len(missing), "mended": mended, "manifest": man}
     try:
         man = json.loads(r2.get_bytes(f"{pre}manifest.json"))
     except Exception as e:  # noqa: BLE001

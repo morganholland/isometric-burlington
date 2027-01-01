@@ -166,7 +166,21 @@
   drawing; `blockdraw.false_ponds` is the block-level call. A redo run now shows the model those cells repainted
   as plain meadow (`water.as_field`), from the first drawing and the latest. One tile at zoom -3 is exactly one
   block at 8 map pixels a tile pixel, so the same check runs over the public tiles without the big pictures.
-- **Not proven on a GPU yet** (written 2026-12-31): whether the model then draws a meadow there is the test.
+- **Tried on a GPU 2027-01-01, two blocks, six ponds: four became meadow, two came back as ponds** exactly where
+  the meadow green was painted. A flat patch of any colour reads as water to the model, so repainting the render
+  cannot be trusted. Converted ones also came out flat or teal.
+- What works instead needs no GPU: paint the pond over in the finished picture when tiles are cut
+  (`pipeline/mend.py`, tiles job option `"mend"`). Water-blue and teal pixels of listed cells become the style's
+  meadow green and keep the water's ripples as grass texture; trees, banks and roofs are not blue so they stay.
+- **Judging ponds by eye from the drawing is wrong about half the time, in both directions.** Ponds with banks,
+  twin ponds, a cove beside the real lake: all looked real and all were fields in the render. And the render-based
+  detector (`water.false_water`) missed about 40% (a sloping field is over its level limit). The reference that
+  settles it is the USGS National Hydrography Dataset (free, `hydro.nationalmap.gov`, layer 12 waterbodies and 9
+  river areas): place each drawn-water cell on the ground (pixel plus render height gives east and north) and look
+  it up. Every spot check of "drawn water not in NHD" against the render was a field. `scripts/mend_masks.py`.
+- Do not let mapped streams excuse a pond: the model floods stream hollows. Instead leave water two cells wide or
+  less alone. OpenStreetMap is too thin for this (60 ponds in Charlotte against NHD's 495).
+- Heights matter for placing a cell: 50 m of height moves it 190 map pixels up the picture. Use the `.h.png`.
 - The detector's weak spot is real water nobody pins (rivers, small ponds, coves): the model draws its own shoreline
   over the bank, so a pond is judged by its middle (two cells in), lake pinned in the margin protects the shore inside
   the block, and missing heights mean "leave it". The level (1.5 m) and smooth (6) limits sit close to real rivers
