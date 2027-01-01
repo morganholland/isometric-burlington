@@ -117,3 +117,33 @@ def test_a_slate_roof_and_real_water_two_cells_away_are_not_painted():
     assert (out[40:56, 40:56] == img[40:56, 40:56]).all()
     assert (out[:, 7 * 16:] == img[:, 7 * 16:]).all() and (out[7 * 16:] == img[7 * 16:]).all()
     assert (out[:80, :80, 1] > out[:80, :80, 2])[:36, :36].all()
+
+
+def test_grey_lily_patches_inside_a_mended_pond_go_and_a_road_or_a_tree_through_it_stays():
+    im, cells = drawing()
+    PADS, ROAD = (95, 118, 86), (120, 120, 118)
+    im[240:256, 240:272] = PADS                               # two cells of the model's lily pads, mid-pond
+    im[400:416, 160:480] = ROAD                               # a road right across the pond
+    out = mend.ponds(im, cells)
+    r, g, b = out[240:256, 240:272].reshape(-1, 3).mean(axis=0)
+    assert g > r + 25 and g > b + 60                          # the pads are meadow now
+    assert (out[400:416, 200:440] == ROAD).all()              # the road is not
+    assert (out[305:325, 305:325] == (30, 110, 40)).all()     # nor the island tree (its rim blends, as before)
+
+
+def test_what_is_grey_inside_a_pond_but_no_lily_patch_stays():
+    PADS = (95, 118, 86)
+    for what, box, colour in (("a slate roof on the cell grid", (slice(240, 256), slice(240, 256)), (100, 120, 150)),
+                              ("a plain grey roof on the grid", (slice(240, 256), slice(240, 256)), (120, 120, 118)),
+                              ("a grey-green patch too big for pads", (slice(208, 272), slice(208, 272)), PADS),   # 16 cells
+                              ("a grey-green bank running to the shore", (slice(240, 256), slice(160, 272)), PADS)):
+        im, cells = drawing()
+        im[box] = colour
+        assert (mend.ponds(im, cells)[box] == colour).all(), what
+
+
+def test_a_grey_green_cell_in_a_hole_the_list_leaves_out_stays():
+    im, cells = drawing()
+    cells[18:23, 18:23] = False                               # a 5 by 5 hole in the list: its middle is past the reach
+    im[320:336, 320:336] = (95, 118, 86)
+    assert (mend.ponds(im, cells)[320:336, 320:336] == (95, 118, 86)).all()
