@@ -223,6 +223,8 @@ no existing block changes. New blocks are rendered to the same `renders/a<angle>
   the USGS water map (NHD) and the wetland inventory (NWI, marsh included) do not know, under `data/mend/<area>/a<view>/`, and a tiles job with
   `"mend": "data/mend/<area>"` paints those as meadow while cutting (`pipeline/mend.py`); `"from_backup"` cuts named
   blocks from their first drawing. No GPU. (`tests/test_mend.py`, `tests/test_mend_masks.py`.)
+  Charlotte's four views recut as kind `-2` and promoted 2027-01-01 (`promote-ext-charlotte-west-v2`). Left over:
+  water the model drew along stream hollows up to four cells wide (some houses stand in it) is not mended.
 - R16 Essex has six hand-picked places, each on drawn ground and in `viewer/labels.json` (`tests/test_ext.py`).
 - R17 Buses run on the new ground: the timetable builder covers it, stops the feed gives no time get one by distance
   (`tests/test_transit.py`), and bus heights there are measured from the new blocks' own height renders.
