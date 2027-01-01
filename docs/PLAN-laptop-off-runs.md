@@ -1,14 +1,24 @@
 # Plan: drawing runs that need no laptop
 
-## Status (2026-12-31)
-- **Why queued runs stopped, and the fix under test (2026-12-31).** Colab takes a machine back about 20 minutes
-  after the last thing attached to it leaves, even while it is drawing. Evidence: the queue's run of Colchester
-  view 0 (started 4:24 PM Eastern) wrote `alive.json` every minute with memory and GPU healthy, then went silent
-  at minute 20 with no `ended.json` and no session left on the account; the first queued run (Charlotte view 3,
-  2026-12-30) vanished the same way; the CPU proof (R10) only ever ran 20 minutes. The same code drew all 64
-  Charlotte blocks from Chrome, where a tab stays attached. Fix (R17): after every check a `keep` job attaches to
-  the queue's machine again and holds it until the next check's job takes over. Not yet proven on a real run:
-  whether an attached tool is what Colab counts. What it did last: `runs/draw-queue/keep.json`.
+## Status (2027-01-01)
+- **Proven: a side draws from start to finish with no laptop.** Colchester view 0, started by the queue on
+  2026-12-31 at 6:25 PM Eastern, drew all 44 blocks in 12.46 hours and ended by itself (`ended.json`, rc 0) with
+  no browser and no Mac. The queue then moved on to the next entry without anyone touching it.
+- **Why earlier queued runs stopped, and the fix.** Colab takes a machine back about 20 minutes after the last
+  thing attached to it leaves, even while it is drawing (two L4 runs went silent at minute 20 with memory and GPU
+  healthy; the CPU proof R10 only ever ran 20 minutes; Chrome runs live because a tab stays attached). Fix (R17):
+  after every check a `keep` job attaches to the queue's machine again and holds it until the next check's job
+  takes over. A tool attached to a second, idle kernel is enough for Colab. What it did last:
+  `runs/draw-queue/keep.json`.
+- **Other things the first night showed.** A new machine once printed nothing for two minutes and a good start was
+  thrown away: the wait is now five minutes, and a start that was given back is tried again at the next check
+  instead of after 40 minutes (it still counts toward the three fruitless starts). Three starts in a row that draw
+  nothing halt the queue until `runs/draw-queue/state.json` is deleted. Two GPU machines at once are refused on
+  this account ("too many active sessions"), so the queue and a Chrome run exclude each other.
+- **Still open.** Each hold leaves a small idle kernel on the machine (free memory fell from 35 to 29 GB in the
+  first 2.5 hours, no harm over 12.5 hours; watch it on a 30-hour side). A machine whose name Colab did not give
+  is never held. The sign-in stored in `COLAB_CLI_TOKEN` will expire one day: the checks then fail with a sign-in
+  error and Morgan repeats the one-time sign-in.
 - **Drawing beside the browser (2026-12-30 evening).** Charlotte's view 3 went back to Chrome so it would not
   wait on the diagnosis. So that the queue can still prove itself, `"beside_other_sessions": 1` lets it draw the
   next side nobody is drawing (Colchester view 0) at the same time (R16). Whether Colab gives this account two L4
