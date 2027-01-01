@@ -106,3 +106,14 @@ def test_the_grass_is_uneven_and_runs_on_across_a_block_edge():
     assert left[..., 1].std() > 1.5                                        # not one flat green
     assert abs(left[:, -1] - right[:, 0]).mean() < 3                      # no step where two blocks meet
     assert (left[..., 1] > left[..., 2] + 40).all()                       # and green everywhere
+
+
+def test_a_slate_roof_and_real_water_two_cells_away_are_not_painted():
+    import mend
+    img = np.zeros((256, 256, 3), np.uint8); img[...] = (5, 74, 125)      # water everywhere
+    img[40:56, 40:56] = (100, 120, 150)                                   # a slate roof standing in the listed pond
+    cells = np.zeros((16, 16), bool); cells[0:6, 0:6] = True
+    out = mend.ponds(img, cells, (-36864, 4096))
+    assert (out[40:56, 40:56] == img[40:56, 40:56]).all()
+    assert (out[:, 7 * 16:] == img[:, 7 * 16:]).all() and (out[7 * 16:] == img[7 * 16:]).all()
+    assert (out[:80, :80, 1] > out[:80, :80, 2])[:36, :36].all()

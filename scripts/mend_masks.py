@@ -4,10 +4,10 @@
 
 Every cell the drawing shows as water is placed on the ground (its pixel and the render's height give east and
 north) and looked up in the USGS National Hydrography Dataset (waterbodies and river areas) and the US Fish and
-Wildlife wetland inventory (its ponds, lakes and rivers).
+Wildlife wetland inventory (its ponds, lakes, rivers and marsh).
 Water drawn more than FAR_M from any of those is invented. A drawn pond that is mostly invented is listed whole,
 so no half pond is left. Mapped streams are no excuse (the model likes to flood a stream's hollow), but water
-only a cell or two wide is left alone: that is a stream drawn as a stream. The lists land in data/mend/<area>/a<view>/<x>_<y>.png, one pixel a
+up to four cells wide is left alone: that is a stream drawn as a stream. The lists land in data/mend/<area>/a<view>/<x>_<y>.png, one pixel a
 latent cell, white where the pond is. Needs shapely 2 and the public bucket; nothing here runs in a job.
 """
 import io
@@ -36,7 +36,7 @@ NHD = "https://hydro.nationalmap.gov/arcgis/rest/services/nhd/MapServer/%d/query
 NWI = "https://fwspublicservices.wim.usgs.gov/wetlandsmapservice/rest/services/Wetlands/MapServer/0/query?"
 BLOCK, LAT, N = 4096, 16, 256
 FAR_M = 30.0            # water drawn this far from any mapped water is not that water drawn a little wide
-THIN = 2                # water this many cells wide or less is a drawn stream or ditch: left alone
+THIN = 2                # water up to twice this many cells wide is a drawn stream or ditch: left alone
 MOSTLY = 0.6            # a drawn pond with this share of invented cells is listed whole
 SMALL = 6               # fewer cells than this is a pool or a blue roof, not a pond
 
@@ -72,7 +72,7 @@ def mapped_water(cache, area):
     import shapely
     from shapely.geometry import shape
     from shapely.ops import transform, unary_union
-    boxes = [b for _, b in ext.EXTENSIONS[area]["parts"]]
+    boxes = [b or geo.load_poly(t).bounds[1::-1] + geo.load_poly(t).bounds[:1:-1] for t, b in ext.EXTENSIONS[area]["parts"]]
     box = (min(b[1] for b in boxes) - 0.03, min(b[0] for b in boxes) - 0.03, max(b[3] for b in boxes) + 0.03, max(b[2] for b in boxes) + 0.03)
     enu = lambda f: transform(lambda lon, lat, z=None: geo.lla_to_enu(lat, lon)[:2], shape(f["geometry"])).buffer(0)
     water = [enu(f) for layer in (12, 9) for f in _features(cache, f"nhd{layer}_{area}", NHD % layer, box, "FCODE")]
@@ -87,7 +87,7 @@ def mapped_water(cache, area):
 def drawn_water(tile_rgb):
     """(256, 256) bool: the cells of a block's zoom -3 tile that are the drawings' water blue."""
     t = np.asarray(tile_rgb.resize((N * 2, N * 2), Image.BILINEAR), dtype=np.float32).reshape(N, 2, N, 2, 3).mean(axis=(1, 3))
-    return (t[..., 2] > t[..., 0] + 40) & (t[..., 2] > t[..., 1] - 40)      # blue to teal, as mend.ponds reads it
+    return (t[..., 2] > t[..., 0] + 40) & (t[..., 2] > t[..., 1] - 60)      # blue to teal, as mend.ponds reads it
 
 
 def ground(angle, bx, by, heights):
@@ -106,24 +106,24 @@ def ground(angle, bx, by, heights):
 
 
 def invented(blue, on_map, marsh=None):
-    """Cells of drawn water that are invented: off the map's water, and the rest of any pond that mostly is.
-    `blue`, `on_map` and `marsh` are bool grids of the whole view. Marsh excuses only an arm of real water (a
-    reedy bay drawn as open water is fine); a pond by itself on a wet meadow is still invented."""
+    """Cells of drawn water that are invented: off the map's water and marsh, and the rest of any pond that
+    mostly is. `blue`, `on_map` and `marsh` are bool grids of the whole view. Mapped marsh counts as wet: a reedy
+    creek mouth drawn as open water is fine, and painting a real creek green is worse than leaving a wet meadow
+    blue."""
     marsh = np.zeros_like(blue) if marsh is None else marsh
     out = np.zeros_like(blue)
     k = 2 * THIN + 1
     im = Image.fromarray((blue * 255).astype(np.uint8))
     wide = np.asarray(im.filter(ImageFilter.MinFilter(k)).filter(ImageFilter.MaxFilter(k + 2))) > 0
     for ys, xs in Wt._components(blue & wide):
-        off = ~on_map[ys, xs]
+        off = ~on_map[ys, xs] & ~marsh[ys, xs]
         if off.sum() < SMALL:
             continue
         if off.mean() >= MOSTLY:
             out[ys, xs] = True
         else:                                   # real water with an invented arm: only what is off the map
-            dry = off & ~marsh[ys, xs]
             arm = np.zeros_like(blue)
-            arm[ys[dry], xs[dry]] = True
+            arm[ys[off], xs[off]] = True
             for ay, ax in Wt._components(arm):
                 if len(ay) >= SMALL:
                     out[ay, ax] = True

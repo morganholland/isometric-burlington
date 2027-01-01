@@ -171,15 +171,16 @@
   cannot be trusted. Converted ones also came out flat or teal.
 - What works instead needs no GPU: paint the pond over in the finished picture when tiles are cut
   (`pipeline/mend.py`, tiles job option `"mend"`). Water-blue and teal pixels of listed cells become the style's
-  meadow green and keep the water's ripples as grass texture; trees, banks and roofs are not blue so they stay.
+  meadow green and keep the water's ripples as grass texture; trees and banks are not blue and roofs have red in them, so they stay. Paint only one cell past the listed ones: a wider reach ate real water next door.
 - **Judging ponds by eye from the drawing is wrong about half the time, in both directions.** Ponds with banks,
   twin ponds, a cove beside the real lake: all looked real and all were fields in the render. And the render-based
   detector (`water.false_water`) missed about 40% (a sloping field is over its level limit). The reference that
   settles it is the USGS National Hydrography Dataset (free, `hydro.nationalmap.gov`, layer 12 waterbodies and 9
   river areas): place each drawn-water cell on the ground (pixel plus render height gives east and north) and look
   it up. Every spot check of "drawn water not in NHD" against the render was a field. `scripts/mend_masks.py`.
-- Do not let mapped streams excuse a pond: the model floods stream hollows. Instead leave water two cells wide or
-  less alone. OpenStreetMap is too thin for this (60 ponds in Charlotte against NHD's 495).
+- Do not let mapped streams excuse a pond: the model floods stream hollows. Instead leave water four cells wide or
+  less alone, and count the wetland inventory's marsh as wet (`fwspublicservices.wim.usgs.gov`, also has ponds the
+  NHD lacks): without it the reedy mouth of Lewis Creek was painted green. OpenStreetMap is too thin for this (60 ponds in Charlotte against NHD's 495).
 - Heights matter for placing a cell: 50 m of height moves it 190 map pixels up the picture. Use the `.h.png`.
 - The detector's weak spot is real water nobody pins (rivers, small ponds, coves): the model draws its own shoreline
   over the bank, so a pond is judged by its middle (two cells in), lake pinned in the margin protects the shore inside

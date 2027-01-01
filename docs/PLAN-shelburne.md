@@ -220,7 +220,7 @@ no existing block changes. New blocks are rendered to the same `renders/a<angle>
   repaints nothing. (`tests/test_water.py`, `tests/test_colab_run.py`.)
   **Tried on a GPU 2027-01-01 (two blocks): four of six ponds became meadow, two were drawn as ponds again.** Not
   reliable enough, so the ponds are mended in the picture instead: `scripts/mend_masks.py` lists every drawn pond
-  the USGS water map (NHD) does not know, under `data/mend/<area>/a<view>/`, and a tiles job with
+  the USGS water map (NHD) and the wetland inventory (NWI, marsh included) do not know, under `data/mend/<area>/a<view>/`, and a tiles job with
   `"mend": "data/mend/<area>"` paints those as meadow while cutting (`pipeline/mend.py`); `"from_backup"` cuts named
   blocks from their first drawing. No GPU. (`tests/test_mend.py`, `tests/test_mend_masks.py`.)
 - R16 Essex has six hand-picked places, each on drawn ground and in `viewer/labels.json` (`tests/test_ext.py`).

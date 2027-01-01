@@ -72,13 +72,14 @@ def test_teal_water_counts_as_drawn_water_and_meadow_and_roofs_do_not():
     assert w[4:28, 4:28].all() and w[4:28, 54:78].all() and not w[4:28, 104:128].any() and not w[100:, :].any()
 
 
-def test_a_reedy_bay_of_real_water_is_left_alone_but_a_pond_on_a_wet_meadow_is_not():
+def test_mapped_marsh_counts_as_wet_for_a_bay_and_for_a_creek_by_itself():
     blue, on_map = grids()
     marsh = np.zeros_like(blue)
     blue[5:60, 5:40] = True                     # the lake
     on_map[5:60, 5:40] = True
     blue[20:35, 40:60] = True                   # its marsh, drawn as open water
-    blue[65:78, 50:70] = True                   # a pond by itself on a wet meadow
+    blue[65:78, 50:70] = True                   # a reedy creek mouth by itself
+    blue[65:78, 5:30] = True                    # and a pond on a dry field
     marsh[15:80, 40:75] = True
     got = M.invented(blue, on_map, marsh)
-    assert not got[:62].any() and got[65:78, 50:70].all()
+    assert not got[:62].any() and not got[65:78, 50:70].any() and got[65:78, 5:30].all()

@@ -12,7 +12,7 @@ from PIL import Image, ImageFilter
 LAT = 16
 MEADOW = np.array([112.0, 160.0, 52.0])        # the drawings' own meadow green
 LUM = np.array([0.299, 0.587, 0.114])
-REACH = 3                                      # cells past the listed ones where the same pond's shore may lie
+REACH = 1                                      # cells past the listed ones where the same pond's shore may lie
 
 
 def _mottle(h, w, origin, step, amp):
@@ -27,7 +27,7 @@ def _mottle(h, w, origin, step, amp):
 
 def ponds(drawn_rgb, cells, origin=(0, 0)):
     """`drawn_rgb` (H, W, 3 uint8) with the water in `cells` (H/16, W/16 bool) and up to REACH cells beyond
-    painted as meadow. Only water-blue pixels change: trees, banks, roofs and everything outside stay. `origin` is
+    painted as meadow. Only water-blue and teal pixels change: trees, banks, roofs and everything outside stay. `origin` is
     the block's top-left map pixel, so the grass's unevenness runs on across block edges."""
     if not cells.any():
         return drawn_rgb
@@ -37,9 +37,10 @@ def ponds(drawn_rgb, cells, origin=(0, 0)):
     r, g, b = img[..., 0], img[..., 1], img[..., 2]
     # how much of a pixel is water: all of it where it is blue, part where water fades into a field or a bank
     # (teal counts: the model fades a pond into a field through blue-green; a tree's dark green does not)
-    wet = np.clip((b - r - 15) / 35, 0, 1) * np.clip((b - g + 50) / 25, 0, 1) * near
+    # and the style's water has almost no red, which a slate roof or a grey road has
+    wet = np.clip((b - r - 15) / 35, 0, 1) * np.clip((b - g + 70) / 25, 0, 1) * np.clip((95 - r) / 20, 0, 1) * near
     soft = np.asarray(Image.fromarray((wet * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2))).astype(np.float32) / 255
-    m = np.maximum(soft * near * (b > r), wet)[..., None]                 # and a soft rim, never onto what is not bluish
+    m = np.maximum(soft * near * (b > r) * np.clip((95 - r) / 20, 0, 1), wet)[..., None]                 # and a soft rim, never onto what is not bluish
     lum = img @ LUM
     base = np.asarray(Image.fromarray(lum.clip(0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(24))).astype(np.float32)
     ripple = np.clip(lum - base, -25, 25) * 0.8
