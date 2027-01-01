@@ -142,6 +142,10 @@
   healthy minute reports, then silence at minute 20, no session left). A 20-minute proof cannot see a 20-minute
   limit: make a proof run longer than any limit you might be under. The tool only knows sessions made on the same
   computer; `drawqueue.adopt` rebuilds one from the account's list so a later job can attach.
+  Proven 2027-01-01: with a job attached to a second idle kernel between checks, Colchester view 0 drew all 44
+  blocks in 12.5 hours with no laptop.
+- A new Colab machine can take more than two minutes to run its first line. Give a start five minutes before
+  calling it failed, and do not make a failed start that was given back wait out the loading grace.
 - GitHub's `schedule` trigger may simply not fire (it did not for four hours here). A workflow that must tick
   should ask for its own next run.
 - Run names use the view number: Charlotte's third side is `charlotte-west-a2`, its fourth `charlotte-west-a3`.
