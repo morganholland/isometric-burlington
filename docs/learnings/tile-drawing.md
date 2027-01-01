@@ -190,7 +190,8 @@
   what the model turns into ponds. The first pass kept all of those and about 17 000 cells of false pond stayed.
 - The model dots its ponds with lily pads: grey-green patches one to a few latent cells big, not blue, so painting
   only blue pixels leaves grey squares standing in the new meadow. `mend._pads` paints a grey patch only when every
-  cell round it is painted pond (a road or bank runs out of the pond and stays; a tree is not grey). Look at a
+  cell round it is painted pond and it is olive grey (green leads, blue trails): a road or bank runs out of the pond,
+  a slate or plain grey roof is not olive, a tree is not grey, so those stay. Look at a
   mended pond at full zoom, not only at the block-sized tile, before promoting: the squares do not show at zoom -3.
 - A merge to main builds the site before the jobs it carries have run. After a promote job, redeploy production
   or the live page keeps the tile index from before the promotion.

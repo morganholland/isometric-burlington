@@ -26,18 +26,23 @@ def _mottle(h, w, origin, step, amp):
     return np.asarray(big)[oy:oy + h, ox:ox + w] * 2 * amp
 
 
-def _pads(img, lum, m, cells):
-    """(H, W) 0/1: the dull grey pixels of small patches wholly inside a painted pond. The model dots its ponds with
+def _pads(img, lum, m, near, cells):
+    """(H, W) 0/1: the grey-green pixels of small patches wholly inside a painted pond. The model dots its ponds with
     lily pads a latent cell or a few in size, grey-green and not blue, which would stand in the new meadow as grey
-    squares. A patch counts only if every cell round it is painted pond, so a road or a bank (which run out of the
-    pond) and a tree (not grey) stay."""
+    squares. A patch counts only if it is greenish grey on the whole (a slate or plain grey roof, a road, a dock
+    are not), small, and every cell round it in the block is painted pond, so a bank or a road (which run out of
+    the pond) stay. Nothing outside the listed cells and their reach is touched."""
     H, W = cells.shape
-    per = lambda a: a.reshape(H, LAT, W, LAT).mean(axis=(1, 3))
-    dull = (img.max(axis=-1) - img.min(axis=-1) < 60) & (lum < 165) & (m < 0.5)
-    painted, grey = per(m > 0.5), per(dull)
-    pond = painted > 0.8
-    cand = (grey > 0.25) & ~pond
     out = np.zeros(m.shape, np.float32)
+    if m.shape != (H * LAT, W * LAT):
+        return out
+    per = lambda a: a.reshape(H, LAT, W, LAT).mean(axis=(1, 3))
+    dull = (img.max(axis=-1) - img.min(axis=-1) < 60) & (lum < 165) & (m < 0.5) & near
+    painted, grey = per(m > 0.5), per(dull)
+    n = np.maximum(grey, 1e-6)
+    r, g, b = (per(img[..., k] * dull) / n for k in range(3))
+    pond = painted > 0.8
+    cand = (grey > 0.25) & ~pond & (g >= r) & (g > b + 5)       # olive grey: green leads, blue trails
     seen = np.zeros_like(cand)
     for y0, x0 in zip(*np.nonzero(cand)):
         if seen[y0, x0]:
@@ -50,8 +55,8 @@ def _pads(img, lum, m, cells):
             for yy in (y - 1, y, y + 1):
                 for xx in (x - 1, x, x + 1):
                     if not (0 <= yy < H and 0 <= xx < W):
-                        ring = False                        # runs off the block: cannot tell
-                    elif cand[yy, xx]:
+                        continue                            # the next block's cell: judged there
+                    if cand[yy, xx]:
                         if not seen[yy, xx]:
                             seen[yy, xx] = True
                             stack.append((yy, xx))
@@ -66,7 +71,8 @@ def _pads(img, lum, m, cells):
 
 def ponds(drawn_rgb, cells, origin=(0, 0)):
     """`drawn_rgb` (H, W, 3 uint8) with the water in `cells` (H/16, W/16 bool) and up to REACH cells beyond
-    painted as meadow. Only water-blue and teal pixels change: trees, banks, roofs and everything outside stay. `origin` is
+    painted as meadow. Water-blue and teal pixels change, and the model's small grey-green lily patches inside a pond (`_pads`):
+    trees, banks, roofs and everything outside stay. `origin` is
     the block's top-left map pixel, so the grass's unevenness runs on across block edges."""
     if not cells.any():
         return drawn_rgb
@@ -81,7 +87,7 @@ def ponds(drawn_rgb, cells, origin=(0, 0)):
     soft = np.asarray(Image.fromarray((wet * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2))).astype(np.float32) / 255
     m = np.maximum(soft * near * (b > r) * np.clip((95 - r) / 20, 0, 1), wet)[..., None]                 # and a soft rim, never onto what is not bluish
     lum = img @ LUM
-    pads = _pads(img, lum, m[..., 0], cells)
+    pads = _pads(img, lum, m[..., 0], near, cells)
     m = np.maximum(m, pads[..., None])
     base = np.asarray(Image.fromarray(lum.clip(0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(24))).astype(np.float32)
     ripple = np.clip(lum - base, -25, 25) * 0.8 * (1 - pads)       # a pad's own grey is no grass texture
