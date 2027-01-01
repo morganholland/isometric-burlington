@@ -2,6 +2,10 @@
 
 All notable user-facing changes to [Isometric Burlington](https://isoburlington.com/) are recorded here and in the **Changes** section of [`viewer/how.html`](viewer/how.html) (newest first).
 
+## 2027-01-01
+
+- **Charlotte's invented ponds are fields again**: the drawing model turned some fields into ponds. `scripts/mend_masks.py` lists every drawn pond the USGS National Hydrography Dataset and the US wetland inventory do not know (131 of 266 blocks), and the tiles are recut with those painted as meadow (`pipeline/mend.py`, tiles kind `ext-charlotte-west-a<view>-2`), in all four views.
+
 ## 2026-12-31
 
 - **Buses to Shelburne village and Essex**: `viewer/transit.json` rebuilt from GMT's feed of 29 Dec 2026 with the box widened to the new ground (`pipeline/transit.py`); route 6 now runs to Shelburne village and route 4 on from Five Corners to Essex Center (five weekday trips), at road heights measured from the new blocks (job `transit-h3`). Stops the feed gives no time are timed by distance.
