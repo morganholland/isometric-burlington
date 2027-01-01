@@ -72,14 +72,45 @@ def test_teal_water_counts_as_drawn_water_and_meadow_and_roofs_do_not():
     assert w[4:28, 4:28].all() and w[4:28, 54:78].all() and not w[4:28, 104:128].any() and not w[100:, :].any()
 
 
-def test_mapped_marsh_counts_as_wet_for_a_bay_and_for_a_creek_by_itself():
+def test_mapped_marsh_counts_as_wet_where_it_joins_mapped_water():
     blue, on_map = grids()
     marsh = np.zeros_like(blue)
     blue[5:60, 5:40] = True                     # the lake
     on_map[5:60, 5:40] = True
     blue[20:35, 40:60] = True                   # its marsh, drawn as open water
-    blue[65:78, 50:70] = True                   # a reedy creek mouth by itself
+    blue[65:78, 50:70] = True                   # a reedy creek mouth: the creek is mapped, its reeds are marsh
+    on_map[70:73, 50:70] = True
     blue[65:78, 5:30] = True                    # and a pond on a dry field
     marsh[15:80, 40:75] = True
     got = M.invented(blue, on_map, marsh)
     assert not got[:62].any() and not got[65:78, 50:70].any() and got[65:78, 5:30].all()
+
+
+def test_a_pond_on_marsh_with_no_mapped_water_in_it_is_invented_whole():
+    blue, on_map = grids()
+    marsh = np.zeros_like(blue)
+    marsh[10:70, 10:70] = True                  # a wet meadow, a wooded swamp
+    blue[20:35, 20:45] = True                   # a pond the model drew on it
+    blue[50:60, 20:45] = True                   # another, with a real pool in one corner: still no pond
+    on_map[50:53, 20:26] = True
+    got = M.invented(blue, on_map, marsh)
+    assert got[20:35, 20:45].all() and got[50:60, 20:45].all()
+
+
+def test_a_tenth_of_mapped_water_is_where_a_pond_on_marsh_becomes_real():
+    for mapped, listed in ((2, True), (3, False)):          # 2 of 25 rows is 8%, 3 of 25 is 12%
+        blue, on_map = grids()
+        marsh = np.zeros_like(blue)
+        marsh[5:75, 5:75] = True
+        blue[20:45, 20:50] = True
+        on_map[20:20 + mapped, 20:50] = True
+        assert M.invented(blue, on_map, marsh).any() == listed
+
+
+def test_on_dry_ground_the_marsh_rule_changes_nothing():
+    blue, on_map = grids()
+    blue[10:40, 10:40] = True                   # real water with a small invented arm, no marsh anywhere
+    on_map[10:40, 10:40] = True
+    blue[20:30, 40:55] = True
+    got = M.invented(blue, on_map, np.zeros_like(blue))
+    assert not got[10:40, 10:40].any() and got[20:30, 40:55].all()
