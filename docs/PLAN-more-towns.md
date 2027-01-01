@@ -79,6 +79,8 @@
   piece's tile layer is limited to its own box, and the test proves the gap between Waterbury and Montpelier
   asks for nothing. Inside one piece's box, tiles with no drawing are still asked for (and answer 404); that
   could be saved later with a block list per piece, as the main map has.
+- **Colchester view 0 drawn 2027-01-01** by the laptop-free queue (44 blocks, 12.46 hours); tiles job
+  `tiles-ext-colchester-a0` (preview, shown with `?ext`, until all four views are drawn and checked).
 - **Not built yet:** slice 6 (names, cars, lights and building taps per town).
 
 ## The towns
