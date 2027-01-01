@@ -4,6 +4,7 @@ All notable user-facing changes to [Isometric Burlington](https://isoburlington.
 
 ## 2027-01-01
 
+- **Charlotte's ponds on marsh are meadow again**: second pass of the pond mending. A drawn pond on mapped marsh (wet meadow, wooded swamp) with under a tenth of its cells on mapped water is now listed as invented too (`scripts/mend_masks.py`, `LONE`); about 17 000 more cells, mostly in view 1. The grey lily patches the model dots its ponds with are painted too (`mend._pads`). Tiles kind `ext-charlotte-west-a<view>-4`.
 - **Charlotte's invented ponds are fields again**: the drawing model turned some fields into ponds. `scripts/mend_masks.py` lists every drawn pond the USGS National Hydrography Dataset and the US wetland inventory do not know (131 of 266 blocks), and the tiles are recut with those painted as meadow (`pipeline/mend.py`, tiles kind `ext-charlotte-west-a<view>-2`), in all four views.
 
 ## 2026-12-31
