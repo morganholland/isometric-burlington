@@ -95,3 +95,22 @@ def test_a_pond_on_marsh_with_no_mapped_water_in_it_is_invented_whole():
     on_map[50:53, 20:26] = True
     got = M.invented(blue, on_map, marsh)
     assert got[20:35, 20:45].all() and got[50:60, 20:45].all()
+
+
+def test_a_tenth_of_mapped_water_is_where_a_pond_on_marsh_becomes_real():
+    for mapped, listed in ((2, True), (3, False)):          # 2 of 25 rows is 8%, 3 of 25 is 12%
+        blue, on_map = grids()
+        marsh = np.zeros_like(blue)
+        marsh[5:75, 5:75] = True
+        blue[20:45, 20:50] = True
+        on_map[20:20 + mapped, 20:50] = True
+        assert M.invented(blue, on_map, marsh).any() == listed
+
+
+def test_on_dry_ground_the_marsh_rule_changes_nothing():
+    blue, on_map = grids()
+    blue[10:40, 10:40] = True                   # real water with a small invented arm, no marsh anywhere
+    on_map[10:40, 10:40] = True
+    blue[20:30, 40:55] = True
+    got = M.invented(blue, on_map, np.zeros_like(blue))
+    assert not got[10:40, 10:40].any() and got[20:30, 40:55].all()

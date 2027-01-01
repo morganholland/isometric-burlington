@@ -7,7 +7,10 @@ north) and looked up in the USGS National Hydrography Dataset (waterbodies and r
 Wildlife wetland inventory (its ponds, lakes, rivers and marsh).
 Water drawn more than FAR_M from any of those is invented. A drawn pond that is mostly invented is listed whole,
 so no half pond is left. Mapped streams are no excuse (the model likes to flood a stream's hollow), but water
-up to four cells wide is left alone: that is a stream drawn as a stream. The lists land in data/mend/<area>/a<view>/<x>_<y>.png, one pixel a
+up to four cells wide is left alone: that is a stream drawn as a stream. Mapped marsh excuses water only in a
+pond that has mapped water in it (a tenth of its cells or more): a pond on marsh alone is invented. Known limits
+of that: a real creek wider than four cells that neither map has as an area, and a real marsh pool joined to the
+lake only by a neck of four cells or less, would be painted. The lists land in data/mend/<area>/a<view>/<x>_<y>.png, one pixel a
 latent cell, white where the pond is. Needs shapely 2 and the public bucket; nothing here runs in a job.
 """
 import io
@@ -108,8 +111,8 @@ def ground(angle, bx, by, heights):
 
 def invented(blue, on_map, marsh=None):
     """Cells of drawn water that are invented: off the map's water and marsh, and the rest of any pond that
-    mostly is. `blue`, `on_map` and `marsh` are bool grids of the whole view. Mapped marsh counts as wet where it
-    joins mapped water: a reedy creek mouth or a bay's reeds drawn as open water is fine. A pond standing on marsh
+    mostly is. `blue`, `on_map` and `marsh` are bool grids of the whole view. Mapped marsh counts as wet in a pond
+    that has mapped water in it (LONE of its cells or more): a reedy creek mouth or a bay's reeds drawn as open water is fine. A pond standing on marsh
     with no mapped water in it is invented whole: wet meadow and wooded swamp are not open water, and the model
     draws its ponds there most of all."""
     marsh = np.zeros_like(blue) if marsh is None else marsh

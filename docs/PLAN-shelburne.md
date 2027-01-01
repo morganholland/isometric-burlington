@@ -227,8 +227,8 @@ no existing block changes. New blocks are rendered to the same `renders/a<angle>
   water the model drew along stream hollows up to four cells wide (some houses stand in it) is not mended.
   **Second pass 2027-01-01:** the recount after `-2` showed the model's favourite place for a pond is mapped marsh
   (wet meadow, wooded swamp) with no water in it, which the first pass left blue. Rule added: a drawn pond with under
-  a tenth of its cells on mapped water is invented whole (`LONE`); marsh still counts as wet where it joins mapped
-  water (creek mouths, bay reeds). Recut as kind `-3`. No lake-edge block needs a GPU redraw after this.
+  a tenth of its cells on mapped water is invented whole (`LONE`); marsh still counts as wet in a pond that has
+  mapped water in it (creek mouths, bay reeds). Recut as kind `-3`. No lake-edge block needs a GPU redraw after this.
 - R16 Essex has six hand-picked places, each on drawn ground and in `viewer/labels.json` (`tests/test_ext.py`).
 - R17 Buses run on the new ground: the timetable builder covers it, stops the feed gives no time get one by distance
   (`tests/test_transit.py`), and bus heights there are measured from the new blocks' own height renders.
