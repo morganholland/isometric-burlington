@@ -344,6 +344,9 @@ def tick(queue, store, colab=colab, now=time.time, env=os.environ, dry=False):
             if isinstance(failed, dict) and failed is not UNREADABLE and failed.get("run") == act["run"] and notes[-1].startswith("gave the machine back: 0"):
                 store.put(STATE_KEY, {**failed, "last_start": 0, "endpoint": None})
             act = {**act, "do": "wait", "why": "the start did not take; trying again next time: " + " / ".join(notes)[:500]}
+    if not dry and act["do"] == "wait" and "other Colab session" in act["why"]:     # say which machines are open: a wait on a session nobody
+        rc, out = colab("sessions")                       # can name cannot be fixed from the report alone
+        act = {**act, "open": public(out)[-800:] if rc == 0 else f"Colab would not list its machines ({rc})"}
     if not dry:
         store.put(LAST_KEY, {**act, "units": units, "sessions": sessions, "t": now()})
     return act

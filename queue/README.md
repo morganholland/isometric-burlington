@@ -21,5 +21,7 @@ its rules: [`docs/PLAN-laptop-off-runs.md`](../docs/PLAN-laptop-off-runs.md).
   of its own: `{"area": "charlotte-west", "angle": 0, "name": "charlotte-west-a0-redo1", "redo": "4096_-8192,-4096_0",
   "max_hours": 8}`. The name must not be the side's first run name (`<area>-a<angle>`); an entry that breaks these
   rules is skipped. How a redo behaves: docs/learnings/tile-drawing.md, last section.
+- When the queue waits because some other Colab machine is open on the account, `runs/draw-queue/last.json` lists
+  the open machines under `"open"`, so one can tell a browser tab from a machine left behind.
 - While the queue has a machine, a `keep` job on GitHub stays attached to it (Colab takes back a machine nothing
   is attached to after about 20 minutes). What it last did: `runs/draw-queue/keep.json`.

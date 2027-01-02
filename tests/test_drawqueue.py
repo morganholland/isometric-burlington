@@ -301,6 +301,7 @@ def test_r14_only_the_queues_own_dead_machine_is_ever_given_back(tmp_path, monke
 def test_r3_r11_a_tick_waits_when_a_session_is_open_or_anything_cannot_be_read(tmp_path, monkeypatch):
     act, _, tool = one_tick(tmp_path, monkeypatch, sessions=1)
     assert act["do"] == "wait" and "new" not in tool.names
+    assert tool.names[-1] == "sessions" and "open" in act          # the report names the machines it is waiting on
     act, _, tool = one_tick(tmp_path, monkeypatch, fail="usage")
     assert act["do"] == "wait" and "new" not in tool.names
     for key in (Q.STATE_KEY, "runs/a-a1/progress.json"):
