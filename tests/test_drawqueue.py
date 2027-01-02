@@ -309,6 +309,18 @@ def test_r19_a_machine_the_person_named_is_ended_and_no_other(tmp_path, monkeypa
     assert tool.calls == []
 
 
+def test_r19_a_kind_of_machine_is_ended_only_until_the_named_run_has_started(tmp_path, monkeypatch):
+    q = {**QUEUE, "end_hardware_once": {"kinds": ["l4", "bad kind;"], "until_started": "a-a0"}}   # the fake account holds one L4, not ours
+    act, store, tool = one_tick(tmp_path, monkeypatch, queue=q)
+    assert [c for c in tool.calls if c[0] == "stop"] == [("stop", "-s", "gpu-l4-someone-elses")]
+    assert tool.names[:3] == ["sessions", "stop", "usage"] and act["do"] == "start"
+    assert store[Q.STATE_KEY]["run"] == "a-a0"
+    act, _, tool = one_tick(tmp_path, monkeypatch, store=store, queue=q, sessions=1)              # a-a0 has started: never again
+    assert "stop" not in tool.names
+    act, _, tool = one_tick(tmp_path, monkeypatch, queue={**q, "end_hardware_once": {"kinds": ["L4"], "until_started": "a-a1"}})
+    assert "stop" not in tool.names                                                               # not the run that is next
+
+
 def test_r3_r11_a_tick_waits_when_a_session_is_open_or_anything_cannot_be_read(tmp_path, monkeypatch):
     act, _, tool = one_tick(tmp_path, monkeypatch, sessions=1)
     assert act["do"] == "wait" and "new" not in tool.names

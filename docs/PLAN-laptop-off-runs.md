@@ -115,6 +115,9 @@ To stop everything, set `"enabled": false`. After a halt for "three starts drew 
 - R19 `"end": ["<machine name>"]` in the queue file ends exactly those machines at the next check, if open, and no
   other. Used 2027-01-02 on Morgan's "End it" for an unknown T4 session that blocked the queue for hours (the queue
   only opens L4; `last.json` lists the open machines under `"open"` when it waits on one). Test: R19 in tests/test_drawqueue.py.
+  Naming it missed: the T4 came back under a new name at every check (four names in five hours), most likely a
+  Colab tab that keeps reconnecting. On Morgan's "Once, to start Colchester" the queue file carries
+  `"end_hardware_once"`: any T4 is ended until colchester-a2 has started, then never again. A standing rule was not approved.
 
 ## Open points
 - Others report that a refused GPU start can leave a paid machine running that the tool's list shows only some

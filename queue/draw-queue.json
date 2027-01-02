@@ -3,7 +3,7 @@
   "min_units": 300,
   "gpu": "L4",
   "beside_other_sessions": 1,
-  "end": ["gpu-t4-s-usw1b2-dkb822nld48x"],
+  "end_hardware_once": {"kinds": ["T4"], "until_started": "colchester-a2"},
   "runs": [
     {
       "area": "charlotte-west",

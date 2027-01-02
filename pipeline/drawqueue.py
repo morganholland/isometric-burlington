@@ -328,6 +328,17 @@ def tick(queue, store, colab=colab, now=time.time, env=os.environ, dry=False):
         for e in sorted(named & (endpoints(colab) or set())) if named else ():      # a machine the person said to end, by its exact name,
             rc, out = colab("stop", "-s", e)                       # and only while it is open: never a guess
             print(f"ended {e}, as the queue file asks: {rc} {public(out)}", flush=True)
+        once = queue.get("end_hardware_once") if isinstance(queue.get("end_hardware_once"), dict) else {}
+        kinds = {k.upper() for k in once.get("kinds", []) if isinstance(k, str) and re.fullmatch(r"[A-Za-z0-9]+", k)}
+        if kinds and current and once.get("until_started") == current and state.get("run") != current and not state.get("endpoint"):
+            rc, out = colab("sessions")             # the person's one-time yes: until that run has started, end every
+            found = re.findall(r"^\[[^\]]*\]\s+(\S+)\s+\|\s*Hardware:\s*(\S+)", out, re.M) if rc == 0 else []
+            ended = [e for e, h in found if h.upper() in kinds]     # open machine of the kinds named, whatever its name
+            for e in ended:
+                rc, out = colab("stop", "-s", e)
+                print(f"ended {e}, as the queue file asks: {rc} {public(out)}", flush=True)
+            if ended:
+                time.sleep(20)                      # the account's count lags a stop
         rc, out = colab("usage")
         units, n = parse_usage(out) if rc == 0 else (None, None)
         if n is None:      # cannot tell what is open on the account: do not add to it
