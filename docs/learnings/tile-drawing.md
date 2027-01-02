@@ -217,3 +217,7 @@
 - Most blocks have a negative x, and argparse reads `--redo -4096_0` as an unknown option. Pass `--redo=-4096_0`.
   The first test only tried a positive block; the reviewer found it.
 - One redo name finishes a block once, for good. Trying the same view again needs a new round number.
+- Drawing with no laptop, 2027-01-02: a session someone else opens on the account (here a T4 that kept returning under
+  new names) stops the queue from starting the next side, silently, for hours. `runs/draw-queue/last.json` now lists
+  the open machines under `"open"`; look there first when a side does not start. Ending such a machine needs the
+  person's yes each time (`"end"` / `"end_hardware_once"` in the queue file, see queue/README.md).

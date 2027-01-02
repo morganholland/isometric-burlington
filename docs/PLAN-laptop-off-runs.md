@@ -118,6 +118,9 @@ To stop everything, set `"enabled": false`. After a halt for "three starts drew 
   Naming it missed: the T4 came back under a new name at every check (four names in five hours), most likely a
   Colab tab that keeps reconnecting. On Morgan's "Once, to start Colchester" the queue file carries
   `"end_hardware_once"`: any T4 is ended until colchester-a2 has started, then never again. A standing rule was not approved.
+  Result: the 15:08 UTC check ended the T4, two L4 requests got HTTP 503, the third (15:46 UTC) started
+  colchester-a2, which drew its first block by 15:57. The rule is out of the queue file again. If the T4's source is
+  not closed, the same block returns when this side ends.
 
 ## Open points
 - Others report that a refused GPU start can leave a paid machine running that the tool's list shows only some
