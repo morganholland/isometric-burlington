@@ -112,6 +112,9 @@ To stop everything, set `"enabled": false`. After a halt for "three starts drew 
 - R18 A queue entry may be a redo: `"redo": "x_y,x_y"` with a `"name"` of its own draws those blocks of that side
   again in place (colab_run.py `--redo`). A redo with no name of its own, the first drawing's name, or a list that is
   not only blocks is skipped, never started.
+- R19 `"end": ["<machine name>"]` in the queue file ends exactly those machines at the next check, if open, and no
+  other. Used 2027-01-02 on Morgan's "End it" for an unknown T4 session that blocked the queue for hours (the queue
+  only opens L4; `last.json` lists the open machines under `"open"` when it waits on one). Test: R19 in tests/test_drawqueue.py.
 
 ## Open points
 - Others report that a refused GPU start can leave a paid machine running that the tool's list shows only some

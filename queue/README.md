@@ -23,5 +23,7 @@ its rules: [`docs/PLAN-laptop-off-runs.md`](../docs/PLAN-laptop-off-runs.md).
   rules is skipped. How a redo behaves: docs/learnings/tile-drawing.md, last section.
 - When the queue waits because some other Colab machine is open on the account, `runs/draw-queue/last.json` lists
   the open machines under `"open"`, so one can tell a browser tab from a machine left behind.
+- `"end": ["<machine name>"]` ends exactly those machines (names as listed under `"open"`) at the next check, if
+  they are open. Only with the person's yes for that machine: whatever runs on it is lost. Remove the name afterwards.
 - While the queue has a machine, a `keep` job on GitHub stays attached to it (Colab takes back a machine nothing
   is attached to after about 20 minutes). What it last did: `runs/draw-queue/keep.json`.

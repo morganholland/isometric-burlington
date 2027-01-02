@@ -298,6 +298,17 @@ def test_r14_only_the_queues_own_dead_machine_is_ever_given_back(tmp_path, monke
     assert act["do"] == "wait" and tool.names == ["usage"]                       # a live run is never stopped
 
 
+def test_r19_a_machine_the_person_named_is_ended_and_no_other(tmp_path, monkeypatch):
+    q = {**QUEUE, "end": ["gpu-l4-someone-elses", "gpu-t4-gone", "bad name; rm"]}
+    act, _, tool = one_tick(tmp_path, monkeypatch, queue=q)
+    stops = [c for c in tool.calls if c[0] == "stop"]
+    assert stops == [("stop", "-s", "gpu-l4-someone-elses")] and tool.names[:3] == ["sessions", "stop", "usage"]
+    act, _, tool = one_tick(tmp_path, monkeypatch)                      # nothing named: nothing of anyone else's is ended
+    assert "stop" not in tool.names
+    act, _, tool = one_tick(tmp_path, monkeypatch, queue={**q, "enabled": False})
+    assert tool.calls == []
+
+
 def test_r3_r11_a_tick_waits_when_a_session_is_open_or_anything_cannot_be_read(tmp_path, monkeypatch):
     act, _, tool = one_tick(tmp_path, monkeypatch, sessions=1)
     assert act["do"] == "wait" and "new" not in tool.names

@@ -324,6 +324,10 @@ def tick(queue, store, colab=colab, now=time.time, env=os.environ, dry=False):
                 print(f"gave back the queue's earlier machine: {rc} {public(out)}", flush=True)
             state = {**state, "endpoint": None}
             store.put(STATE_KEY, state)
+        named = {e for e in queue.get("end", []) if isinstance(e, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", e)}
+        for e in sorted(named & (endpoints(colab) or set())) if named else ():      # a machine the person said to end, by its exact name,
+            rc, out = colab("stop", "-s", e)                       # and only while it is open: never a guess
+            print(f"ended {e}, as the queue file asks: {rc} {public(out)}", flush=True)
         rc, out = colab("usage")
         units, n = parse_usage(out) if rc == 0 else (None, None)
         if n is None:      # cannot tell what is open on the account: do not add to it
