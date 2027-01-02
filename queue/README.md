@@ -25,5 +25,8 @@ its rules: [`docs/PLAN-laptop-off-runs.md`](../docs/PLAN-laptop-off-runs.md).
   the open machines under `"open"`, so one can tell a browser tab from a machine left behind.
 - `"end": ["<machine name>"]` ends exactly those machines (names as listed under `"open"`) at the next check, if
   they are open. Only with the person's yes for that machine: whatever runs on it is lost. Remove the name afterwards.
+- `"end_hardware_once": {"kinds": ["T4"], "until_started": "<run>"}` ends every open machine of those kinds at each
+  check, only until that run has been started, for a session that keeps coming back under new names (2027-01-02).
+  Same rule: only with the person's yes for that one time. Remove it afterwards.
 - While the queue has a machine, a `keep` job on GitHub stays attached to it (Colab takes back a machine nothing
   is attached to after about 20 minutes). What it last did: `runs/draw-queue/keep.json`.
